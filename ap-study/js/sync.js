@@ -22,6 +22,7 @@ const Sync = (() => {
   let notice = '';     // 利用者に必ず伝えたいこと(ほかの端末でのリセットなど)。パネルを閉じるまで表示する
   let fileMsg = '';
   let problem = '';    // いま起きている問題の詳しい情報(エラーコード)。空なら問題なし
+  let problemNote = ''; // 原因の手がかり(どの項目が書けなかったか など)
   let lastOk = 0;      // 最後にクラウドとやり取りできた時刻
   let inflight = null; // 送信中の処理(同時に2つ送って、自分どうしでぶつからないように)
   let again = false;   // 送信中に新しい変更があった → 送信が終わったら、もう一度送る
@@ -46,6 +47,21 @@ const Sync = (() => {
   const content = (st) => (st ? stable(Object.assign({}, st, { deviceId: '' })) : '');
 
   const codeOf = (e) => String((e && e.code) || '').replace(/^firestore\//, '');
+  // Firestore に書けない値(undefined・関数・空のキー・__x__ のキー)を取り除く。
+  // 記録の一部に紛れ込んでも、同期全体が止まらないようにするための最後の守り
+  function storable(v) {
+    if (Array.isArray(v)) return v.map((x) => (x === undefined || typeof x === 'function' ? null : storable(x)));
+    if (v && typeof v === 'object') {
+      const o = {};
+      Object.keys(v).forEach((k) => {
+        const x = v[k];
+        if (k === '' || /^__.*__$/.test(k) || x === undefined || typeof x === 'function') return;
+        o[k] = storable(x);
+      });
+      return o;
+    }
+    return typeof v === 'number' && !Number.isFinite(v) ? null : v; // NaN・Infinity は、端末の記録(JSON)と同じく null にそろえる
+  }
   // つまずきやすい失敗の理由を、直し方が分かる言葉にする
   function errText(e) {
     const code = codeOf(e);
@@ -73,6 +89,7 @@ const Sync = (() => {
       'deadline-exceeded': '通信に時間がかかりすぎました',
       'internal': 'Firebase側で一時的なエラーが起きました',
       'not-found': 'データベース(Firestore)がまだ作られていません',
+      'invalid-argument': 'クラウドに保存できない形の記録がありました(マナビットの不具合です)',
     };
     return map[code] || `うまくいきませんでした${code ? `(${code})` : ''}`;
   }
@@ -123,6 +140,7 @@ const Sync = (() => {
   // ---------- うまくいったとき・失敗したとき ----------
   function succeeded() {
     lastOk = Date.now();
+    problemNote = '';
     // 新しい版の問題と、受信が止まったままの問題は、送れただけでは解決しない
     if (problem !== 'version' && !(problem === 'listen' && !unsub)) problem = '';
     retryDelay = 0;
@@ -133,6 +151,9 @@ const Sync = (() => {
   function pushFailed(e) {
     dirty = true;
     problem = codeOf(e) || 'unknown';
+    // 「found in field state.xxx」のような手がかりがあれば添える(不具合の報告に役立つ)
+    const m = /found in field ([^\s)]+)/.exec(String((e && e.message) || ''));
+    problemNote = m ? m[1].replace(/^state\./, '') : (problem === 'unknown' ? String((e && e.message) || '').slice(0, 80) : '');
     message = `保存できませんでした: ${errText(e)}`;
     retryDelay = problem === 'resource-exhausted' ? QUOTA_WAIT : Math.min(RETRY_MAX, retryDelay ? retryDelay * 2 : RETRY_MIN);
     clearTimeout(retryTimer);
@@ -182,7 +203,7 @@ const Sync = (() => {
         if (mine && meta.pendingReset && meta.pendingReset > remoteReset) {
           // この端末でリセットした: クラウドをこの端末の(空になった)記録で置き換える
           used = Store.snapshot();
-          next = used;
+          next = storable(used);
           tx.set(docRef(), Object.assign(doc2(next), { resetAt: meta.pendingReset }));
           newMeta = { uid: user.uid, resetSeen: meta.pendingReset };
         } else if (mine && d.state && remoteReset > (meta.resetSeen || 0)) {
@@ -192,7 +213,7 @@ const Sync = (() => {
           newMeta = { uid: user.uid, resetSeen: remoteReset };
         } else {
           used = Store.snapshot();
-          next = Store.mergeStates(d.state || null, used);
+          next = storable(Store.mergeStates(d.state || null, used));
           next.deviceId = Store.deviceId();
           // クラウドの中身と変わらなければ書き込まない(無駄な書き込みで、無料枠を使わないように)
           if (!d.state || content(next) !== content(d.state)) tx.set(docRef(), Object.assign(doc2(next), { resetAt: remoteReset }));
@@ -477,7 +498,7 @@ const Sync = (() => {
         <p class="sync-note">${esc(user ? user.email : '')}</p>
         <p class="sync-note ${warn ? 'sync-warn' : ''}" role="status">${esc(message)}</p>
         ${warn && lastOk ? `<p class="sync-note">最後に同期できた時刻: ${clock(lastOk)}。この端末の記録は、この端末に残っています。</p>` : ''}
-        ${warn ? `<p class="sync-note sync-code">詳しい情報: ${esc(problem)}${retryTimer && retryDelay ? ` ・ ${after(retryDelay)}に自動でやり直します` : ''}</p>` : ''}
+        ${warn ? `<p class="sync-note sync-code">詳しい情報: ${esc(problem)}${problemNote ? `(${esc(problemNote)})` : ''}${retryTimer && retryDelay ? ` ・ ${after(retryDelay)}に自動でやり直します` : ''}</p>` : ''}
         ${notice ? `<p class="sync-note sync-warn" role="status">${esc(notice)}</p>` : ''}
         <p class="sync-note">ほかの端末でも同じGoogleアカウントでログインすると、記録が自動で共有されます。</p>
         <div class="sync-actions">

@@ -316,3 +316,28 @@ test('マージは、この版が知らない項目(新しい版で増えた項�
   assert.deepEqual(plain(Store.mergeStates(m, local)), m);
   assert.ok(Number.isInteger(Store.DATA_VERSION) && Store.DATA_VERSION >= 3);
 });
+
+test('マージ結果に undefined が入らない: 本番レベル演習・午後演習の記録が両方の端末にあっても(Firestore は undefined を受け付けない)', () => {
+  const { Store } = freshStore();
+  const now = Date.now();
+  const st = (id, best) => ({
+    v: 2, deviceId: id,
+    units: { 'basics-1': { cleared: true, best: 6, total: 6, at: now, clearedAt: now }, 'basics-2': { cleared: true, best: 5, at: now } },
+    partExams: { basics: { cleared: true, best, at: now } },
+    cases: { 'case-algo': { cleared: false, best: best - 20, at: now } },
+    counters: { [id]: { answers: { basics: { c: 1, t: 2 } }, reasons: {}, days: {}, acts: {} } },
+    prefs: { goal: 20 }, prefsAt: now,
+  });
+  const m = Store.mergeStates(st('pc', 70), st('phone', 65));
+  const found = [];
+  const walk = (v, at) => {
+    if (v === undefined) found.push(at);
+    else if (v && typeof v === 'object') Object.keys(v).forEach((k) => walk(v[k], `${at}.${k}`));
+  };
+  walk(m, 'state');
+  assert.deepEqual(found, []);
+  assert.equal(m.partExams.basics.best, 70);
+  assert.equal(m.cases['case-algo'].best, 50);
+  assert.equal(m.units['basics-1'].total, 6);
+  assert.ok(!('total' in m.partExams.basics) && !('total' in m.units['basics-2']));
+});

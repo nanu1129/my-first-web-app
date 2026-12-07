@@ -140,9 +140,12 @@ const Store = (() => {
         out[k][id] = {
           cleared: !!(x.cleared || y.cleared),
           best: Math.max(x.best || 0, y.best || 0),
-          total: x.total || y.total,
           at: Math.max(x.at || 0, y.at || 0),
         };
+        // 問題数(total)は一問一答の記録だけがもつ。本番レベル演習・午後演習には無いので、入れない
+        // (undefined を入れると、Firestore が受け付けず、同期の保存がすべて失敗する)
+        const total = x.total || y.total;
+        if (total !== undefined) out[k][id].total = total;
         const ca = [x.clearedAt, y.clearedAt].filter(Boolean);
         if (ca.length) out[k][id].clearedAt = Math.min(...ca);
       });
