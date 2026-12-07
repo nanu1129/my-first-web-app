@@ -6,6 +6,9 @@ const Store = (() => {
   const SRS_STEPS = [1, 3, 7, 16, 35, 60]; // 間隔反復の間隔(日)
   const CARD_STEPS = [1, 3, 7, 16, 35, 60]; // 用語カードの間隔(日)。箱(box)1〜6に対応
   const DAY = 86400000;
+  // 記録の形の版。同期する項目を増やしたり形を変えたりしたら1つ上げる。
+  // 同期では、自分より新しい版が書いた記録を見つけたら書き込まない(古い画面が新しい項目を消さないように)
+  const DATA_VERSION = 3;
 
   const ymd = (t) => {
     const d = new Date(t);
@@ -246,6 +249,9 @@ const Store = (() => {
       out.prefs[k] = useY ? y : x;
     });
     out.prefsAt = Math.max(a.prefsAt || 0, b.prefsAt || 0);
+
+    // この版が知らない項目(新しい版で増えた項目)は、消さずにそのまま残す。両方にあればクラウド側(a)を採用する
+    [a, b].forEach((s) => Object.keys(s).forEach((k) => { if (!(k in out) && s[k] !== undefined) out[k] = s[k]; }));
     return out;
   }
 
@@ -292,6 +298,7 @@ const Store = (() => {
 
   return {
     CARD_STEPS,
+    DATA_VERSION,
     // --- 同期用 ---
     deviceId() { return load().deviceId; },
     snapshot() { return JSON.parse(JSON.stringify(load())); },

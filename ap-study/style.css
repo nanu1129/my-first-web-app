@@ -140,6 +140,13 @@ h1, h2, h3, .logo-text { font-family: var(--font-display); }
 .header-tools { display: flex; align-items: center; gap: 8px; }
 .sync-wrap { position: relative; }
 .theme-btn.is-on { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+/* 同期がうまくいっていないとき: 雲のアイコンに印を付ける */
+.theme-btn.is-warn { color: var(--ng); border-color: color-mix(in srgb, var(--ng) 45%, transparent); position: relative; }
+.theme-btn.is-warn::after {
+  content: '!'; position: absolute; top: -4px; right: -4px; width: 15px; height: 15px; border-radius: 999px;
+  background: var(--ng); color: var(--surface); font-size: 10px; font-weight: 900; line-height: 15px; text-align: center;
+}
+.sync-code { font-size: 11px; color: var(--ink-3); margin-top: 4px; }
 .sync-panel {
   position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: 268px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px;

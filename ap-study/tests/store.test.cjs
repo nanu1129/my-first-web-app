@@ -299,3 +299,20 @@ test('間違い直しノートのマージ: 問題ごとに新しい方を採用
   S2.setPastMark('r05a', 9, 'w');
   assert.equal(S2.pastNote('r05a').missed, 1);
 });
+
+test('マージは、この版が知らない項目(新しい版で増えた項目)を消さずに残す(両方にあればクラウド側を採用)', () => {
+  const { Store } = freshStore();
+  const remote = plain(Store.snapshot());
+  remote.futureField = { a: 1 };
+  remote.other = 'cloud';
+  const local = plain(Store.snapshot());
+  local.other = 'local';
+  local.onlyLocal = [1, 2];
+  const m = plain(Store.mergeStates(remote, local));
+  assert.deepEqual(m.futureField, { a: 1 });
+  assert.equal(m.other, 'cloud');
+  assert.deepEqual(m.onlyLocal, [1, 2]);
+  // 何度まとめても変わらない
+  assert.deepEqual(plain(Store.mergeStates(m, local)), m);
+  assert.ok(Number.isInteger(Store.DATA_VERSION) && Store.DATA_VERSION >= 3);
+});
