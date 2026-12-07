@@ -97,6 +97,27 @@ const FAKE_SDK = `(() => {
   const auth = () => authObj;
   auth.GoogleAuthProvider = function GoogleAuthProvider() {};
   auth.Auth = { Persistence: { LOCAL: 'local' } };
+  // 本物の SDK と同じく、Firestore に書けない値(undefined・関数・空のキー・__x__ のキー・入れ子の配列)は
+  // 書き込む前にはじく(invalid-argument)。JSON に直すと undefined が消えて見逃すため、直す前に調べる
+  const invalid = (msg, at) => Object.assign(new Error('Function Transaction.set() called with invalid data. ' + msg + ' (found in field ' + at + ')'), { code: 'invalid-argument' });
+  function validate(v, at, inArray) {
+    if (v === undefined) throw invalid('Unsupported field value: undefined', at);
+    if (typeof v === 'function') throw invalid('Unsupported field value: a function', at);
+    if (Array.isArray(v)) {
+      if (inArray) throw invalid('Nested arrays are not supported', at);
+      v.forEach((x, i) => validate(x, at + '[' + i + ']', true));
+      return;
+    }
+    if (v && typeof v === 'object') {
+      const proto = Object.getPrototypeOf(v);
+      if (proto !== Object.prototype && proto !== null) throw invalid('Unsupported field value: a custom object', at);
+      Object.keys(v).forEach((k) => {
+        if (k === '') throw invalid('Document fields must not be empty', at);
+        if (/^__.*__$/.test(k)) throw invalid('Document fields cannot begin and end with "__"', at + '.' + k);
+        validate(v[k], at + '.' + k, false);
+      });
+    }
+  }
   const subs = {};
   const snapOf = (d) => ({ exists: !!d, data: () => (d ? JSON.parse(JSON.stringify(d)) : undefined) });
   window.__fbDeliver = (path, d) => (subs[path] || []).forEach((x) => x.next(snapOf(d)));
@@ -109,7 +130,7 @@ const FAKE_SDK = `(() => {
   const ref = (path) => ({
     _path: path,
     get: async () => snapOf((await window.__fbRead(path)).data),
-    set: async (d) => { await window.__fbCommit(null, null, [[path, JSON.parse(JSON.stringify(d))]]); },
+    set: async (d) => { validate(d, 'document', false); await window.__fbCommit(null, null, [[path, JSON.parse(JSON.stringify(d))]]); },
     onSnapshot(next, error) {
       const x = { next, error };
       (subs[path] = subs[path] || []).push(x);
@@ -125,7 +146,7 @@ const FAKE_SDK = `(() => {
         const writes = [];
         const tx = {
           get: async (r) => { const x = await window.__fbRead(r._path); readPath = r._path; readVer = x.ver; return snapOf(x.data); },
-          set: (r, d) => { writes.push([r._path, JSON.parse(JSON.stringify(d))]); },
+          set: (r, d) => { validate(d, 'document', false); writes.push([r._path, JSON.parse(JSON.stringify(d))]); },
         };
         const res = await fn(tx);
         const r = await window.__fbCommit(readPath, readVer, writes);
@@ -967,6 +988,18 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const pc = await device('heal-pc', { width: 1100, height: 900 }, seeded(now));
     const sp = await device('heal-sp', { width: 390, height: 844 }, { v: 2, deviceId: 'dheal', counters: {}, prefs: {}, prefsAt: 1 });
     await pc.page.waitForTimeout(2000);
+
+    // 本番レベル演習・午後演習の記録が両方の端末にあっても保存できる(2台の記録をまとめると undefined が入り、保存できなくなっていた)
+    await pc.page.evaluate(() => { Store.setPartExamResult('basics', 70, true); Store.setCaseResult('case-algo', 50, false); });
+    await pc.page.waitForTimeout(2500);
+    await sp.page.evaluate(() => { Store.setPartExamResult('basics', 65, true); Store.setCaseResult('case-algo', 40, false); });
+    await sp.page.waitForTimeout(3000);
+    const spErr = await sp.page.evaluate(warned) ? await panel(sp.page) : '';
+    const cloudSt = cloud.docs.get('users/u1').data.state;
+    ok(!spErr && cloudSt.partExams.basics.best === 70 && cloudSt.cases['case-algo'].best === 50 && cloudSt.partExams.basics.at > now,
+      '同期: 本番レベル演習・午後演習の記録が2台にあっても、まとめて保存できる', spErr.replace(/\s+/g, ' ').slice(0, 160));
+    ok(await until(pc.page, () => (Store.partExamState('basics') || {}).best === 70 && !document.getElementById('sync-btn').classList.contains('is-warn')),
+      '同期: まとめた演習の記録が、もう一方の端末にも届く');
 
     cloud.failNext('unavailable');
     await pc.page.evaluate(() => Store.setPastExam('r07a', 50));
