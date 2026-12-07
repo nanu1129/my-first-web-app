@@ -99,15 +99,22 @@ const FAKE_SDK = `(() => {
   auth.Auth = { Persistence: { LOCAL: 'local' } };
   const subs = {};
   const snapOf = (d) => ({ exists: !!d, data: () => (d ? JSON.parse(JSON.stringify(d)) : undefined) });
-  window.__fbDeliver = (path, d) => (subs[path] || []).forEach((cb) => cb(snapOf(d)));
+  window.__fbDeliver = (path, d) => (subs[path] || []).forEach((x) => x.next(snapOf(d)));
+  // 受信の失敗(本物の SDK と同じく、失敗した受信は止まり、つなぎ直すまで届かない)
+  window.__fbDeliverError = (path, code) => {
+    const list = subs[path] || [];
+    subs[path] = [];
+    list.forEach((x) => { if (x.error) x.error(Object.assign(new Error(code), { code })); });
+  };
   const ref = (path) => ({
     _path: path,
     get: async () => snapOf((await window.__fbRead(path)).data),
     set: async (d) => { await window.__fbCommit(null, null, [[path, JSON.parse(JSON.stringify(d))]]); },
-    onSnapshot(cb) {
-      (subs[path] = subs[path] || []).push(cb);
-      window.__fbSub(path).then(() => window.__fbRead(path)).then((r) => cb(snapOf(r.data)));
-      return () => { subs[path] = subs[path].filter((x) => x !== cb); };
+    onSnapshot(next, error) {
+      const x = { next, error };
+      (subs[path] = subs[path] || []).push(x);
+      window.__fbSub(path).then(() => window.__fbRead(path)).then((r) => { if ((subs[path] || []).includes(x)) next(snapOf(r.data)); });
+      return () => { subs[path] = (subs[path] || []).filter((y) => y !== x); };
     },
   });
   const store = {
@@ -121,7 +128,9 @@ const FAKE_SDK = `(() => {
           set: (r, d) => { writes.push([r._path, JSON.parse(JSON.stringify(d))]); },
         };
         const res = await fn(tx);
-        if (await window.__fbCommit(readPath, readVer, writes)) return res;
+        const r = await window.__fbCommit(readPath, readVer, writes);
+        if (r && r.error) throw Object.assign(new Error(r.error), { code: r.error }); // 失敗させるテスト用
+        if (r) return res;
       }
       throw Object.assign(new Error('aborted'), { code: 'aborted' });
     },
@@ -134,14 +143,34 @@ function fakeCloud() {
   const docs = new Map();
   const subs = new Map();
   const problems = [];
+  const fails = []; // 次の書き込みを、このエラーで失敗させる(テスト用)
   let writes = 0;
   const check = (v, where) => {
     if (v === undefined) problems.push(`undefined: ${where}`);
     else if (Array.isArray(v)) v.forEach((x, i) => { if (Array.isArray(x)) problems.push(`入れ子の配列: ${where}[${i}]`); check(x, `${where}[${i}]`); });
     else if (v && typeof v === 'object') Object.keys(v).forEach((k) => check(v[k], `${where}.${k}`));
   };
+  const write = (path, data) => {
+    check(data, path);
+    if (JSON.stringify(data).length > 1000000) problems.push(`1MB超: ${path}`);
+    const ver = (docs.get(path) || { ver: 0 }).ver + 1;
+    docs.set(path, { data, ver });
+    setTimeout(() => (subs.get(path) || new Set()).forEach((pg) => {
+      pg.evaluate(([p, d]) => window.__fbDeliver && window.__fbDeliver(p, d), [path, data]).catch(() => {});
+    }), 30);
+  };
   return {
     problems, docs, writes: () => writes,
+    failNext(code, n = 1) { for (let i = 0; i < n; i++) fails.push(code); },
+    // ほかの端末(古い画面・新しい版)が書き込んだことにする
+    put(path, data) { write(path, JSON.parse(JSON.stringify(data))); },
+    // 受信を止める(本物では、通信やログインの問題で起きる)
+    async breakListeners(code) {
+      for (const [path, pages] of subs) {
+        for (const pg of [...pages]) await pg.evaluate(([p, c]) => window.__fbDeliverError && window.__fbDeliverError(p, c), [path, code]).catch(() => {});
+        pages.clear();
+      }
+    },
     async attach(ctx) {
       await ctx.route('https://www.gstatic.com/firebasejs/**', (r) => r.fulfill({ contentType: 'text/javascript',
         body: r.request().url().endsWith('firebase-app-compat.js') ? FAKE_SDK : '' }));
@@ -150,17 +179,9 @@ function fakeCloud() {
       await ctx.exposeBinding('__fbRead', (src, path) => (docs.get(path) || { data: null, ver: 0 }));
       await ctx.exposeBinding('__fbSub', (src, path) => { if (!subs.has(path)) subs.set(path, new Set()); subs.get(path).add(src.page); });
       await ctx.exposeBinding('__fbCommit', (src, readPath, readVer, list) => {
+        if (fails.length) return { error: fails.shift() };
         if (readPath && (docs.get(readPath) || { ver: 0 }).ver !== readVer) return false; // 読んだあとに別の端末が書いた → やり直し
-        list.forEach(([path, data]) => {
-          check(data, path);
-          if (JSON.stringify(data).length > 1000000) problems.push(`1MB超: ${path}`);
-          const ver = (docs.get(path) || { ver: 0 }).ver + 1;
-          docs.set(path, { data, ver });
-          writes += 1;
-          setTimeout(() => (subs.get(path) || new Set()).forEach((pg) => {
-            pg.evaluate(([p, d]) => window.__fbDeliver && window.__fbDeliver(p, d), [path, data]).catch(() => {});
-          }), 30);
-        });
+        list.forEach(([path, data]) => { writes += 1; write(path, data); });
         return true;
       });
     },
@@ -903,6 +924,131 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await tab.ctx.close();
     await pc.ctx.close();
     await sp.ctx.close();
+  }
+  {
+    // 同期がうまくいかないとき: 自動でやり直す・つなぎ直す。古い画面や新しい版との食い違いで記録を消さない
+    const cloud = fakeCloud();
+    const now = Date.now();
+    const device = async (tag, vp, st) => {
+      const ctx = await browser.newContext({ viewport: vp, serviceWorkers: 'block' });
+      await cloud.attach(ctx);
+      const page = await ctx.newPage();
+      page.on('pageerror', (e) => errors.push(`${tag}: ${e}`));
+      await page.addInitScript((x) => { if (!localStorage.getItem('ap-study-v1')) localStorage.setItem('ap-study-v1', JSON.stringify(x)); }, st);
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      await page.click('#sync-btn');
+      await page.click('#sync-in');
+      await page.waitForSelector('#sync-btn.is-on');
+      await page.click('#sync-btn');
+      return { ctx, page };
+    };
+    const until = async (page, fn, arg, ms = 8000) => {
+      try { await page.waitForFunction(fn, arg, { timeout: ms }); return true; } catch (e) { return false; }
+    };
+    const warned = () => document.getElementById('sync-btn').classList.contains('is-warn');
+    const calm = () => !document.getElementById('sync-btn').classList.contains('is-warn');
+    const has = (id) => Store.pastExams().some((r) => r.id === id);
+    const panel = async (page) => {
+      await page.click('#sync-btn');
+      const t = await page.locator('#sync-panel').innerText();
+      await page.click('#sync-btn');
+      return t;
+    };
+    const notes = () => { const d = cloud.docs.get('users/u1'); return d && d.data.state.pastNotes ? Object.keys(d.data.state.pastNotes.r05a || {}).length : 0; };
+    // 古い画面(ノートを知らない版)が書き込んだことにする: ノートの記録が消える
+    const dropNotes = () => {
+      const d = JSON.parse(JSON.stringify(cloud.docs.get('users/u1').data));
+      delete d.state.pastNotes;
+      delete d.dataVersion;
+      d.writer = 'dold';
+      return d;
+    };
+    const pc = await device('heal-pc', { width: 1100, height: 900 }, seeded(now));
+    const sp = await device('heal-sp', { width: 390, height: 844 }, { v: 2, deviceId: 'dheal', counters: {}, prefs: {}, prefsAt: 1 });
+    await pc.page.waitForTimeout(2000);
+
+    cloud.failNext('unavailable');
+    await pc.page.evaluate(() => Store.setPastExam('r07a', 50));
+    ok(await until(pc.page, warned), '同期の失敗: 保存できなかったときは、雲のアイコンに印が付く');
+    await pc.page.click('#sync-btn');
+    await pc.page.locator('#sync-panel').screenshot({ path: path.join(OUT, 'pc-sync-retry.png') });
+    const t1 = await pc.page.locator('#sync-panel').innerText();
+    await pc.page.click('#sync-btn');
+    ok(t1.includes('保存できませんでした') && t1.includes('自動でやり直します') && t1.includes('unavailable'), '同期の失敗: パネルに理由と、自動でやり直すことを表示', t1);
+    ok(await until(sp.page, has, 'r07a', 15000) && await until(pc.page, calm), '同期の失敗: 何もしなくても、自動でやり直して、ほかの端末に届く');
+
+    cloud.failNext('failed-precondition');
+    await pc.page.evaluate(() => Store.setPastExam('r07s', 45));
+    await until(pc.page, warned);
+    const t2 = await panel(pc.page);
+    ok(t2.includes('ぶつかりました') && !t2.includes('まだ作られていません'), '同期の失敗: 書き込みがぶつかったときは、その旨を表示する(データベースがないとは言わない)', t2);
+    ok(await until(sp.page, has, 'r07s', 15000), '同期の失敗: ぶつかっても、自動でやり直して届く');
+
+    await cloud.breakListeners('unavailable');
+    ok(await until(sp.page, warned) && (await panel(sp.page)).includes('受信が止まりました'), '受信が止まると、雲のアイコンに印が付き、パネルに理由を表示');
+    await pc.page.evaluate(() => Store.setPastExam('r06s', 40));
+    ok(await until(sp.page, has, 'r06s', 15000) && await until(sp.page, calm), '受信が止まっても、自動でつなぎ直して、ほかの端末の記録が届く');
+
+    await pc.page.evaluate(() => { [3, 12].forEach((n) => Store.setPastMark('r05a', n, 'w')); });
+    await pc.page.waitForTimeout(2500);
+    ok(notes() === 2, '(準備)ノートの印がクラウドに届く', notes());
+    cloud.put('users/u1', dropNotes());
+    await pc.page.waitForTimeout(3500);
+    ok(notes() === 2, '古い画面がノートの記録を消して書き込んでも、記録をもつ端末がクラウドに戻す', notes());
+
+    for (let i = 0; i < 7; i++) { cloud.put('users/u1', dropNotes()); await pc.page.waitForTimeout(2200); }
+    const w5 = cloud.writes();
+    await pc.page.waitForTimeout(4000);
+    ok(cloud.writes() === w5, '食い違いが続いても、端末どうしで書き込み合い続けない(戻す回数に上限)', [w5, cloud.writes()]);
+    ok(await pc.page.evaluate(warned) && (await panel(pc.page)).includes('食い違いが続いています'), '食い違いが続くときは、印を付けて、ほかの端末の画面の再読み込みを案内する');
+    await pc.page.click('#sync-btn');
+    await pc.page.click('#sync-now');
+    await pc.page.click('#sync-btn');
+    ok(await until(pc.page, calm) && await until(pc.page, () => true) && notes() === 2, '「今すぐ同期」で、この端末の記録を送り直せる', notes());
+    ok(await until(sp.page, calm), 'ほかの端末の印も、記録が一致すると消える');
+
+    const future = JSON.parse(JSON.stringify(cloud.docs.get('users/u1').data));
+    future.dataVersion = 99;
+    future.writer = 'dfuture';
+    future.state.futureField = { x: 1 };
+    cloud.put('users/u1', future);
+    ok(await until(pc.page, warned) && await until(sp.page, warned), '新しい版で書かれた記録を見つけると、雲のアイコンに印が付く');
+    await pc.page.click('#sync-btn');
+    const t6 = await pc.page.locator('#sync-panel').innerText();
+    ok(t6.includes('新しいバージョン') && await pc.page.locator('#sync-reload').count() === 1, '新しい版の記録を見つけると、この画面の再読み込みを案内する', t6);
+    await pc.page.click('#sync-btn');
+    const w6 = cloud.writes();
+    await pc.page.evaluate(() => Store.setPastExam('r04a', 44));
+    await pc.page.waitForTimeout(3000);
+    ok(cloud.writes() === w6 && cloud.docs.get('users/u1').data.state.futureField, '新しい版の記録があるときは、古い画面から書き込まない(新しい項目を消さない)');
+    ok(await pc.page.evaluate(has, 'r04a'), 'そのあいだの学習も、この端末には残っている');
+    ok(cloud.problems.length === 0, '同期の失敗のテスト: Firestoreに保存できない形がない', cloud.problems.slice(0, 5));
+    await pc.page.screenshot({ path: path.join(OUT, 'pc-sync-newer.png') });
+    await pc.ctx.close();
+    await sp.ctx.close();
+  }
+  {
+    // 同期の準備に失敗(広告ブロックや通信でFirebaseを読み込めない)→ 理由を表示し、もう一度試せる
+    const cloud = fakeCloud();
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    await cloud.attach(ctx);
+    let block = true;
+    await ctx.route('https://www.gstatic.com/firebasejs/**', (r) => (block ? r.abort() : r.fallback()));
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(`sync-sdk: ${e}`));
+    await page.goto(BASE);
+    await page.waitForSelector('.today-card');
+    ok(await page.waitForSelector('#sync-btn.is-warn', { timeout: 8000 }).then(() => true).catch(() => false), '同期の準備に失敗すると、雲のアイコンに印が付く');
+    await page.click('#sync-btn');
+    ok((await page.locator('#sync-panel').innerText()).includes('準備ができませんでした') && await page.locator('#sync-retry').count() === 1,
+      '同期の準備に失敗すると、理由と「もう一度試す」を表示');
+    await page.screenshot({ path: path.join(OUT, 'sp-sync-sdk-error.png') });
+    block = false;
+    await page.click('#sync-retry');
+    ok(await page.waitForSelector('#sync-in', { timeout: 8000 }).then(() => true).catch(() => false)
+      && await page.evaluate(() => !document.getElementById('sync-btn').classList.contains('is-warn')), '「もう一度試す」で準備をやり直し、ログインできる状態になる');
+    await ctx.close();
   }
   });
 
