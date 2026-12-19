@@ -183,6 +183,7 @@ const Stats = (() => {
         <div class="stat-tile"><p class="st-label">総解答数</p><p class="st-value">${totals.t}<small> 問</small></p></div>
         <div class="stat-tile"><p class="st-label">総合正答率</p><p class="st-value">${totals.t ? rate + '%' : '—'}</p></div>
         <div class="stat-tile"><p class="st-label">完了ユニット</p><p class="st-value">${doneUnits}<small> / ${allUnits}</small></p></div>
+        <div class="stat-tile"><p class="st-label">午後演習のクリア</p><p class="st-value">${AP.cases.filter((c) => (Store.caseState(c.id) || {}).cleared).length}<small> / ${AP.cases.length}題</small></p></div>
       </div>
 
       <div class="panel">
