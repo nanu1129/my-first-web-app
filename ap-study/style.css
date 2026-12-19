@@ -784,6 +784,9 @@ main { max-width: 880px; margin: 0 auto; padding: 28px 16px 60px; }
   background: var(--surface-2); border-radius: 10px; padding: 12px 14px; margin: 4px 0 12px;
   white-space: pre-wrap; overflow-x: auto;
 }
+/* 1行ずつ。折り返した続きは、その行の字下げより4文字ぶん右から始める(ぶら下げ)。
+   プログラムの字下げは1段2文字なので、次の行の中身と見分けられるよう2段ぶん下げる */
+.case-code .cl { display: block; padding-left: calc((var(--ind, 0) + 4) * 1ch); text-indent: calc((var(--ind, 0) + 4) * -1ch); }
 .write-box { margin-top: 6px; }
 .write-input {
   width: 100%; font: inherit; font-size: 15px; line-height: 1.7; color: var(--ink);
@@ -1539,6 +1542,17 @@ button.pf-chip:hover { border-color: var(--accent); }
 .pp-cell.is-cur { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pm-foot { font-size: 11.5px; color: var(--ink-3); margin-top: 12px; }
 .pm-section { font-size: 16px; font-weight: 900; margin: 24px 2px 12px; }
+.pm-section + .pm-note { margin: -6px 2px 14px; }
+/* 午後演習の一覧(分野ごと) */
+.case-group { margin-bottom: 20px; }
+.case-group-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  font-size: 14px; font-weight: 900; margin: 0 2px 10px;
+}
+.case-group-head .cg-count { font-size: 12px; font-weight: 700; color: var(--ink-3); }
+.case-group-head .cg-count.ok { color: var(--ok); }
+.case-others { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 4px; }
+.case-others > summary { font-weight: 700; font-size: 13.5px; cursor: pointer; color: var(--accent); margin: 0 2px 16px; }
 @media (max-width: 560px) {
   .pf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pp-cells { grid-template-columns: repeat(5, minmax(0, 1fr)); }

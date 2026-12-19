@@ -801,6 +801,75 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(await page.evaluate(() => getComputedStyle(document.querySelector('.case-layout')).display) === 'block', '午後演習(スマホ): 1列で表示');
     await ctx.close();
   }
+  {
+    // 午後演習の一覧: 分野ごとにまとめ、必須 → 選んだ分野 → (折りたたんだ)そのほかの分野 の順に並べる
+    const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(Date.now()), errors, 'case-menu');
+    await page.goto(BASE);
+    await page.waitForSelector('.today-card');
+    await page.evaluate(() => { Plan.setPmChosen(['db', 'nw', 'pm', 'sm']); App.navigate('practice'); Afternoon.renderMenu(); });
+    await page.waitForSelector('.case-group');
+    const menu = () => page.evaluate(() => ({
+      open: [...document.querySelectorAll('.case-group')].filter((s) => !s.closest('.case-others')).map((s) => s.dataset.group).join(),
+      folded: [...document.querySelectorAll('.case-others .case-group')].map((s) => s.dataset.group).join(),
+      othersOpen: !!(document.querySelector('.case-others') || {}).open,
+      cards: document.querySelectorAll('[data-case]').length,
+      total: AP.cases.length,
+    }));
+    const m1 = await menu();
+    ok(m1.open === 'sec,nw,db,pm,sm' && m1.folded === 'st,algo,arch,emb,dev,audit' && !m1.othersOpen && m1.cards === m1.total,
+      '午後演習の一覧: 必須 → 選んだ分野(問題番号の順)に分野ごとに並び、選んでいない分野は折りたたむ', m1);
+    ok(/^問1 情報セキュリティ\(必須\)\s*\d+題・クリア 0$/.test((await page.locator('.case-group[data-group="sec"] .case-group-head').innerText()).replace(/\n/g, ' ')),
+      '午後演習の一覧: 分野ごとに題数とクリアした数を表示', await page.locator('.case-group[data-group="sec"] .case-group-head').innerText());
+    await page.click('.case-others > summary');
+    await page.click('.case-others [data-case="case-st2"]');
+    await page.waitForSelector('.case-layout');
+    await page.click('.case-crumb [data-back]');
+    await page.waitForSelector('.case-group');
+    ok((await menu()).othersOpen, '午後演習の一覧: 開いた「選んでいない分野」は、演習から戻っても開いたまま');
+    ok(await overflow(page) <= 0, '午後演習の一覧(スマホ): 横はみ出しなし');
+    await page.evaluate(() => { Plan.setPmChosen([]); Afternoon.renderMenu(); });
+    const m2 = await menu();
+    ok(m2.folded === '' && m2.open.split(',').length === 11 && m2.cards === m2.total, '午後演習の一覧: 分野を選んでいなければ、全分野を問題番号の順に並べる', m2);
+    // プログラム: スマホ幅で折り返した行の続きは、その行の書き出しより右から始まる(行頭に戻らない)
+    await page.evaluate(() => Afternoon.start('case-algo3'));
+    await page.waitForSelector('pre.case-code .cl');
+    const code = await page.evaluate(() => {
+      const pre = document.querySelector('pre.case-code');
+      // 各行の、書き出し(行頭の空白の次の文字)の位置と、折り返した続きの位置
+      const lines = [...pre.querySelectorAll('.cl')].map((el) => {
+        const t = el.firstChild;
+        const ind = t.textContent.match(/^ */)[0].length;
+        const r = document.createRange();
+        r.setStart(t, ind);
+        r.setEnd(t, ind + 1);
+        const textLeft = r.getBoundingClientRect().left;
+        r.selectNodeContents(el);
+        // 同じ行でも、書体の切り替わりで矩形が分かれるので、高さの近いものを1行にまとめ、行ごとの左端を取る
+        const rows = [];
+        [...r.getClientRects()].filter((x) => x.width > 0.5).sort((a, b) => a.top - b.top).forEach((x) => {
+          const row = rows[rows.length - 1];
+          if (row && x.top - row.top < 8) row.left = Math.min(row.left, x.left);
+          else rows.push({ top: x.top, left: x.left });
+        });
+        return { text: t.textContent.trim(), textLeft, cont: rows.slice(1).map((x) => x.left) };
+      });
+      const wrapped = lines.filter((l) => l.cont.length);
+      const at = (s) => lines.find((l) => l.text.startsWith(s)).textLeft;
+      // 字下げ1段の幅。折り返した続きは、次の段の中身(1段下げた行)とも重ならないこと
+      const step = at('if (') - at('for (');
+      return {
+        same: pre.innerText === AP.cases.find((c) => c.id === 'case-algo3').text.find((t) => t.includes('\n')),
+        wrapped: wrapped.length,
+        hanging: step > 0 && wrapped.every((l) => l.cont.every((x) => x > l.textLeft + step + 1)),
+        nested: at('if (') > at('for (') && at('for (') > at('○'),
+        sw: pre.scrollWidth - pre.clientWidth,
+      };
+    });
+    ok(code.same && code.wrapped >= 1 && code.hanging && code.nested && code.sw <= 0,
+      '午後演習のプログラム(スマホ): 折り返した続きは、その行の書き出しより右から始まり、字下げと文字はそのまま', code);
+    await page.screenshot({ path: path.join(OUT, 'sp-case-code-wrap.png') });
+    await ctx.close();
+  }
   });
 
   // ---- F. 端末間の同期: 未設定時のファイル移行、PCとスマホの自動同期(偽のFirebase) ----

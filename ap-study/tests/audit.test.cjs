@@ -120,6 +120,33 @@ test('用語は重複がなく、午後演習の設問がそろっている', ()
   }
 });
 
+test('午後演習: IDの重複がなく、どの分野にも4題以上あり、記述式の解答例は字数内でキーワードを含む', () => {
+  const ids = AP.cases.map((c) => c.id);
+  assert.equal(new Set(ids).size, ids.length, '午後演習のIDが重複している');
+  const fieldIds = AP.pmFields.map((f) => f.id);
+  for (const f of fieldIds) {
+    const n = AP.cases.filter((c) => c.fieldId === f).length;
+    assert.ok(n >= 4, `${f}: 午後演習が${n}題しかない`);
+  }
+  for (const c of AP.cases) {
+    assert.ok(fieldIds.includes(c.fieldId), `${c.id}: 分野 ${c.fieldId} が AP.pmFields にない`);
+    c.questions.forEach((q, i) => {
+      if (q.type === 'write') {
+        assert.ok([...q.model].length <= q.limit, `${c.id}-${i}: 解答例が${q.limit}字を超えている`);
+        const miss = q.keywords.filter((k) => !q.model.includes(k));
+        assert.equal(miss.length, 0, `${c.id}-${i}: 解答例に含まれないキーワード ${miss}`);
+        return;
+      }
+      assert.equal(new Set(q.choices).size, q.choices.length, `${c.id}-${i}: 選択肢が重複している`);
+      // 並べ替えない(fixedOrder)単位つきの数値は、本番と同じく小さい順に並べる
+      if (q.fixedOrder && q.choices.every((x) => /^[−-]?[\d.,]+[^\d、]*$/.test(String(x).trim()))) {
+        const v = q.choices.map((x) => parseFloat(String(x).trim().replace('−', '-').replace(/,/g, '')));
+        assert.ok(v.every((x, k) => !k || v[k - 1] < x), `${c.id}-${i}: 小さい順になっていない ${q.choices.join(' / ')}`);
+      }
+    });
+  }
+});
+
 test('Udemy講座の対応表: 全ユニットがちょうど1回ずつ、セクションは1〜24の順', () => {
   const ids = AP.udemy.sections.flatMap((s) => s.units || []);
   const all = units.map((u) => u.id);
