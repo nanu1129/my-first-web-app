@@ -811,8 +811,33 @@ const Course = (() => {
       </details>`;
   }
 
+  // 本文の描画。1行が1段落。「・」で始まる行が続くところは箇条書き、①②…で始まる行が続くところは手順の並びにする。
+  // 箇条書きの「用語: 説明」は用語を太字にする(本文の文字列は検索や関連づけにもそのまま使うので、記号は増やさない)
+  const STEP_RE = /^[\u2460-\u2473]/; // ①〜⑳
+  function listItem(text) {
+    const m = text.match(/^([^:：。]{1,32})(: |：)/);
+    return m ? `<b>${esc(m[1])}</b>${m[2]}${esc(text.slice(m[0].length))}` : esc(text);
+  }
+  function renderBody(body) {
+    let html = '', open = null;
+    const close = () => { if (open) html += `</${open}>`; open = null; };
+    body.split('\n').filter(Boolean).forEach((line) => {
+      const kind = line.startsWith('・') ? 'ul' : STEP_RE.test(line) ? 'ol' : null;
+      if (kind !== open) {
+        close();
+        if (kind) html += kind === 'ul' ? '<ul class="lesson-list">' : '<ol class="lesson-list lesson-steps">';
+        open = kind;
+      }
+      if (kind === 'ul') html += `<li>${listItem(line.slice(1).trim())}</li>`;
+      else if (kind === 'ol') html += `<li><span class="step-no">${line[0]}</span><span>${listItem(line.slice(1).trim())}</span></li>`;
+      else html += `<p>${esc(line)}</p>`;
+    });
+    close();
+    return html;
+  }
+
   function renderSection(sec, i) {
-    const paras = sec.body.split('\n').filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join('');
+    const paras = renderBody(sec.body);
     const code = sec.code ? `<pre class="lesson-code">${esc(sec.code)}</pre>` : '';
     const tables = (sec.tables || (sec.table ? [sec.table] : [])).map(renderTable).join('');
     const example = sec.example ? renderExample(sec.example) : '';

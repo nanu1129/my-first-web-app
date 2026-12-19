@@ -26,9 +26,30 @@ const allQ = [
   ...AP.questions.map((q, i) => Object.assign({ src: `${q.partId}-${i}` }, q)),
 ];
 
-test('教材の追記(lessons-plus / lessons-deep)がすべて適用されている', () => {
+test('教材の追記・書き直し(lessons-plus / deep / edit)がすべて適用されている', () => {
   const errs = AP.lessonPatchErrors || [];
   assert.equal(errs.length, 0, `適用できなかった追記: ${errs.join(' / ')}`);
+});
+
+test('教材の本文: 書き出しはふつうの文で、箇条書き(・)と手順(①〜)は空でなく、手順の番号は①から順に並ぶ', () => {
+  const STEP = /^[\u2460-\u2473]/; // ①〜⑳ (画面では番号付きの手順として表示する)
+  for (const u of units) {
+    for (const s of u.sections) {
+      const where = `${u.id} / ${s.h}`;
+      const lines = s.body.split('\n').filter(Boolean);
+      assert.ok(!lines[0].startsWith('・') && !STEP.test(lines[0]), `${where}: 本文が箇条書きから始まっている`);
+      let next = 0x2460;
+      for (const l of lines) {
+        if (STEP.test(l)) {
+          assert.equal(l.charCodeAt(0), next, `${where}: 手順の番号が①から順になっていない(${l.slice(0, 12)}…)`);
+          next += 1;
+        } else {
+          next = 0x2460;
+        }
+        if (l.startsWith('・') || STEP.test(l)) assert.ok(l.slice(1).trim().length >= 2, `${where}: 中身のない箇条書きがある`);
+      }
+    }
+  }
 });
 
 test('全ユニットにたとえ・本文・確認テストがあり、図解かハンズオンがある', () => {
