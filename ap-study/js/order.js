@@ -1,10 +1,11 @@
-// 学習の順序: Udemy講座(科目A講座)の順か、サイト標準(試験範囲の並び)か。
-// 並びを変えるだけで、ユニットのIDや記録には影響しない
+// 学び方: マナビットだけで学ぶ(試験範囲の順)か、Udemy講座(科目A講座)と一緒に学ぶ(講座の順)か。
+// 並びと計画の組み方が変わるだけで、ユニットのIDや記録には影響しない
 const Order = (() => {
-  const MODES = { udemy: 'Udemy講座の順', site: 'サイト標準(試験範囲の順)' };
+  const MODES = { site: 'マナビットだけで学ぶ(試験範囲の順)', udemy: 'Udemy講座と一緒に学ぶ(講座の順)' };
   const DAY = 86400000;
 
-  function mode() { return AP.udemy ? Store.pref('courseOrder', 'udemy') : 'site'; }
+  // 既定はマナビットだけで学ぶ(教材・問題・模試がそろっているため)。Udemy講座と一緒に学ぶこともできる
+  function mode() { return AP.udemy ? Store.pref('courseOrder', 'site') : 'site'; }
   function setMode(m) { Store.setPref('courseOrder', m); }
   const active = () => mode() === 'udemy';
 

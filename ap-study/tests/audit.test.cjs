@@ -69,6 +69,34 @@ test('問題文の重複がない', () => {
   }
 });
 
+test('数値だけの選択肢は小さい順に並んでいる(画面では並べ替えないので、正解の位置が偏らないように)', () => {
+  // 画面(quiz.js)と同じ判定を使う
+  const src = fs.readFileSync(path.join(ROOT, 'js', 'quiz.js'), 'utf8');
+  const NUM = vm.runInNewContext(src.match(/function isNumericChoices[\s\S]*?(\/\^[\s\S]*?\$\/)\.test/)[1]);
+  const key = (c) => String(c).trim().replace(/[^\d.,−-]/g, '').replace('−', '-').replace(/,/g, '');
+  // IPアドレスのように「.」が2つ以上あるものは、区切りごとに比べる
+  const cmp = (a, b) => {
+    const pa = key(a).split('.'), pb = key(b).split('.');
+    if (pa.length <= 2 && pb.length <= 2) return parseFloat(key(a)) - parseFloat(key(b));
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const d = (Number(pa[i]) || 0) - (Number(pb[i]) || 0);
+      if (d) return d;
+    }
+    return 0;
+  };
+  // 一問一答・本番レベル演習に加えて、午後演習(科目B)の設問も同じ画面の部品で出題する
+  const caseQ = AP.cases.flatMap((cs) => cs.questions.map((q, i) => Object.assign({ src: `${cs.id}-${i}` }, q)).filter((q) => q.choices));
+  let n = 0;
+  for (const q of [...allQ, ...caseQ]) {
+    if (!q.choices.every((c) => NUM.test(String(c).trim()))) continue;
+    n++;
+    for (let i = 1; i < q.choices.length; i++) {
+      assert.ok(cmp(q.choices[i - 1], q.choices[i]) < 0, `${q.src}: 数値の選択肢が小さい順でない(${q.choices.join(' / ')})`);
+    }
+  }
+  assert.ok(n >= 30, `数値だけの選択肢の問題が少なすぎる(判定の取り出しに失敗?): ${n}問`);
+});
+
 test('例題には問題文と答えがあり、表は見出しと行の列数がそろっている', () => {
   for (const u of units) {
     for (const s of u.sections) {
@@ -117,10 +145,11 @@ test('問題と教材の対応づけ(Relate): 一問一答は必ず自分のユ�
   assert.ok(none <= AP.questions.length * 0.1, `対応する節がない問題が多すぎる: ${none}問`);
   // 代表的な問題が、期待する節に対応していること(分野をまたぐものを含む)
   const secOf = (text) => { const r = Relate.find(AP.questions.find((q) => q.q.includes(text))); return r && r.sec ? `${r.unit.id}/${r.sec.h}` : null; };
-  assert.equal(secOf('ハッシュ表探索で衝突'), 'basics-3/探索アルゴリズムと計算量');
+  assert.equal(secOf('ハッシュ表探索で衝突'), 'basics-3/バランスのとれた木(AVL木・B木)とハッシュの衝突');
   assert.equal(secOf('TCO(Total Cost of Ownership)'), 'strategy-2/IT投資の評価(回収期間・現在価値・TCO)');
   assert.equal(secOf('無線LANのセキュリティ対策'), 'network-3/無線LAN');
   assert.equal(secOf('チェックポイント以降にコミットした'), 'database-3/障害回復');
+  assert.equal(secOf('リバースエンジニアリングの説明'), 'dev-4/ソフトウェア保守');
   // 教材にない論点は、無理に対応させない
-  assert.equal(secOf('リバースエンジニアリングの説明'), null);
+  assert.equal(Relate.find({ q: '茶道で抹茶を点てるときに使う道具はどれか。', choices: ['茶筅', '茶杓', '建水', '風炉'], answer: 0, exp: '' }), null);
 });

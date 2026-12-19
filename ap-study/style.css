@@ -412,7 +412,7 @@ main { max-width: 880px; margin: 0 auto; padding: 28px 16px 60px; }
   box-shadow: var(--shadow); padding: 24px clamp(16px, 3.5vw, 30px);
 }
 .q-source { font-size: 11px; color: var(--ink-3); margin-bottom: 8px; }
-.q-text { font-size: 15.5px; font-weight: 700; line-height: 1.8; margin-bottom: 18px; }
+.q-text { font-size: 15.5px; font-weight: 700; line-height: 1.8; margin-bottom: 18px; white-space: pre-line; }
 
 .choices { display: grid; gap: 10px; }
 .choice {
@@ -468,7 +468,7 @@ main { max-width: 880px; margin: 0 auto; padding: 28px 16px 60px; }
 .review-item {
   background: var(--surface-2); border-radius: 11px; padding: 14px 16px; margin-bottom: 10px; font-size: 13px;
 }
-.review-item .rv-q { font-weight: 700; margin-bottom: 6px; }
+.review-item .rv-q { font-weight: 700; margin-bottom: 6px; white-space: pre-line; }
 .review-item .rv-a { color: var(--ok); font-weight: 700; }
 .review-item .rv-your { color: var(--ng); font-weight: 700; }
 .review-item .rv-exp { color: var(--ink-2); margin-top: 4px; }
@@ -1784,3 +1784,33 @@ button.pf-chip:hover { border-color: var(--accent); }
 .exam-resume .btn-text { color: var(--ink-2); }
 .exam-stale { font-size: 12.5px; color: var(--ink-2); background: var(--surface-2); border-radius: 10px; padding: 10px 14px; margin-bottom: 18px; }
 .cbt-discard { margin-top: 14px; }
+
+/* ===== 週ごとの予定 ===== */
+.week-plan { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.week-plan > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 4px 0; }
+.week-plan > summary::-webkit-details-marker { display: none; }
+.wp-title { font-size: 15px; font-weight: 900; font-family: var(--font-display); }
+.wp-title::before { content: '▸ '; color: var(--accent); }
+.week-plan[open] .wp-title::before { content: '▾ '; }
+.wp-now { font-size: 12px; color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
+.wk-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.wk { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.wk.is-now { border-color: var(--accent); background: var(--accent-soft); }
+.wk.is-past { opacity: .6; }
+.wk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; }
+.wk-now { font-size: 11px; font-weight: 900; color: var(--accent-ink); background: var(--accent); border-radius: 999px; padding: 1px 9px; }
+.wk-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.wk-tag { font-size: 10.5px; font-weight: 700; border-radius: 999px; padding: 1px 8px; background: var(--surface-2); color: var(--ink-2); }
+.wk-tag.ph-0 { background: var(--accent-soft); color: var(--accent); }
+.wk-tag.ph-1 { background: var(--gold-soft); color: var(--gold); }
+.wk-tag.ph-2 { background: var(--ng-soft); color: var(--ng); }
+.wk-tag.ph-3 { background: var(--ok-soft); color: var(--ok); }
+.wk.is-now .wk-tag { background: var(--surface); }
+.wk-items { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.wk-it { font-size: 12.5px; color: var(--ink); line-height: 1.7; padding-left: 14px; position: relative; }
+.wk-it::before { content: '・'; position: absolute; left: 0; color: var(--ink-3); }
+.wk-it.is-exam { font-weight: 900; color: var(--ng); }
+.wk-it.is-apply { font-weight: 700; color: var(--gold); }
+.wk-detail { display: block; font-size: 11.5px; color: var(--ink-2); line-height: 1.7; }
+.plan-msg { font-size: 12.5px; font-weight: 700; color: var(--ok); background: var(--ok-soft); border-radius: 10px; padding: 8px 12px; margin: 6px 0; line-height: 1.7; }
+.replan-btn { margin-left: 0; }

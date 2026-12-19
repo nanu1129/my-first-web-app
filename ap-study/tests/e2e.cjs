@@ -47,7 +47,7 @@ function seeded(now) {
   return {
     v: 2, deviceId: 'dtest', units, partExams: {}, cases: {}, cards: {}, cardSrs: {}, srs, lastWrong: {}, lastRight: {}, history: [],
     counters: { dtest: { answers: { basics: { c: 40, t: 50 }, computer: { c: 20, t: 40 } }, reasons: {}, days, acts: {} } },
-    prefs: { planStart: ymd(now - 18 * DAY), goal: 20 }, prefsAt: now,
+    prefs: { planStart: ymd(now - 18 * DAY), goal: 20, courseOrder: 'udemy' }, prefsAt: now,
   };
 }
 
@@ -225,7 +225,9 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   const at = async (iso, prefs) => {
     const { ctx, page } = await newPage(browser, { width: 1000, height: 900 }, null, errors, iso);
     await page.clock.setFixedTime(new Date(iso));
-    if (prefs) await page.addInitScript((p) => { localStorage.setItem('ap-study-v1', JSON.stringify({ v: 2, deviceId: 'dc', counters: {}, prefs: p, prefsAt: 1 })); }, prefs);
+    // 計画のテストは、Udemy講座と一緒に学ぶ設定で書かれている(マナビットだけの計画は別に確かめる)
+    const pr = Object.assign({ courseOrder: 'udemy' }, prefs || {});
+    await page.addInitScript((p) => { if (!localStorage.getItem('ap-study-v1')) localStorage.setItem('ap-study-v1', JSON.stringify({ v: 2, deviceId: 'dc', counters: {}, prefs: p, prefsAt: 1 })); }, pr);
     await page.goto(BASE);
     await page.waitForSelector('.today-card');
     return { ctx, page };
@@ -239,7 +241,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await page.waitForSelector('.today-card');
     ok(await page.locator('.intro-card').count() === 1, `${tag}: はじめての人には使い方を表示`);
     const tasks = await page.locator('.task-row .tr-label').allInnerTexts();
-    ok(tasks[0].startsWith('Udemy §2「情報システム開発」') && tasks.some((t) => t.startsWith('用語カード 10枚')), `${tag}: 最初のメニューは「Udemy §2 → 一問一答」と「用語カード10枚」`, tasks);
+    ok(/^教材を \d+ユニット 進める/.test(tasks[0]) && tasks.some((t) => t.startsWith('用語カード 10枚')), `${tag}: 最初のメニューは「教材を進める」と「用語カード10枚」(マナビットだけで学ぶ)`, tasks);
     ok(await page.locator('details.part-card[open]').count() === 1 && await page.locator('.unit-row.is-next').count() === 1,
       `${tag}: 学習中のパートだけ開き、「次はここ」は1か所だけ`);
     if (tag === 'pc') await page.screenshot({ path: path.join(OUT, `${tag}-home-new.png`), fullPage: true });
@@ -261,7 +263,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok((await nextBtn.innerText()).startsWith('次のユニットへ'), `${tag}: 合格すると「次のユニットへ」が主ボタンになる`);
     await nextBtn.click();
     await page.waitForSelector('#view-lesson .lesson-title');
-    ok((await page.locator('#view-lesson .lesson-title').innerText()) === '設計手法とオブジェクト指向', `${tag}: 講座の順で次のユニットの教材が開く`);
+    ok((await page.locator('#view-lesson .lesson-title').innerText()) === '論理演算・シフト演算と誤り検出', `${tag}: 試験範囲の順で次のユニットの教材が開く`);
     await page.evaluate(() => App.goHome());
     const unitRow = await page.locator('.task-row[data-act="unit"] .tr-sub').innerText();
     ok(/今日 1/.test(unitRow) || await page.locator('.task-row[data-act="unit"].is-done').count() === 1, `${tag}: 今日進めたユニット数がメニューに反映`, unitRow);
@@ -426,7 +428,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const { ctx, page } = await at('2027-02-20T09:00:00', { planStart: '2026-10-01', examDate: '2027-02-06', pmFields: ['db', 'nw', 'pm', 'sm'] });
     const rows = await page.locator('.task-row').evaluateAll((r) => r.map((x) => `${x.dataset.act}:${x.dataset.id || ''}`));
     ok(rows.some((r) => r.startsWith('pmpast:r07a-1')) && rows.includes('case:case-sec'), '科目B期: 午後の過去問と、セキュリティの午後演習が毎日のメニューに', rows);
-    await page.evaluate(() => { ['case-sec', 'case-sec2'].forEach((id) => Store.setCaseResult(id, 80, true)); App.goHome(); });
+    await page.evaluate(() => { AP.cases.filter((c) => c.fieldId === 'sec').forEach((c) => Store.setCaseResult(c.id, 80, true)); App.goHome(); });
     const next = await page.locator('.task-row[data-act="case"]').getAttribute('data-id');
     ok(next === 'case-nw', '科目B期: 次の午後演習は、選んだ分野の問題番号の順(ネットワーク)', next);
     await ctx.close();
@@ -551,6 +553,9 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, null, errors, 'udemy');
     await page.goto(BASE);
     await page.waitForSelector('.today-card');
+    ok(await page.locator('details.part-card').first().getAttribute('data-part') === 'basics' && await page.locator('#udemy-progress').count() === 0,
+      '既定は「マナビットだけで学ぶ」(試験範囲の順で基礎理論から。Udemy講座の表示なし)');
+    await page.selectOption('#order-mode', 'udemy');
     const partsOrder = await page.locator('details.part-card').evaluateAll((ds) => ds.map((d) => d.dataset.part));
     ok(partsOrder.join(',') === 'dev,management,basics,computer,database,network,security,strategy', 'Udemy順: 学習マップは講座の順', partsOrder);
     const basicsUnits = await page.locator('#part-basics .unit-row').evaluateAll((rs) => rs.map((r) => r.dataset.unit));
@@ -566,8 +571,8 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(await overflow(page) <= 0, 'Udemy講座の進み具合で横はみ出しなし');
     await page.selectOption('#order-mode', 'site');
     ok((await page.locator('.task-row[data-act="unit"] .tr-label').innerText()).startsWith('教材を') && await page.locator('#udemy-progress').count() === 0,
-      'サイト標準に戻すと元の表示');
-    ok(await page.locator('details.part-card').first().getAttribute('data-part') === 'basics', 'サイト標準: 基礎理論から');
+      '「マナビットだけで学ぶ」に戻すと元の表示');
+    ok(await page.locator('details.part-card').first().getAttribute('data-part') === 'basics', 'マナビットだけで学ぶ: 基礎理論から');
     await ctx.close();
   }
   {
@@ -1297,6 +1302,52 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       await fig.locator('.art-stage').click();
       ok(await svgW() === 560, '図解(sp): 図をタップしても拡大できる');
     }
+    await ctx.close();
+  }
+  });
+
+  // ---- K. マナビットだけで学ぶ計画: 今日から立て直す・週ごとの予定・演習期の模試 ----
+  await section('K', async () => {
+  for (const [name, vp] of VPS) {
+    const now = new Date('2026-12-19T09:00:00').getTime();
+    // 10ユニットを終えたところで、学習開始日が早かったため、もう演習期に入ってしまった人
+    const st = seeded(now);
+    Object.assign(st.prefs, { courseOrder: 'site', planStart: '2026-10-15', examDate: '2027-02-13', examBDate: '2027-03-13' });
+    const { ctx, page } = await newPage(browser, vp, st, errors, `replan-${name}`);
+    await page.clock.setFixedTime(new Date(now));
+    await page.goto(BASE);
+    await page.waitForSelector('.today-card');
+    const phases = () => page.evaluate(() => { const q = Plan.compute(); return { idx: q.phaseIdx, ends: q.phases.map((x) => x.end.getTime()), exam: q.exam.getTime() }; });
+    const before = await phases();
+    ok(before.idx === 1 && await page.locator('.pace-box [data-replan]').count() === 1, `計画(${name}): 教材が残ったまま演習期に入ったら「計画を立て直す」を出す`, before.idx);
+    await page.locator('.pace-box [data-replan]').click();
+    const after = await phases();
+    ok(after.idx === 0 && after.ends[0] > now && after.ends[0] < after.ends[1] && after.ends[1] < after.exam,
+      `計画(${name}): 立て直すと、今日から 基礎固め → 演習期 → 仕上げ の順に日付が並ぶ`, after.ends.map((t) => new Date(t).toDateString()));
+    ok((await page.locator('.plan-msg').innerText()).includes('立て直しました'), `計画(${name}): 立て直した内容を知らせる`);
+    const weeks = await page.locator('.week-plan[open] .wk').allInnerTexts();
+    const has = (re) => weeks.some((w) => re.test(w));
+    ok(/今週/.test(weeks[0]) && /教材と一問一答 \d+ユニット/.test(weeks[0]), `計画(${name}): 週ごとの予定は今週から。今週は教材の進め方`, weeks[0].slice(0, 80));
+    ok(has(/本番レベル演習: /) && has(/模擬試験\(40問/) && has(/模擬試験\(80問/) && has(/科目A 受験/) && has(/科目B 受験/) && has(/午後演習/),
+      `計画(${name}): 演習期・仕上げ・科目Bまで、週ごとにやることが並ぶ`);
+    ok(has(/受験の申込み/), `計画(${name}): 申込みの週に、受験の申込みが載る`);
+    const unitsInWeeks = await page.evaluate(() => Plan.compute().weeks.reduce((n, w) => n + w.items.filter((i) => i.kind === 'input').reduce((m, i) => m + Number(/(\d+)ユニット/.exec(i.text)[1]), 0), 0));
+    ok(unitsInWeeks === 25, `計画(${name}): 残りのユニットはすべて、どこかの週に入っている`, unitsInWeeks);
+    ok(await overflow(page) <= 0, `計画(${name}): 週ごとの予定で横はみ出しなし`);
+    if (name === 'sp') await page.locator('.week-plan').screenshot({ path: path.join(OUT, 'sp-week-plan.png') });
+    // 立て直した計画は記録に残る(読み込み直しても同じ)
+    await page.reload();
+    await page.waitForSelector('.today-card');
+    ok(JSON.stringify((await phases()).ends) === JSON.stringify(after.ends), `計画(${name}): 立て直した計画は、読み込み直しても変わらない`);
+    // 演習期: マナビットだけで学ぶ場合は、週に1回、40問の模試
+    await page.clock.setFixedTime(new Date(after.ends[0] + 9 * 3600000));
+    await page.evaluate(() => App.goHome());
+    const mock = page.locator('.task-row[data-act="mock"] .tr-label');
+    ok(await mock.count() === 1 && (await mock.innerText()).includes('40問'), `計画(${name}): 演習期のメニューに、週1回の模試(40問)`, await page.locator('.task-row .tr-label').allInnerTexts());
+    await page.evaluate(() => Store.addHistory({ kind: '模擬試験', label: '40問', score: 28, total: 40, pass: true }));
+    await page.clock.setFixedTime(new Date(after.ends[0] + 2 * DAY + 9 * 3600000));
+    await page.evaluate(() => App.goHome());
+    ok(await page.locator('.task-row[data-act="mock"]').count() === 0, `計画(${name}): 模試を受けたら、その週はもう出さない`);
     await ctx.close();
   }
   });
