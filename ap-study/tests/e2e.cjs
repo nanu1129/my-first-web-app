@@ -428,7 +428,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const { ctx, page } = await at('2027-02-20T09:00:00', { planStart: '2026-10-01', examDate: '2027-02-06', pmFields: ['db', 'nw', 'pm', 'sm'] });
     const rows = await page.locator('.task-row').evaluateAll((r) => r.map((x) => `${x.dataset.act}:${x.dataset.id || ''}`));
     ok(rows.some((r) => r.startsWith('pmpast:r07a-1')) && rows.includes('case:case-sec'), '科目B期: 午後の過去問と、セキュリティの午後演習が毎日のメニューに', rows);
-    await page.evaluate(() => { ['case-sec', 'case-sec2'].forEach((id) => Store.setCaseResult(id, 80, true)); App.goHome(); });
+    await page.evaluate(() => { AP.cases.filter((c) => c.fieldId === 'sec').forEach((c) => Store.setCaseResult(c.id, 80, true)); App.goHome(); });
     const next = await page.locator('.task-row[data-act="case"]').getAttribute('data-id');
     ok(next === 'case-nw', '科目B期: 次の午後演習は、選んだ分野の問題番号の順(ネットワーク)', next);
     await ctx.close();
