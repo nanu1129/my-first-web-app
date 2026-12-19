@@ -257,6 +257,15 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(lastTop < 300, `${tag}: 目次を押すとその節へ移動する`, lastTop);
     ok(await page.locator('.lesson-summary').count() === 1 && !(await page.locator('.lesson-summary').getAttribute('open')), `${tag}: 要点まとめは閉じた状態で置かれている`);
     ok(await overflow(page) <= 0, `${tag}: 教材ページで横はみ出しなし`);
+    // 本文の「・」で始まる行は箇条書きとして表示する(記号のまま段落に残さない)
+    const list = await page.evaluate(() => {
+      const v = document.querySelector('#view-lesson');
+      const lis = [...v.querySelectorAll('.lesson-list li')];
+      return { ul: v.querySelectorAll('ul.lesson-list').length, li: lis.length, bold: v.querySelectorAll('.lesson-list li > b').length,
+        raw: [...v.querySelectorAll('.lesson-section > p')].filter((p) => /^[・\u2460-\u2473]/.test(p.textContent)).length,
+        wide: lis.filter((li) => li.scrollWidth > li.clientWidth + 1).length };
+    });
+    ok(list.ul > 0 && list.li > 0 && list.bold > 0 && list.raw === 0 && list.wide === 0, `${tag}: 教材の箇条書きはリストで表示し、見出し語は太字、行からはみ出さない`, list);
     await page.click('#lesson-to-check');
     await finishQuiz(page, () => true);
     const nextBtn = page.locator('#view-quiz [data-action="0"]');
@@ -268,6 +277,16 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const unitRow = await page.locator('.task-row[data-act="unit"] .tr-sub').innerText();
     ok(/今日 1/.test(unitRow) || await page.locator('.task-row[data-act="unit"].is-done').count() === 1, `${tag}: 今日進めたユニット数がメニューに反映`, unitRow);
     ok(await page.locator('.intro-card').count() === 0, `${tag}: 学習を始めたら使い方は表示しない`);
+    // 「①〜」で始まる行は番号付きの手順として表示する(プロジェクトの5つのプロセス群)
+    await page.evaluate(() => Course.openLesson('management-1'));
+    await page.waitForSelector('#view-lesson ol.lesson-steps');
+    const steps = await page.evaluate(() => {
+      const ol = document.querySelector('#view-lesson ol.lesson-steps');
+      const li = ol.querySelector('li');
+      return { n: ol.children.length, no: li.querySelector('.step-no').textContent, label: (li.querySelector('b') || {}).textContent, display: getComputedStyle(li).display };
+    });
+    ok(steps.n === 5 && steps.no === '①' && steps.label === '立上げ' && steps.display === 'grid', `${tag}: 手順(①〜⑤)は番号付きのリストで表示する`, steps);
+    ok(await overflow(page) <= 0, `${tag}: 手順のある教材でも横はみ出しなし`);
     await ctx.close();
   }
   });

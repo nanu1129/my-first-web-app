@@ -294,6 +294,20 @@ main { max-width: 880px; margin: 0 auto; padding: 28px 16px 60px; }
   padding-left: 12px; border-left: 4px solid var(--accent); line-height: 1.5;
 }
 .lesson-section p { margin-bottom: 12px; font-size: 15.5px; line-height: 1.9; }
+/* 本文の箇条書き(「・」の行)と手順(①②…の行) */
+.lesson-list { list-style: none; margin: -2px 0 14px; padding: 0; }
+.lesson-list li {
+  position: relative; padding-left: 20px; margin-bottom: 7px;
+  font-size: 15.5px; line-height: 1.8; overflow-wrap: anywhere;
+}
+.lesson-list li::before {
+  content: ''; position: absolute; left: 6px; top: calc(.9em - 3px);
+  width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+}
+.lesson-list b { font-weight: 800; color: var(--ink); }
+.lesson-steps li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr); padding-left: 0; }
+.lesson-steps li::before { content: none; }
+.lesson-steps .step-no { color: var(--accent); font-weight: 900; }
 
 .points-box {
   background: var(--accent-soft); border-radius: 10px; padding: 14px 16px; margin-top: 4px;
