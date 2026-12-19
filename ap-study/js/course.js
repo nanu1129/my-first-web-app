@@ -35,6 +35,8 @@ const Course = (() => {
   const openParts = new Set(); // 利用者が開いたパート(画面を作り直しても開いたままにする)
   let udemyOpen = false;       // Udemy講座の進み具合を開いているか
   let planOpen = false;        // 学習計画と試験日の設定を開いているか(描き直しても開いたままにする)
+  let weeksOpen = false;       // 週ごとの予定を開いているか
+  let replanMsg = '';          // 計画を立て直した直後の知らせ
 
   function renderHome() {
     const p = Plan.compute();
@@ -127,6 +129,21 @@ const Course = (() => {
     });
     const planDetail = document.querySelector('.plan-detail');
     if (planDetail) planDetail.addEventListener('toggle', () => { planOpen = planDetail.open; });
+    const weekPlan = document.querySelector('.week-plan');
+    if (weekPlan) weekPlan.addEventListener('toggle', () => { weeksOpen = weekPlan.open; });
+    const planMode = document.getElementById('plan-mode');
+    if (planMode) planMode.addEventListener('change', () => { Order.setMode(planMode.value); planOpen = true; renderHome(); });
+    // 計画の立て直し: 各期の日付を決め直し、週ごとの予定を開いて見せる
+    $home().querySelectorAll('#replan, [data-replan]').forEach((b) => b.addEventListener('click', () => {
+      if (!Plan.replan()) { replanMsg = '科目Aまで日がないため、立て直しはしませんでした。今日のメニューと復習を続けましょう。'; renderHome(); return; }
+      const q = Plan.compute();
+      replanMsg = `${q.jp(new Date())}から立て直しました: 基礎固め 〜${q.jp(q.phases[0].end)}、演習期 〜${q.jp(q.phases[1].end)}、仕上げ 〜科目A(${q.jp(q.exam)})`;
+      planOpen = true;
+      weeksOpen = true;
+      renderHome();
+      const el = document.querySelector('.week-plan');
+      if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 80);
+    }));
     $home().querySelectorAll('[data-budget]').forEach((sel) => sel.addEventListener('change', () => {
       Plan.setBudget(sel.dataset.budget, Number(sel.value));
       planOpen = true;
@@ -290,9 +307,32 @@ const Course = (() => {
           ${budgetNote}
         </div>
         ${renderPace(p)}
+        ${renderWeeks(p)}
         ${renderApply(p)}
         ${renderPlanDetail(p, false)}
       </section>`;
+  }
+
+  // ---------- 週ごとの予定(今週から科目Bまで) ----------
+  function renderWeeks(p) {
+    if (!p.weeks || !p.weeks.length) return '';
+    const md = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
+    const PH = ['基礎固め', '演習期', '仕上げ', '科目B'];
+    const now = p.weeks.find((w) => w.current) || p.weeks[0];
+    const first = now.items.find((it) => it.kind !== 'apply') || now.items[0];
+    const rows = p.weeks.map((w) => `
+      <li class="wk ${w.current ? 'is-now' : ''} ${w.to < new Date(new Date().setHours(0, 0, 0, 0)) ? 'is-past' : ''}">
+        <div class="wk-head"><b>${md(w.from)}〜${md(w.to)}</b>${w.current ? '<span class="wk-now">今週</span>' : ''}
+          <span class="wk-tags">${w.phases.map((i) => `<span class="wk-tag ph-${i}">${PH[i]}</span>`).join('')}</span></div>
+        <ul class="wk-items">${w.items.map((it) => `
+          <li class="wk-it is-${it.kind}">${esc(it.text)}${it.detail ? `<span class="wk-detail">${it.detail.map(esc).join('<br>')}</span>` : ''}</li>`).join('')}</ul>
+      </li>`).join('');
+    return `
+      <details class="week-plan" ${weeksOpen ? 'open' : ''}>
+        <summary><span class="wp-title">週ごとの予定(科目Bまで)</span>${first ? `<span class="wp-now">今週: ${esc(first.text)}</span>` : ''}</summary>
+        <p class="plan-note">いまの進み具合と、1日に使える時間から組んだ予定です。毎日の量は、上の「今日のメニュー」がこの予定に合わせて出します。遅れたり進んだりしたら、下の「学習計画と試験日の設定」から立て直せます。</p>
+        <ol class="wk-list">${rows}</ol>
+      </details>`;
   }
 
   // ---------- ペースの目安: 今日までにどこまで進んでいるべきか、これからのペース ----------
@@ -350,6 +390,10 @@ const Course = (() => {
         ['1日の目安', `約${k.dailyMins}<small> 分</small>`, '過去問1問(30分)+ 見直し・午後演習'],
       ];
       notes = ['問1(情報セキュリティ)と選んだ4分野を、1問30分で解く練習を続けましょう。'];
+    }
+    // 遅れているとき・教材が残ったまま演習期に入ったとき: 今の進み具合で計画を立て直せるようにする
+    if (p.stage === 'A' && status && status[0] === 'behind') {
+      notes.push(`<button class="btn-mini replan-btn" data-replan>今の進み具合で計画を立て直す</button>`);
     }
     // 1日に使える時間を設定しているとき: その時間で間に合うか。未設定なら、設定を案内する
     const bp = k.budgetPlan;
@@ -432,6 +476,21 @@ const Course = (() => {
         </div>
         <p class="plan-note">令和8年度からCBT方式です。科目Aと科目Bは別の期間に実施され、それぞれ期間内の空いている日時を予約して受験します。予約した日に合わせて設定してください。
           <a class="plan-ipa" href="${Plan.IPA_URL}" target="_blank" rel="noopener">試験日程を確認(IPA)</a></p>
+        ${AP.udemy ? `<div class="plan-cal" id="plan-mode-box">
+          <p class="pcal-title">学び方</p>
+          <label class="pcal-time"><select id="plan-mode" aria-label="学び方">
+            ${Object.entries(Order.MODES).map(([k, v]) => `<option value="${k}" ${Order.mode() === k ? 'selected' : ''}>${v}</option>`).join('')}
+          </select></label>
+          <p class="plan-note">${Order.active()
+            ? 'Udemy講座の順に教材を並べ、演習期は本物の過去問を解いてから講座の解説で見直します。'
+            : '教材(図解・例題つき)→ 一問一答 → 本番レベル演習 → 模擬試験の順に、このサイトだけで仕上げます。'}</p>
+        </div>` : ''}
+        <div class="plan-cal" id="plan-replan">
+          <p class="pcal-title">計画の立て直し</p>
+          <p class="plan-note">いまの進み具合(残り ${p.unitsRemaining}ユニット)と1日に使える時間から、基礎固め・演習期・仕上げの期間を決め直します。予定より遅れたり進んだりしたときに使ってください。${p.custom ? `いまの計画は ${p.jp(p.customFrom)} に立て直したものです。` : ''}</p>
+          ${replanMsg ? `<p class="plan-msg" role="status">${esc(replanMsg)}</p>` : ''}
+          <div class="pcal-row"><button class="btn btn-ghost" id="replan">今日から計画を立て直す</button></div>
+        </div>
         <div class="phase-bar">${segs}
           <div class="phase-now" style="left:${pctNow}%"><span>今日</span></div>
         </div>
