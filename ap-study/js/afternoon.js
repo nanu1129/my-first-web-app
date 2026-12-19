@@ -142,11 +142,48 @@ const Afternoon = (() => {
     }
   }
 
+  // 午後演習のカード
+  function caseCard(c, chosen) {
+    const st = Store.caseState(c.id);
+    const writes = c.questions.filter((q) => q.type === 'write').length;
+    const mine = chosen && chosen.includes(c.fieldId) && c.fieldId !== 'sec';
+    return `
+          <button class="practice-card ${st && st.cleared ? 'is-cleared' : ''}" data-case="${c.id}">
+            <span class="pc-title">${st && st.cleared ? '<span class="pill pill-ok">クリア</span> ' : ''}${mine ? '<span class="pill pill-accent">選んだ分野</span> ' : ''}${esc(c.title)}</span>
+            <span class="pc-desc">${esc(c.intro)}</span>
+            <span class="pc-cta">問${fieldOf(c).no === 99 ? '' : fieldOf(c).no} ${esc(c.field)} ・ 設問${c.questions.length}問(うち記述${writes})${st ? ` ・ ベスト ${st.best}%` : ''} →</span>
+          </button>`;
+  }
+
+  // 午後演習の一覧は分野ごとにまとめる。必須のセキュリティ → 選んだ分野 → そのほかの分野(分野を選んでいれば折りたたむ)
+  let othersOpen = false;
+  function caseList(chosen) {
+    const all = fields().map((f) => ({ f, cases: AP.cases.filter((c) => c.fieldId === f.id) }));
+    const rest = AP.cases.filter((c) => !fields().some((f) => f.id === c.fieldId));
+    if (rest.length) all.push({ f: { id: 'other', no: 99, name: 'そのほか' }, cases: rest });
+    const rank = (g) => (g.f.id === 'sec' ? 0 : (chosen && chosen.includes(g.f.id) ? 1 : 2));
+    const groups = all.filter((g) => g.cases.length).sort((a, b) => rank(a) - rank(b) || a.f.no - b.f.no);
+    const group = (g) => {
+      const done = g.cases.filter((c) => { const st = Store.caseState(c.id); return st && st.cleared; }).length;
+      return `
+        <section class="case-group" data-group="${g.f.id}">
+          <h4 class="case-group-head"><span>${g.f.no === 99 ? '' : `問${g.f.no} `}${esc(g.f.name)}${g.f.required ? '(必須)' : ''}</span>
+            <span class="cg-count ${done === g.cases.length ? 'ok' : ''}">${g.cases.length}題・クリア ${done}</span></h4>
+          <div class="practice-menu">${g.cases.map((c) => caseCard(c, chosen)).join('')}</div>
+        </section>`;
+    };
+    const others = chosen ? groups.filter((g) => rank(g) === 2) : [];
+    const n = others.reduce((s, g) => s + g.cases.length, 0);
+    return groups.filter((g) => !others.includes(g)).map(group).join('') + (others.length ? `
+      <details class="case-others"${othersOpen ? ' open' : ''}>
+        <summary>選んでいない分野の演習(${others.length}分野・${n}題)</summary>
+        ${others.map(group).join('')}
+      </details>` : '');
+  }
+
   function paintMenu() {
     const y = window.scrollY;
     const chosen = Plan.pmChosen().length ? Plan.pmTargets().map((f) => f.id) : null;
-    const rank = (c) => (c.fieldId === 'sec' ? 0 : (chosen && chosen.includes(c.fieldId) ? 1 : 2));
-    const cases = AP.cases.slice().sort((a, b) => rank(a) - rank(b) || fieldOf(a).no - fieldOf(b).no);
     $view().innerHTML = `
       <div class="crumb"><button data-back>実践トレーニング</button> › 午後演習</div>
       <h2 class="view-title">午後演習(科目B形式)</h2>
@@ -156,19 +193,8 @@ const Afternoon = (() => {
       ${fieldPanel()}
       ${pastPanel()}
       <h3 class="pm-section">このサイトの午後演習(${AP.cases.length}題)</h3>
-      <div class="practice-menu">
-        ${cases.map((c) => {
-          const st = Store.caseState(c.id);
-          const writes = c.questions.filter((q) => q.type === 'write').length;
-          const mine = chosen && chosen.includes(c.fieldId) && c.fieldId !== 'sec';
-          return `
-          <button class="practice-card ${st && st.cleared ? 'is-cleared' : ''}" data-case="${c.id}">
-            <span class="pc-title">${st && st.cleared ? '<span class="pill pill-ok">クリア</span> ' : ''}${mine ? '<span class="pill pill-accent">選んだ分野</span> ' : ''}${esc(c.title)}</span>
-            <span class="pc-desc">${esc(c.intro)}</span>
-            <span class="pc-cta">問${fieldOf(c).no === 99 ? '' : fieldOf(c).no} ${esc(c.field)} ・ 設問${c.questions.length}問(うち記述${writes})${st ? ` ・ ベスト ${st.best}%` : ''} →</span>
-          </button>`;
-        }).join('')}
-      </div>`;
+      <p class="pm-note">${chosen ? '必須のセキュリティと、選んだ分野の演習を先に並べています。' : '上で本番に解く分野を選ぶと、その分野の演習が先に並びます。'}</p>
+      ${caseList(chosen)}`;
     window.scrollTo(0, y);
     bindMenu();
   }
@@ -177,6 +203,9 @@ const Afternoon = (() => {
     const v = $view();
     v.querySelector('[data-back]').addEventListener('click', Practice.renderMenu);
     v.querySelectorAll('[data-case]').forEach((b) => b.addEventListener('click', () => start(b.dataset.case)));
+    // 「選んでいない分野」を開いたかどうかは、一覧を描き直しても保つ
+    const others = v.querySelector('.case-others');
+    if (others) others.addEventListener('toggle', () => { othersOpen = others.open; });
     // 分野の選択(問1は必須なので選べない。最大 Plan.PM_MAX 分野)
     v.querySelectorAll('[data-field]').forEach((b) => b.addEventListener('click', () => {
       const id = b.dataset.field;
@@ -246,8 +275,13 @@ const Afternoon = (() => {
   }
 
   // 本文の段落。プログラムは等幅の整形済みテキスト、箇条書きなどの改行は <br> で表示する
+  // プログラムは1行ずつ包む。スマホ幅で折り返した続きは、その行の字下げより右から始める(style.css の .cl)
+  // (行頭の空白は文字のまま残すので、コピーしても字下げは崩れない)
   function paragraph(p) {
-    if (cs.code && p.includes('\n')) return `<pre class="case-code">${esc(p)}</pre>`;
+    if (cs.code && p.includes('\n')) {
+      const lines = p.split('\n').map((l) => `<span class="cl" style="--ind:${l.match(/^ */)[0].length}">${esc(l) || '&nbsp;'}</span>`);
+      return `<pre class="case-code">${lines.join('')}</pre>`;
+    }
     return `<p class="case-text">${p.split('\n').map(esc).join('<br>')}</p>`;
   }
 
