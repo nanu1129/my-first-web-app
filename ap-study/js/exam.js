@@ -44,7 +44,13 @@ const Exam = (() => {
           </button>`).join('')}
       </div>
       <p class="exam-note">本番はCBT方式で、パソコンの画面で解答します。この模試も画面で解くので、そのまま本番の練習になります。<br>収録問題: ${total}問(科目A・旧午前の頻出テーマをもとに作成した演習問題)。途中で中断しても、この端末で続きから再開できます(時計は止まります)。
-        本物の過去問題は <a href="https://www.ipa.go.jp/shiken/" target="_blank" rel="noopener">IPA 公式サイト</a> で公開されています。仕上げに解いておきましょう。</p>`;
+        本物の過去問題は <a href="https://www.ipa.go.jp/shiken/" target="_blank" rel="noopener">IPA 公式サイト</a> で公開されています。仕上げに解いておきましょう。</p>
+      ${pmBox()}`;
+    const pmOpen = document.getElementById('exam-b-open');
+    pmOpen.addEventListener('click', () => {
+      App.navigate('practice');
+      Afternoon.renderMenu({ focus: Plan.pmChosen().length ? 'pm-past' : 'pm-fields' });
+    });
 
     $view().querySelectorAll('.exam-option').forEach((btn) => {
       btn.addEventListener('click', () => start(PLANS[Number(btn.dataset.plan)]));
@@ -55,6 +61,36 @@ const Exam = (() => {
     if (discardBtn) discardBtn.addEventListener('click', () => {
       if (confirm('中断した模試を破棄します。解答した内容は採点されません。よろしいですか?')) { Quiz.discardMock(); render(); }
     });
+  }
+
+  // 科目B(旧午後)の模試: IPAの過去問1回分(問1 + 選んだ分野)を、本番と同じ150分で通して解き、1問ずつ記録する。
+  // 通しで解くのに向くのは、選んだ問題をまだ1つも記録していない回(新しい回から)
+  function pmBox() {
+    const chosen = Plan.pmChosen();
+    const targets = Plan.pmTargets();
+    const recs = new Set(Store.pmExams().map((r) => r.id));
+    const fresh = (AP.pastExamList || []).find((e) => targets.every((f) => !recs.has(Plan.pmKey(e.id, f.no))));
+    const nos = targets.map((f) => `問${f.no}`).join('・');
+    const status = !chosen.length
+      ? 'まず「実践 › 午後演習」で、本番に解く4分野を選びましょう。'
+      : fresh
+        ? `通しで解くのにおすすめの回: <b>${esc(fresh.name)}</b>(${nos})${chosen.length > 4 ? '<br>予備を含めて5分野を選んでいるので、本番と同じように、その回で解く4問を最初に決めてください。' : ''}`
+        : '選んだ分野の問題を、すべての回で記録しました。点の低い回から解き直しましょう。';
+    return `
+      <section class="exam-b" id="exam-b">
+        <h3>科目B(旧午後)の模試</h3>
+        <p>本番は、問1(情報セキュリティ・必須)と選んだ4問の計5問を、150分で解きます。IPAが公開している過去問の1回分を、時間を計って通しで解くのが、いちばん本番に近い模試です。解き終えたら解答例と比べて、1問ずつ自己採点を記録しましょう。</p>
+        <p class="exam-b-next">${status}</p>
+        <div class="btn-row">
+          <button class="btn btn-ghost" id="exam-b-open">${chosen.length ? '午後の過去問を記録する' : '解く分野を選ぶ'} →</button>
+          <a class="btn-text" href="${Plan.PAST_URL}" target="_blank" rel="noopener">IPAの過去問題</a>
+        </div>
+      </section>`;
+  }
+  function esc(s) {
+    const div = document.createElement('div');
+    div.textContent = s;
+    return div.innerHTML;
   }
 
   // 配分比(AP.examWeights)に沿って各パートから抽出する。

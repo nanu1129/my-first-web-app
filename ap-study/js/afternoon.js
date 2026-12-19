@@ -12,6 +12,38 @@ const Afternoon = (() => {
   let cs = null, qIdx = 0, answers = [];
   let draft = '', revealed = false; // 記述式の入力途中の状態
 
+  // ---------- 経過時間(アプリを離れて画面が隠れている間は止める) ----------
+  let clock = null; // { ms: それまでの合計, since: 計り直した時刻(止めているときは null), running }
+  let tick = null;
+  const elapsedMs = () => (clock ? clock.ms + (clock.since ? Date.now() - clock.since : 0) : 0);
+  const fmtClock = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const fmtDuration = (ms) => {
+    const s = Math.round(ms / 1000), m = Math.floor(s / 60);
+    return m ? `${m}分${s % 60 ? `${s % 60}秒` : ''}` : `${s}秒`;
+  };
+  function pauseClock() {
+    if (clock && clock.since) { clock.ms += Date.now() - clock.since; clock.since = null; }
+  }
+  function startClock() {
+    clock = { ms: 0, since: document.hidden ? null : Date.now(), running: true };
+    if (!tick) tick = setInterval(showClock, 1000);
+  }
+  function stopClock() {
+    pauseClock();
+    if (clock) clock.running = false;
+    if (tick) { clearInterval(tick); tick = null; }
+  }
+  function showClock() {
+    const el = document.getElementById('case-timer');
+    if (!el) { stopClock(); return; } // 一覧などへ移った(演習をやめた)
+    el.textContent = `経過 ${fmtClock(elapsedMs())}`;
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!clock || !clock.running) return;
+    if (document.hidden) pauseClock();
+    else if (!clock.since) clock.since = Date.now();
+  });
+
   function esc(s) {
     const div = document.createElement('div');
     div.textContent = s;
@@ -270,8 +302,18 @@ const Afternoon = (() => {
     answers = [];
     draft = '';
     revealed = false;
+    startClock();
     paint();
     window.scrollTo(0, 0);
+  }
+
+  // 次に解く演習: 一覧と同じ並び(必須のセキュリティ → 選んだ分野 → そのほか)で、まだクリアしていないもの
+  function nextCase(exceptId) {
+    const chosen = Plan.pmChosen().length ? Plan.pmTargets().map((f) => f.id) : null;
+    const rank = (c) => (c.fieldId === 'sec' ? 0 : (!chosen || chosen.includes(c.fieldId) ? 1 : 2));
+    return AP.cases
+      .filter((c) => c.id !== exceptId && !(Store.caseState(c.id) || {}).cleared)
+      .sort((a, b) => rank(a) - rank(b) || fieldOf(a).no - fieldOf(b).no)[0] || null;
   }
 
   // 本文の段落。プログラムは等幅の整形済みテキスト、箇条書きなどの改行は <br> で表示する
@@ -302,7 +344,7 @@ const Afternoon = (() => {
         ${cs.text.map(paragraph).join('')}
       </div>
       <div class="q-card case-q">
-        <p class="q-source">設問 ${qIdx + 1} / ${cs.questions.length}${isWrite ? ' ・ <span class="pill pill-accent">記述式</span>' : ''}</p>
+        <p class="q-source">設問 ${qIdx + 1} / ${cs.questions.length}${isWrite ? ' ・ <span class="pill pill-accent">記述式</span>' : ''}<span class="case-timer" id="case-timer" title="この演習にかかっている時間(アプリを離れている間は止まります)">経過 ${fmtClock(elapsedMs())}</span></p>
         <p class="q-text">${esc(q.q)}</p>
         ${isWrite ? writeBody(q, done) : choiceBody(q, done)}
         <div id="case-feedback">${feedback || ''}</div>
@@ -411,7 +453,7 @@ const Afternoon = (() => {
     $view().querySelectorAll('.grade-btn').forEach((b) => {
       b.addEventListener('click', () => {
         const v = Number(b.dataset.g);
-        answers[qIdx] = { self: v };
+        answers[qIdx] = { self: v, text: draft.trim() }; // 書いた解答は、結果の見直しで解答例と並べる
         Store.recordAnswer(cs.partId, v === 1);
         Store.studyTick();
         paint(`<div class="feedback ${v === 1 ? 'ok' : (v === 0 ? 'ng' : 'mid')}">
@@ -429,13 +471,38 @@ const Afternoon = (() => {
   }
 
   function finish() {
+    stopClock();
+    const spent = elapsedMs();
     const total = cs.questions.length;
-    const score = cs.questions.reduce((s, q, i) => s + pointOf(q, answers[i]), 0);
+    const pts = cs.questions.map((q, i) => pointOf(q, answers[i]));
+    const score = pts.reduce((s, p) => s + p, 0);
     const percent = Math.round((score / total) * 100);
     const pass = percent >= 60;
     Store.setCaseResult(cs.id, percent, pass);
     Store.logAct('case');
     Store.addHistory({ kind: '午後演習', label: cs.title, score: Math.round(score * 10) / 10, total, pass });
+    const mark = (p) => (p === 1 ? '○' : (p > 0 ? '△' : '×'));
+    const hasWrite = cs.questions.some((q) => q.type === 'write');
+    // 見直し: × と △ の設問を、正解(解答例)・自分の解答・解説つきで並べる
+    const miss = cs.questions.map((q, i) => ({ q, a: answers[i], p: pts[i], i })).filter((x) => x.p < 1);
+    const review = miss.length ? `
+      <div class="review-list">
+        <h3 style="font-size:14px;font-weight:900;margin-bottom:10px">見直し(${miss.length}問)</h3>
+        ${miss.map(({ q, a, p, i }) => `
+          <div class="review-item">
+            <p class="rv-meta">設問${i + 1}${q.type === 'write' ? ' ・ 記述式' : ''} ・ ${mark(p)}</p>
+            <p class="rv-q">${esc(q.q)}</p>
+            ${q.type === 'write'
+              ? `<p><span class="rv-a">解答例: ${esc(q.model)}</span></p>${a && a.text ? `<p class="rv-mine">自分の解答: ${esc(a.text)}</p>` : ''}`
+              : `<p><span class="rv-a">正解: ${KEYS[q.answer]} ${esc(q.choices[q.answer])}</span> / <span class="rv-your">自分の解答: ${KEYS[a]} ${esc(q.choices[a])}</span></p>`}
+            <p class="rv-exp">${esc(q.exp)}</p>
+          </div>`).join('')}
+      </div>` : '';
+    const next = nextCase(cs.id);
+    const nextWhere = next && (fieldOf(next).no === 99 ? next.field : `問${fieldOf(next).no} ${fieldOf(next).name}`);
+    // クリアしたら次の演習へ、できなかったらもう一度、を先頭(主なボタン)にする
+    const nextBtn = next ? `<button class="btn ${pass ? 'btn-primary' : 'btn-ghost'}" id="case-next-case" data-next="${next.id}">次の演習へ</button>` : '';
+    const retryBtn = `<button class="btn ${pass && next ? 'btn-ghost' : 'btn-primary'}" id="case-retry">もう一度</button>`;
     $view().innerHTML = `
       <div class="quiz-shell"><div class="quiz-result">
         <p class="result-verdict ${pass ? 'pass' : 'fail'}">${pass ? 'CASE CLEAR!' : 'NOT CLEAR'}</p>
@@ -443,14 +510,24 @@ const Afternoon = (() => {
         <p class="result-sub">${pass
           ? '合格ライン(60%)を超えました。本文から根拠を拾う感覚がつかめてきています。'
           : '答えの根拠は必ず本文の中にあります。設問→本文の該当箇所の順に読み直してみましょう。'}
-          <br>記述式は、△を1/2点として集計しています。</p>
-        <div class="btn-row" style="justify-content:center">
-          <button class="btn btn-primary" id="case-menu">一覧へ戻る</button>
-          <button class="btn btn-ghost" id="case-retry">もう一度</button>
+          ${hasWrite ? '<br>記述式は、△を1/2点として集計しています。' : ''}</p>
+        <div class="result-breakdown case-breakdown">
+          <div class="result-breakdown-row"><span>設問ごとの結果</span><b class="cb-marks">${pts.map((p) => `<span class="${p === 1 ? 'ok' : (p > 0 ? 'mid' : 'ng')}">${mark(p)}</span>`).join('')}</b></div>
+          <div class="result-breakdown-row"><span>かかった時間</span><b id="case-spent">${fmtDuration(spent)}</b></div>
+          <p class="cb-note">本番の科目Bは、この演習より長い文章の1問を、約30分で解きます。</p>
         </div>
+        <div class="btn-row" style="justify-content:center">
+          ${pass ? nextBtn + retryBtn : retryBtn + nextBtn}
+          <button class="btn btn-ghost" id="case-menu">一覧へ戻る</button>
+        </div>
+        ${next ? `<p class="cb-next">次の演習: ${esc(next.title)}(${esc(nextWhere)})</p>` : ''}
+        ${review}
       </div></div>`;
     document.getElementById('case-menu').addEventListener('click', () => renderMenu());
     document.getElementById('case-retry').addEventListener('click', () => start(cs.id));
+    const goNext = document.getElementById('case-next-case');
+    if (goNext) goNext.addEventListener('click', () => start(goNext.dataset.next));
+    window.scrollTo(0, 0);
   }
 
   return { renderMenu, start };

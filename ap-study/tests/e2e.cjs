@@ -870,6 +870,89 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await page.screenshot({ path: path.join(OUT, 'sp-case-code-wrap.png') });
     await ctx.close();
   }
+  {
+    // 午後演習: 経過時間(アプリを離れている間は止める)、結果の内訳・見直し・次の演習。模試タブの科目B、成績・実践タブの集計
+    const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(Date.now()), errors, 'case-result');
+    await page.clock.install({ time: new Date('2027-02-20T09:00:00') });
+    await page.goto(BASE);
+    await page.waitForSelector('.today-card');
+    await page.clock.pauseAt(new Date('2027-02-20T09:01:00')); // ここから先は runFor で進めた分だけ時間がたつ
+    await page.evaluate(() => { Plan.setPmChosen(['db', 'nw', 'pm', 'sm']); App.navigate('practice'); Afternoon.start('case-nw'); });
+    await page.waitForSelector('#case-timer');
+    await page.clock.runFor(65 * 1000);
+    const t1 = await page.locator('#case-timer').innerText();
+    const setHidden = (h) => page.evaluate((v) => { Object.defineProperty(document, 'hidden', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, h);
+    await setHidden(true);
+    await page.clock.runFor(10 * 60 * 1000);
+    await setHidden(false);
+    await page.clock.runFor(2 * 1000);
+    const t2 = await page.locator('#case-timer').innerText();
+    ok(t1 === '経過 1:05' && t2 === '経過 1:07', '午後演習: 経過時間を表示し、アプリを離れている間は止める', { t1, t2 });
+    // 設問2だけ外し、記述式は「一部できた(△)」で終える
+    for (let n = 0; n < 30 && !(await page.locator('#view-practice .quiz-result').count()); n++) {
+      if (await page.locator('#case-next').count()) { await page.click('#case-next'); continue; }
+      if (await page.locator('#view-practice .choice:not([disabled])').count()) {
+        await page.evaluate(() => {
+          const qi = Number(document.querySelector('.case-q .q-source').textContent.match(/設問 (\d+)/)[1]) - 1;
+          const src = AP.cases.find((c) => c.id === 'case-nw').questions[qi];
+          const right = src.choices[src.answer];
+          const btns = [...document.querySelectorAll('#view-practice .choice')];
+          (qi === 1 ? btns.find((b) => b.lastElementChild.textContent !== right) : btns.find((b) => b.lastElementChild.textContent === right)).click();
+        });
+        continue;
+      }
+      if (await page.locator('#write-reveal').count()) { await page.fill('#write-input', 'DHCPサーバを各部門に置く'); await page.click('#write-reveal'); continue; }
+      await page.locator('#view-practice .grade-btn.mid').click();
+    }
+    const res = await page.evaluate(() => ({
+      marks: document.querySelector('.cb-marks').textContent,
+      spent: document.getElementById('case-spent').textContent,
+      review: [...document.querySelectorAll('.review-item .rv-meta')].map((x) => x.textContent.trim()),
+      mine: (document.querySelector('.review-item .rv-mine') || {}).textContent,
+      first: document.querySelector('.quiz-result .btn-row .btn').id,
+      next: (document.getElementById('case-next-case') || { dataset: {} }).dataset.next,
+      sw: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }));
+    ok(res.marks === '○×○○○△' && res.spent === '1分7秒', '午後演習の結果: 設問ごとの○×△と、かかった時間(離れていた時間は除く)', res);
+    ok(res.review.join('|') === '設問2 ・ ×|設問6 ・ 記述式 ・ △' && res.mine === '自分の解答: DHCPサーバを各部門に置く',
+      '午後演習の結果: ×と△の設問を見直しに並べ、記述式は自分の解答も残す', res);
+    ok(res.first === 'case-next-case' && /^case-sec/.test(res.next || '') && res.sw <= 0, '午後演習の結果: クリアしたら「次の演習へ」(必須のセキュリティから)', res);
+    await page.click('#case-next-case');
+    await page.waitForSelector('#case-timer');
+    ok((await page.locator('.case-crumb').innerText()).includes(await page.evaluate((id) => AP.cases.find((c) => c.id === id).title, res.next)) &&
+      await page.locator('#case-timer').innerText() === '経過 0:00', '午後演習: 「次の演習へ」で次の演習を始め、時間は0から計り直す');
+    // 模試タブ: 科目Bの模試(IPAの過去問1回分)。まだ1問も記録していない新しい回をすすめる
+    await page.evaluate(() => { Store.setPmExam('r07a-1', 70); App.navigate('exam'); });
+    const examB = await page.locator('#exam-b .exam-b-next').innerText();
+    ok(examB.includes('令和7年度 春期') && examB.includes('問1・問5・問6・問9・問10'), '模試タブ: 科目Bの模試に、まだ記録していない回と解く問題を示す', examB);
+    await page.click('#exam-b-open');
+    await page.waitForSelector('#pm-past');
+    const pmTop = await page.evaluate(() => document.getElementById('pm-past').getBoundingClientRect().top);
+    ok(pmTop >= 0 && pmTop < 200, '模試タブ: 科目Bの模試から、午後の過去問の記録欄へ移る', pmTop);
+    // 成績タブ: 4つの集計(午後演習のクリア数を含む)が2列にそろう
+    await page.click('#main-nav [data-nav="stats"]');
+    const tiles = await page.locator('.stat-tile .st-label').allInnerTexts();
+    const caseTile = await page.locator('.stat-tile').nth(3).innerText();
+    ok(tiles.length === 4 && /午後演習のクリア\s*1\s*\/\s*46題/.test(caseTile.replace(/\n/g, ' ')), '成績タブ: 午後演習のクリア数を集計に表示', { tiles, caseTile });
+    // 実践タブ: 午後演習の説明は収録している題数に合わせる
+    await page.click('#main-nav [data-nav="practice"]');
+    const desc = await page.locator('[data-go="afternoon"] .pc-desc').innerText();
+    ok(desc.includes(`必須のセキュリティ${await page.evaluate(() => AP.cases.filter((c) => c.fieldId === 'sec').length)}題`) && desc.includes(`計${await page.evaluate(() => AP.cases.length)}題`),
+      '実践タブ: 午後演習の説明が、収録している題数と合っている', desc);
+    await ctx.close();
+  }
+  {
+    // 模試タブ: 分野をまだ選んでいなければ、科目Bの模試の欄から分野の選択へ
+    const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(Date.now()), errors, 'exam-b-none');
+    await page.goto(BASE);
+    await page.waitForSelector('.today-card');
+    await page.click('#main-nav [data-nav="exam"]');
+    ok((await page.locator('#exam-b-open').innerText()).includes('解く分野を選ぶ'), '模試タブ: 分野を選んでいなければ、まず分野を選ぶよう案内する');
+    await page.click('#exam-b-open');
+    await page.waitForSelector('#pm-fields');
+    ok(await overflow(page) <= 0, '模試タブ → 分野の選択: 横はみ出しなし');
+    await ctx.close();
+  }
   });
 
   // ---- F. 端末間の同期: 未設定時のファイル移行、PCとスマホの自動同期(偽のFirebase) ----
