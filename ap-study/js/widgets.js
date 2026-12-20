@@ -592,6 +592,365 @@ const Widgets = (() => {
         paint();
       },
     },
+    // ---- 障害回復: チェックポイントと障害の位置から、T1〜T5の回復方法を選ぶ ----
+    recovery: {
+      render(el) {
+        const CP = 45; // チェックポイントの時刻(0〜100)
+        const FAIL = 85; // システム障害の時刻
+        const TX = [
+          { id: 'T1', s: 4, c: 34 },
+          { id: 'T2', s: 16, c: 62 },
+          { id: 'T3', s: 52, c: 76 },
+          { id: 'T4', s: 26, c: null },
+          { id: 'T5', s: 62, c: null },
+        ];
+        const ANS = (t) => (t.c == null ? 'undo' : t.c < CP ? 'none' : 'redo');
+        const NAME = { none: '何もしない', redo: 'ロールフォワード', undo: 'ロールバック' };
+        // ボタンの文字は、狭い画面では「ロール / フォワード」の切れ目で折り返す
+        const BTN = { none: NAME.none, redo: '<span class="nb">ロール</span><span class="nb">フォワード</span>', undo: '<span class="nb">ロール</span><span class="nb">バック</span>' };
+        const WHY = {
+          none: 'チェックポイントより前にコミット済み。更新はチェックポイントでディスクに書き出されているので、何もしなくてよい。',
+          redo: 'チェックポイントの後にコミットした。その更新はディスクに書き出される前に消えたかもしれないので、ログの更新後情報でやり直して残す。',
+          undo: '障害の時点でまだコミットしていない。ディスクに書き出されたかもしれない途中の更新を、ログの更新前情報で取り消す。',
+        };
+        const when = (t) => `${t.s < CP ? 'チェックポイントの前に開始' : 'チェックポイントの後に開始'} → ${t.c == null ? '障害の時点で未コミット' : t.c < CP ? 'チェックポイントの前にコミット' : 'チェックポイントの後にコミット'}`;
+        const X = (t) => Math.round((44 + t * 2.86) * 10) / 10;
+        const state = {};
+        const bars = TX.map((t, i) => {
+          const y = 40 + i * 28;
+          const x2 = X(t.c == null ? FAIL : t.c);
+          return `<text class="rc-id" x="14" y="${y + 5}">${t.id}</text>
+            <g class="rc-g" data-g="${t.id}"><line x1="${X(t.s)}" y1="${y}" x2="${x2}" y2="${y}"/>${t.c == null ? '' : `<circle cx="${x2}" cy="${y}" r="5.5"/>`}</g>
+            ${t.c == null ? `<text class="rc-x" x="${x2}" y="${y + 6}" text-anchor="middle">✕</text>` : ''}`;
+        }).join('');
+        el.innerHTML = `
+          <p class="widget-title">障害回復: T1〜T5 を、それぞれどう回復すればよいか選ぼう</p>
+          <svg class="hx-svg" viewBox="0 0 340 196" role="img" aria-label="時間の流れ図: チェックポイントのあとにシステム障害が起きた。T1〜T5の開始とコミットの時刻">
+            <line class="rc-cp" x1="${X(CP)}" y1="24" x2="${X(CP)}" y2="166"/>
+            <line class="rc-fail" x1="${X(FAIL)}" y1="24" x2="${X(FAIL)}" y2="166"/>
+            <text class="rc-cpl" x="${X(CP)}" y="16" text-anchor="middle">チェックポイント</text>
+            <text class="rc-faill" x="${X(FAIL)}" y="16" text-anchor="middle">障害</text>
+            ${bars}
+            <text x="44" y="188">● コミット　✕ 障害の時点で未完了　時間 →</text>
+          </svg>
+          <div class="hx-rows">${TX.map((t) => `
+            <div class="hx-row" data-t="${t.id}">
+              <div class="hx-row-head"><b>${t.id}</b><span>${when(t)}</span></div>
+              <div class="hx-tabs is-grid is-3">${['none', 'redo', 'undo'].map((a) => `<button type="button" class="hx-tab" data-a="${a}">${BTN[a]}</button>`).join('')}</div>
+              <p class="hx-why" hidden></p>
+            </div>`).join('')}
+          </div>
+          <p class="hx-msg" aria-live="polite"></p>
+          <div class="hx-tabs hx-after"><button type="button" class="hx-tab" data-reveal>答えをまとめて見る</button></div>`;
+
+        function answer(id, a, reveal) {
+          const t = TX.find((x) => x.id === id);
+          const right = ANS(t) === a;
+          state[id] = right;
+          const row = el.querySelector(`[data-t="${id}"]`);
+          row.classList.toggle('is-ok', right);
+          row.classList.toggle('is-ng', !right);
+          row.querySelectorAll('[data-a]').forEach((b) => {
+            b.classList.toggle('is-right', right && b.dataset.a === a);
+            b.classList.toggle('is-wrong', !right && b.dataset.a === a);
+          });
+          const why = row.querySelector('.hx-why');
+          why.hidden = false;
+          why.innerHTML = right
+            ? `<b class="hx-good">${reveal ? '答え' : '✓ 正解'}: ${NAME[a]}</b> ${WHY[a]}`
+            : '<b class="hx-bad">✗ ちがいます。</b>見るのは「始まった時刻」ではなく「コミットした時刻(●)」です。チェックポイントの線、障害の線と見比べてみよう。';
+          el.querySelector(`[data-g="${id}"]`).setAttribute('class', right ? `rc-g is-${a}` : 'rc-g');
+          const n = TX.filter((x) => state[x.id]).length;
+          const msg = el.querySelector('.hx-msg');
+          msg.classList.toggle('is-ok', n === TX.length);
+          msg.innerHTML = n === TX.length
+            ? '<b>全部そろいました。</b>ルールは3つだけです。チェックポイントより前にコミット → 何もしない。チェックポイントの後にコミット → ロールフォワード。障害の時点で未コミット → ロールバック。'
+            : `${TX.length}つ中 ${n}つ 正解`;
+        }
+
+        el.querySelector('.hx-msg').textContent = 'T1〜T5 のそれぞれに、回復の方法を選んでください。';
+        el.onclick = (ev) => {
+          const b = ev.target.closest('[data-a]');
+          if (b) answer(b.closest('[data-t]').dataset.t, b.dataset.a, false);
+          else if (ev.target.closest('[data-reveal]')) TX.forEach((t) => answer(t.id, ANS(t), true));
+        };
+      },
+    },
+
+    // ---- バックアップ比べ: 差分と増分で、毎日取る中身と、元に戻すのに要るものを比べる ----
+    backup: {
+      render(el) {
+        const DAYS = ['日', '月', '火', '水', '木', '金', '土'];
+        const FILES = ['', 'A', 'B', 'C', 'D', 'E', 'F']; // その曜日に変更したファイル
+        let mode = 'diff';
+        let fail = 4; // 木曜日の夜に障害
+        el.innerHTML = `
+          <p class="widget-title">バックアップ比べ: 差分と増分で、毎日の中身と、元に戻すのに要るものを比べよう</p>
+          <p class="widget-note bk-premise">日曜日にフルバックアップを取り、月曜日から毎日1つずつファイル(A〜F)を変更する場合で比べます。</p>
+          <p class="w-row-label">月〜土に取るバックアップの方式</p>
+          <div class="hx-tabs is-grid">
+            <button type="button" class="hx-tab" data-m="diff">差分バックアップ</button>
+            <button type="button" class="hx-tab" data-m="inc">増分バックアップ</button>
+          </div>
+          <p class="w-row-label">障害が起きた曜日(その日のバックアップを取った後)</p>
+          <div class="hx-tabs is-grid is-6">${[1, 2, 3, 4, 5, 6].map((d) => `<button type="button" class="hx-tab" data-f="${d}" aria-label="${DAYS[d]}曜日">${DAYS[d]}</button>`).join('')}</div>
+          <ol class="bk-days"></ol>
+          <p class="hx-msg" aria-live="polite"></p>`;
+
+        function paint() {
+          el.querySelectorAll('[data-m]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === mode)));
+          el.querySelectorAll('[data-f]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.f) === fail)));
+          const kind = mode === 'diff' ? '差分' : '増分';
+          el.querySelector('.bk-days').innerHTML = DAYS.map((name, d) => {
+            const after = d > fail;
+            const need = d === 0 || (!after && (mode === 'inc' || d === fail));
+            const files = d === 0 ? ['すべて'] : mode === 'diff' ? FILES.slice(1, d + 1) : [FILES[d]];
+            return `<li class="bk-day ${need ? 'is-need' : ''} ${after ? 'is-after' : ''}">
+              <span class="bk-d">${name}</span>
+              <span class="bk-kind">${d === 0 ? 'フル' : kind}</span>
+              <span class="bk-files">${after ? '<small>障害の後なので、まだない</small>' : files.map((f) => `<i class="bk-f">${f}</i>`).join('')}</span>
+              <span class="bk-tag">${need ? '復元に使う' : ''}</span>
+            </li>`;
+          }).join('');
+          const day = DAYS[fail];
+          const changed = FILES.slice(1, fail + 1).join('・');
+          el.querySelector('.hx-msg').innerHTML = mode === 'diff'
+            ? `${day}曜日の夜に障害 → 元に戻すのに使うのは、<b>日曜日のフル + ${day}曜日の差分の<span class="hx-nw">2つ</span></b>。${day}曜日の差分には、フルの後の変更(${changed})がすべて入っているからです。そのかわり、差分は日がたつほど1回の量が増えます。`
+            : `${day}曜日の夜に障害 → 元に戻すのに使うのは、<b>日曜日のフル + ${fail === 1 ? '月曜日の増分' : `月〜${day}曜日の増分<span class="hx-nw">${fail}つ</span>`}</b>。増分には前回からの変更しか入っていないので、古い順に全部重ねます。そのかわり、1回の量は毎日少なくて済みます。`;
+        }
+
+        el.onclick = (ev) => {
+          const m = ev.target.closest('[data-m]');
+          const f = ev.target.closest('[data-f]');
+          if (m) mode = m.dataset.m;
+          else if (f) fail = Number(f.dataset.f);
+          else return;
+          paint();
+        };
+        paint();
+      },
+    },
+
+    // ---- 鍵えらび: 暗号化と署名で、誰のどの鍵を使うかを選ぶ ----
+    keys: {
+      render(el) {
+        const KEYS = ['A-pub', 'A-sec', 'B-pub', 'B-sec'];
+        const kname = (k) => `${k[0]}さんの${k.endsWith('pub') ? '公開鍵' : '秘密鍵'}`;
+        const P = {
+          enc: {
+            tab: '<b>暗号化</b><small>秘密にして送る</small>',
+            steps: [
+              { who: 'A', q: 'Aさんが、メッセージを暗号化するのに使う鍵は?', ans: 'B-pub', ok: 'Bさんの公開鍵で閉じた暗号文は、ペアになるBさんの秘密鍵でしか開けられません。公開鍵なので、Aさんも手に入れられます。' },
+              { who: 'B', q: 'Bさんが、受け取った暗号文を復号するのに使う鍵は?', ans: 'B-sec', ok: '開けられるのは、ペアになるBさんの秘密鍵だけ。Bさん本人しか持っていないので、ほかの人には読めません。' },
+            ],
+            done: '暗号化は、受け取る人(Bさん)の鍵ペアを使います。Bさんの公開鍵で閉じて、Bさんの秘密鍵で開く。',
+          },
+          sig: {
+            tab: '<b>署名</b><small>本人だと証明する</small>',
+            steps: [
+              { who: 'A', q: 'Aさんが、署名を作るのに使う鍵は?', ans: 'A-sec', ok: '署名は「本人にしか作れない」ことが大事。Aさんしか持っていない、Aさんの秘密鍵で作ります。' },
+              { who: 'B', q: 'Bさんが、署名を確かめる(検証する)のに使う鍵は?', ans: 'A-pub', ok: '確かめるのは誰でもできる必要があります。公開されている、Aさんの公開鍵で確かめます。' },
+            ],
+            done: '署名は、送る人(Aさん)の鍵ペアを使います。Aさんの秘密鍵で作って、Aさんの公開鍵で確かめる。',
+          },
+        };
+        // まちがえた鍵を選んだときの説明
+        function wrong(p, i, key) {
+          const who = P[p].steps[i].who;
+          if (key.endsWith('sec') && key[0] !== who) return `${kname(key)}は、${key[0]}さん本人しか持っていません。${who}さんは使えません。`;
+          if (p === 'enc') {
+            if (i === 0) return key === 'A-pub' ? 'Aさんの公開鍵で閉じると、開けられるのはAさんの秘密鍵だけ。受け取ったBさんが読めません。' : '自分の秘密鍵で閉じると、Aさんの公開鍵を持っている誰でも開けられてしまい、秘密になりません。';
+            return key === 'B-pub' ? '公開鍵で閉じたものは、同じ公開鍵では開けられません。ペアになる秘密鍵が必要です。' : 'この暗号文は、Bさんの公開鍵で閉じてあります。Aさんの鍵では開けられません。';
+          }
+          if (i === 0) return '公開鍵は誰でも持っているので、それで作った署名は、誰にでも作れてしまいます。';
+          return 'この署名は、Aさんの秘密鍵で作られています。確かめるには、ペアになるAさんの公開鍵が必要です。';
+        }
+        let cur = 'enc';
+        const got = { enc: [null, null], sig: [null, null] }; // 選んだ鍵
+        el.innerHTML = `
+          <p class="widget-title">鍵えらび: Aさんが Bさんにメッセージを送るとき、誰のどの鍵を使う?</p>
+          <div class="ky-people">
+            <div class="ky-p is-a"><b>Aさん</b><span>送る人</span></div>
+            <span class="ky-arrow" aria-hidden="true">→</span>
+            <div class="ky-p is-b"><b>Bさん</b><span>受け取る人</span></div>
+          </div>
+          <p class="ky-rule">どちらも、公開鍵(みんなに配ってよい)と秘密鍵(本人だけが持つ)のペアを持っています。</p>
+          <div class="hx-tabs is-grid">${Object.keys(P).map((p) => `<button type="button" class="hx-tab" data-p="${p}">${P[p].tab}</button>`).join('')}</div>
+          <div class="hx-rows ky-steps"></div>
+          <p class="hx-msg" aria-live="polite"></p>`;
+
+        function paint() {
+          el.querySelectorAll('[data-p]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.p === cur)));
+          el.querySelector('.ky-steps').innerHTML = P[cur].steps.map((s, i) => {
+            const pick = got[cur][i];
+            const right = pick === s.ans;
+            return `<div class="hx-row ${pick ? (right ? 'is-ok' : 'is-ng') : ''}" data-s="${i}">
+              <div class="hx-row-head"><b>${i + 1}</b><span>${s.q}</span></div>
+              <div class="ky-keys">${KEYS.map((k) => `<button type="button" class="ky-key is-${k[0].toLowerCase()} ${pick === k ? (right ? 'is-right' : 'is-wrong') : ''}" data-k="${k}">${kname(k)}</button>`).join('')}</div>
+              ${pick ? `<p class="hx-why">${right ? `<b class="hx-good">✓ 正解。</b>${s.ok}` : `<b class="hx-bad">✗ ちがいます。</b>${wrong(cur, i, pick)}`}</p>` : ''}
+            </div>`;
+          }).join('');
+          const ok = (p) => P[p].steps.every((s, i) => got[p][i] === s.ans);
+          const msg = el.querySelector('.hx-msg');
+          msg.classList.toggle('is-ok', ok(cur));
+          msg.innerHTML = ok('enc') && ok('sig')
+            ? '<b>両方そろいました。</b>暗号化は受け取る人の鍵ペア、署名は送る人の鍵ペア。使う鍵の持ち主が逆になる点が、試験でいちばん問われるところです。'
+            : ok(cur) ? `<b>そのとおり。</b>${P[cur].done}${cur === 'enc' ? '次は「署名」も試してみよう。' : '「暗号化」とも比べてみよう。'}` : '1と2の鍵を、それぞれ選んでください。';
+        }
+
+        el.onclick = (ev) => {
+          const p = ev.target.closest('[data-p]');
+          const k = ev.target.closest('[data-k]');
+          if (p) cur = p.dataset.p;
+          else if (k) got[cur][Number(k.closest('[data-s]').dataset.s)] = k.dataset.k;
+          else return;
+          paint();
+        };
+        paint();
+      },
+    },
+
+    // ---- 稼働率の計算: つなぎ方と各装置の稼働率を変えて、途中の式を確かめる ----
+    availability: {
+      render(el) {
+        const v = { A: 90, B: 90, C: 90 }; // 百分率(0.80〜0.99 をスライダーで選ぶ)
+        let cfg = 'series';
+        const CFG = { series: '直列', parallel: '並列', mix: '並列のあとに直列' };
+        const r4 = (x) => String(Math.round(x * 10000) / 10000);
+        const f2 = (n) => (n / 100).toFixed(2);
+        // 装置の箱と線(viewBox 340 × 120)
+        const box = (x, y, k) => `<rect class="av-box" x="${x}" y="${y}" width="64" height="34" rx="8"/><text class="av-t" x="${x + 32}" y="${y + 22}" text-anchor="middle">${k} ${f2(v[k])}</text>`;
+        function diagram() {
+          if (cfg === 'series') {
+            return `<path class="av-line" d="M10 60H330"/>${box(80, 43, 'A')}${box(196, 43, 'B')}`;
+          }
+          if (cfg === 'parallel') {
+            return `<path class="av-line" d="M10 60H90M90 28V92M90 28H250M90 92H250M250 28V92M250 60H330"/>${box(138, 11, 'A')}${box(138, 75, 'B')}`;
+          }
+          return `<path class="av-line" d="M10 60H40M40 28V92M40 28H170M40 92H170M170 28V92M170 60H330"/>${box(73, 11, 'A')}${box(73, 75, 'B')}${box(232, 43, 'C')}`;
+        }
+        el.innerHTML = `
+          <p class="widget-title">稼働率の計算: つなぎ方と各装置の稼働率を変えて、式を確かめよう</p>
+          <div class="hx-tabs">${Object.keys(CFG).map((k) => `<button type="button" class="hx-tab" data-c="${k}">${CFG[k]}</button>`).join('')}</div>
+          <svg class="hx-svg av-svg" viewBox="0 0 340 120" role="img" aria-label="装置のつなぎ方の図"></svg>
+          <div class="av-sliders">${['A', 'B', 'C'].map((k) => `
+            <label class="av-sl" data-sl="${k}"><span>装置${k}</span><input type="range" min="80" max="99" step="1" value="${v[k]}" data-v="${k}" aria-label="装置${k}の稼働率"><b></b></label>`).join('')}
+          </div>
+          <div class="av-calc"></div>
+          <p class="hx-msg" aria-live="polite"></p>`;
+
+        function paint() {
+          el.querySelectorAll('[data-c]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.c === cfg)));
+          el.querySelector('[data-sl="C"]').hidden = cfg !== 'mix';
+          ['A', 'B', 'C'].forEach((k) => { el.querySelector(`[data-sl="${k}"] b`).textContent = f2(v[k]); });
+          el.querySelector('.av-svg').innerHTML = diagram();
+          const a = v.A / 100;
+          const b = v.B / 100;
+          const c = v.C / 100;
+          const both = (1 - a) * (1 - b);
+          let lines;
+          let total;
+          if (cfg === 'series') {
+            total = a * b;
+            lines = [`全体 = A × B = ${f2(v.A)} × ${f2(v.B)} = <b>${r4(total)}</b>`];
+          } else if (cfg === 'parallel') {
+            total = 1 - both;
+            lines = [`2台とも止まる確率 = (1 − A) × (1 − B) = ${f2(100 - v.A)} × ${f2(100 - v.B)} = ${r4(both)}`, `全体 = 1 − ${r4(both)} = <b>${r4(total)}</b>`];
+          } else {
+            const p = 1 - both;
+            total = p * c;
+            lines = [`① AとBの並列部分 = 1 − (1 − A)(1 − B) = 1 − ${f2(100 - v.A)} × ${f2(100 - v.B)} = ${r4(p)}`, `② その後ろにCを直列 = ${r4(p)} × ${f2(v.C)} = <b>${r4(total)}</b>`];
+          }
+          el.querySelector('.av-calc').innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
+          el.querySelector('.hx-msg').innerHTML = cfg === 'series'
+            ? `直列は1台でも止まると全体が止まるので、全体の稼働率(${r4(total)})は、どの装置よりも<b>低く</b>なります。`
+            : cfg === 'parallel'
+              ? `並列はどちらか1台が動けばよいので、「全部止まる確率」を1から引きます。全体の稼働率(${r4(total)})は、どの装置よりも<b>高く</b>なります。`
+              : '組み合わせたときは、<b>並列の部分を先に1台とみなして計算</b>し、その値を直列の式に入れます。';
+        }
+
+        el.onclick = (ev) => {
+          const b = ev.target.closest('[data-c]');
+          if (!b) return;
+          cfg = b.dataset.c;
+          paint();
+        };
+        el.oninput = (ev) => {
+          const k = ev.target.dataset && ev.target.dataset.v;
+          if (!k) return;
+          v[k] = Number(ev.target.value);
+          paint();
+        };
+        paint();
+      },
+    },
+
+    // ---- スタブとドライバ: 結合テストの順番で、どこに代役が入るかを見る ----
+    stubdriver: {
+      render(el) {
+        let mode = 'top';
+        let step = 0;
+        const POS = { A: [170, 26], B: [95, 86], C: [245, 86], D: [45, 146], E: [150, 146] };
+        const EDGES = [['A', 'B'], ['A', 'C'], ['B', 'D'], ['B', 'E']];
+        // real = テストする本物 / stub = 呼ばれる側の代役 / driver = 呼ぶ側の代役 / none = まだない
+        const PLAN = {
+          top: [
+            { A: 'real', B: 'stub', C: 'stub', D: 'none', E: 'none', text: 'まず最上位のAをテストします。Aが呼び出すBとCはまだないので、代わりに<b>スタブ(呼ばれる側の代役)</b>を置きます。' },
+            { A: 'real', B: 'real', C: 'stub', D: 'stub', E: 'stub', text: 'Bができたので、Aにつなぎます。Bが呼び出すDとEはまだないので、<b>スタブ</b>を置きます。Cもまだスタブのままです。' },
+            { A: 'real', B: 'real', C: 'real', D: 'real', E: 'real', text: '全部そろいました。上から下へ広げていくので、代役はいつも<b>下(呼ばれる側)のスタブ</b>です。' },
+          ],
+          bottom: [
+            { A: 'none', B: 'driver', C: 'none', D: 'real', E: 'real', text: 'まず最下位のDとEをテストします。DとEを呼び出すBはまだないので、代わりに<b>ドライバ(呼ぶ側の代役)</b>がDとEを呼び出します。' },
+            { A: 'driver', B: 'real', C: 'real', D: 'real', E: 'real', text: 'BとCができたので、D・Eとつなぎます。BとCを呼び出すAはまだないので、<b>ドライバ</b>を置きます。' },
+            { A: 'real', B: 'real', C: 'real', D: 'real', E: 'real', text: '全部そろいました。下から上へ広げていくので、代役はいつも<b>上(呼ぶ側)のドライバ</b>です。' },
+          ],
+        };
+        const LABEL = { real: (m) => m, stub: (m) => `${m}のスタブ`, driver: (m) => `${m}のドライバ`, none: (m) => m };
+        el.innerHTML = `
+          <p class="widget-title">スタブとドライバ: 結合テストで、まだないモジュールの代役がどこに入るか見てみよう</p>
+          <div class="hx-tabs is-grid">
+            <button type="button" class="hx-tab" data-m="top"><b>トップダウン</b><small>上から組む</small></button>
+            <button type="button" class="hx-tab" data-m="bottom"><b>ボトムアップ</b><small>下から組む</small></button>
+          </div>
+          <div class="hx-tabs is-grid is-3">${[0, 1, 2].map((i) => `<button type="button" class="hx-tab" data-s="${i}">ステップ${i + 1}</button>`).join('')}</div>
+          <svg class="hx-svg sd-svg" viewBox="0 0 340 172" role="img" aria-label="モジュールの呼出し関係の図: AがBとCを呼び、BがDとEを呼ぶ"></svg>
+          <div class="sd-legend"><span><i class="is-real"></i>テストする本物</span><span><i class="is-stub"></i>代役(スタブ・ドライバ)</span><span><i class="is-none"></i>まだない</span></div>
+          <p class="hx-msg" aria-live="polite"></p>
+          <p class="widget-note">矢印の向きは「呼び出す → 呼び出される」。上のモジュールが下のモジュールを呼び出します。</p>`;
+
+        function paint() {
+          el.querySelectorAll('[data-m]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === mode)));
+          el.querySelectorAll('[data-s]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.s) === step)));
+          const st = PLAN[mode][step];
+          // 呼び出す側(上)の下端から、呼び出される側(下)の上端へ矢印を引く
+          const edges = EDGES.map(([p, c]) => {
+            const [x1, y0] = POS[p];
+            const [tx, y2] = POS[c];
+            const y1 = y0 + 15;
+            const ty = y2 - 15;
+            const ang = Math.atan2(ty - y1, tx - x1);
+            const hd = (d) => `${(tx - 9 * Math.cos(ang + d)).toFixed(1)},${(ty - 9 * Math.sin(ang + d)).toFixed(1)}`;
+            const faint = st[p] === 'none' || st[c] === 'none' ? 'is-faint' : '';
+            return `<g class="sd-edge ${faint}"><line x1="${x1}" y1="${y1}" x2="${tx}" y2="${ty}"/><polygon points="${tx},${ty} ${hd(-0.45)} ${hd(0.45)}"/></g>`;
+          }).join('');
+          const nodes = Object.keys(POS).map((m) => {
+            const [x, y] = POS[m];
+            return `<g class="sd-node is-${st[m]}" data-node="${m}"><rect x="${x - 44}" y="${y - 15}" width="88" height="30" rx="8"/><text x="${x}" y="${y + 5}" text-anchor="middle">${LABEL[st[m]](m)}</text></g>`;
+          }).join('');
+          el.querySelector('.sd-svg').innerHTML = edges + nodes;
+          el.querySelector('.hx-msg').innerHTML = st.text;
+        }
+
+        el.onclick = (ev) => {
+          const m = ev.target.closest('[data-m]');
+          const s = ev.target.closest('[data-s]');
+          if (m) { mode = m.dataset.m; step = 0; } else if (s) step = Number(s.dataset.s);
+          else return;
+          paint();
+        };
+        paint();
+      },
+    },
   };
 
   function html(id) {
