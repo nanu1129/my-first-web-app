@@ -459,42 +459,136 @@ const Widgets = (() => {
       },
     },
 
-    // ---- 網羅チェッカー: テストケースを選んで、どの網羅基準を満たすか確かめる ----
+    // ---- 網羅チェッカー: テストする人を選んで、流れ図の通った道と、満たした網羅基準を確かめる ----
+    // 例は「もし 18歳以上 かつ 会員 なら 割引する」。試験に出る if (A > 0 and B > 0) と同じ形
     coverage: {
       render(el) {
-        const CASES = [[1, 1], [1, 0], [0, 1], [0, 0]]; // [A > 0, B > 0]
-        const sel = new Set([0]);
-        const tf = (v) => (v ? '真' : '偽');
-        function paint() {
-          const chosen = [...sel].map((i) => CASES[i]);
-          const dec = chosen.map(([a, b]) => a && b);
-          const stmt = dec.some((d) => d);
-          const branch = stmt && dec.some((d) => !d);
-          const cond = [0, 1].every((k) => chosen.some((c) => c[k]) && chosen.some((c) => !c[k]));
-          const crit = [
-            ['命令網羅', stmt], ['判定条件網羅', branch], ['条件網羅', cond],
-            ['判定条件/条件網羅', branch && cond], ['複数条件網羅', sel.size === 4],
-          ];
-          el.innerHTML = `
-            <p class="widget-title">網羅チェッカー: テストケースを選んで、どの網羅基準を満たすか確かめよう</p>
-            <pre class="lesson-code w-sql-code">if (A > 0 and B > 0) then\n    X ← 1\nend if</pre>
-            <p class="w-row-label">テストケース(タップで選ぶ・外す)</p>
-            <div class="w-sql-tabs">${CASES.map(([a, b], i) => `
-              <button class="w-sql-tab ${sel.has(i) ? 'on' : ''}" data-c="${i}">A>0: ${tf(a)} / B>0: ${tf(b)} → 判定 ${tf(a && b)}</button>`).join('')}
+        const CASES = [
+          { n: '①', who: '20歳の会員', a: 1, b: 1 },
+          { n: '②', who: '20歳の非会員', a: 1, b: 0 },
+          { n: '③', who: '17歳の会員', a: 0, b: 1 },
+          { n: '④', who: '17歳の非会員', a: 0, b: 0 },
+        ];
+        const yn = (v) => (v ? 'はい' : 'いいえ');
+        const LABEL = { a1: '18歳以上? はい', a0: '18歳以上? いいえ', b1: '会員? はい', b0: '会員? いいえ' };
+        // need: その基準を満たすのに通る必要があるもの(key は下の paint で集める印)
+        const CRIT = [
+          { k: 'stmt', name: '命令網羅', what: 'すべての命令を1回は実行する', need: [['s', '「割引する」を実行']] },
+          { k: 'dec', name: '判定条件網羅', sub: '= 分岐網羅', what: '判定の「する」と「しない」を両方通す', need: [['d1', '判定: する'], ['d0', '判定: しない']] },
+          { k: 'cond', name: '条件網羅', what: 'どの条件でも「はい」と「いいえ」を両方出す', need: ['a1', 'a0', 'b1', 'b0'].map((x) => [x, LABEL[x]]) },
+          { k: 'dc', name: '判定条件/条件網羅', what: '上の2つを両方満たす', need: [['ok:dec', '判定条件網羅'], ['ok:cond', '条件網羅']] },
+          { k: 'multi', name: '複数条件網羅', what: '条件の組合せ(2² = 4通り)をすべて試す', need: CASES.map((c, i) => ['c' + i, c.n]) },
+        ];
+        const PRESETS = [['①だけ', [0]], ['①+②', [0, 1]], ['②+③ 落とし穴', [1, 2]], ['①+④', [0, 3]], ['4人全部', [0, 1, 2, 3]]];
+        const sel = new Set([1, 2]); // 最初は「条件網羅の落とし穴」の状態で見せる
+        const $ = (s) => el.querySelector(s);
+        el.innerHTML = `
+          <p class="widget-title">網羅チェッカー: テストする人を選んで、どの網羅基準を満たすか確かめよう</p>
+          <div class="cov"><div class="cov-grid">
+            <div>
+              <svg class="cov-flow" viewBox="0 0 352 284" role="img" aria-label="流れ図: もし 18歳以上 かつ 会員 なら 割引する。そうでなければ何もしないで、おわり">
+                <g class="cv-edge" data-e="no"><path d="M290 72H336V258H206"/><polygon points="197,258 207,252 207,264"/></g>
+                <g class="cv-edge" data-e="yes"><path d="M150 132V154"/><polygon points="150,163 144,153 156,153"/><path d="M150 202V234"/><polygon points="150,243 144,233 156,233"/></g>
+                <polygon class="cv-dec" points="150,12 290,72 150,132 10,72"/>
+                <text class="cv-tg" x="150" y="44" text-anchor="middle">判定(全体)</text>
+                <rect class="cv-cond" x="44" y="57" width="90" height="30" rx="15"/>
+                <text class="cv-ct" x="89" y="77" text-anchor="middle">18歳以上?</text>
+                <text class="cv-cj" x="150" y="77" text-anchor="middle">かつ</text>
+                <rect class="cv-cond" x="166" y="57" width="90" height="30" rx="15"/>
+                <text class="cv-ct" x="211" y="77" text-anchor="middle">会員?</text>
+                <text class="cv-tc" x="150" y="112" text-anchor="middle">条件(部品)</text>
+                <text class="cv-lb" data-l="yes" x="158" y="152">はい</text>
+                <text class="cv-lb" data-l="no" x="296" y="63">いいえ</text>
+                <text class="cv-lb" x="330" y="140" text-anchor="end">何もしない</text>
+                <rect class="cv-stmt" x="90" y="164" width="120" height="38" rx="9"/>
+                <text class="cv-st" x="150" y="189" text-anchor="middle">割引する</text>
+                <text class="cv-done" x="216" y="189" visibility="hidden">✓ 実行した</text>
+                <rect class="cv-end" x="104" y="244" width="92" height="28" rx="14"/>
+                <text class="cv-lb" x="150" y="263" text-anchor="middle">おわり</text>
+              </svg>
+              <div class="cov-cases" role="group" aria-label="テストする人(何人でも選べます)">${CASES.map((c, i) => `
+                <button type="button" class="cov-case" data-i="${i}" aria-pressed="false">
+                  <b>${c.n} ${c.who}</b>
+                  <span class="cov-tags"><i class="cov-t is-c">18歳以上? ${yn(c.a)}</i><i class="cov-t is-c">会員? ${yn(c.b)}</i><i class="cov-t is-d">→ ${c.a && c.b ? '割引する' : 'しない'}</i></span>
+                </button>`).join('')}
+              </div>
+              <div class="cov-presets"><span>例を見る:</span>${PRESETS.map(([t], i) => `<button type="button" class="cov-pre" data-p="${i}">${t}</button>`).join('')}</div>
             </div>
-            <div class="w-lamps">${crit.map(([name, ok]) => `
-              <div class="w-lamp ${ok ? 'is-ok' : ''}"><span class="wl-name">${name}</span><span class="wl-val">${ok ? '満たす' : '—'}</span></div>`).join('')}
+            <div>
+              <p class="cov-msg" aria-live="polite"></p>
+              <ul class="cov-meters"></ul>
             </div>
-            <p class="w-result">${sel.size}ケース選択中${cond && !branch ? ' <span style="color:var(--ng)">… 条件網羅は満たすのに、X ← 1 が一度も実行されない!</span>' : ''}</p>
-            <p class="widget-note">「A>0: 真 / B>0: 偽」と「A>0: 偽 / B>0: 真」の2つだけを選ぶと、条件網羅は満たしても判定条件網羅は満たさないことが分かります。4つすべて選ぶと複数条件網羅です。</p>`;
-          el.querySelectorAll('[data-c]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-              const i = Number(btn.dataset.c);
-              if (sel.has(i)) sel.delete(i); else sel.add(i);
-              paint();
-            });
-          });
+          </div></div>
+          <p class="widget-note">試験では「if (A &gt; 0 and B &gt; 0)」のような形で出ます。A &gt; 0 が「18歳以上?」、B &gt; 0 が「会員?」に当たり、「はい/いいえ」が「真/偽」になるだけです。</p>`;
+
+        function message(ok, got) {
+          if (!sel.size) return ['', 'テストする人を選んでください。4人から何人でも選べます。'];
+          if (ok.multi) return ['', '4通りの組合せをすべて試したので、<b>複数条件網羅</b>です。ほかの4つの基準もすべて満たしています。'];
+          if (ok.cond && !ok.dec) {
+            return ['warn', `<b>これが条件網羅の落とし穴。</b>どの条件にも「はい」と「いいえ」が出たので条件網羅は満たしますが、判定はすべて「${got.has('d1') ? 'する' : 'しない'}」です。${got.has('s') ? '' : '割引の処理は一度も実行されていません(命令網羅も満たさない)。'}`];
+          }
+          if (ok.dc) return ['', '判定の両方と、条件の「はい」「いいえ」がすべてそろったので、<b>判定条件/条件網羅</b>です。4通りの組合せをすべて試すと、複数条件網羅になります。'];
+          if (ok.dec) {
+            const miss = ['a1', 'a0', 'b1', 'b0'].filter((x) => !got.has(x)).map((x) => LABEL[x]);
+            return ['', `判定の「する」「しない」を両方通ったので、<b>判定条件網羅(分岐網羅)</b>です。条件網羅には、まだ「${miss.join('」「')}」が足りません。`];
+          }
+          if (ok.stmt) return ['', '「割引する」を1回実行したので、<b>命令網羅</b>です。割引にならない人(②③④のどれか)を足すと、判定条件網羅(分岐網羅)になります。'];
+          return ['', '判定がすべて「しない」なので、割引の処理をまだ一度も実行していません。①(20歳の会員)を足すと、命令網羅になります。'];
         }
+
+        function paint() {
+          const got = new Set();
+          sel.forEach((i) => {
+            const c = CASES[i];
+            const d = c.a && c.b;
+            if (d) got.add('s');
+            got.add(d ? 'd1' : 'd0');
+            got.add(c.a ? 'a1' : 'a0');
+            got.add(c.b ? 'b1' : 'b0');
+            got.add('c' + i);
+          });
+          const ok = {
+            stmt: got.has('s'),
+            dec: got.has('d1') && got.has('d0'),
+            cond: ['a1', 'a0', 'b1', 'b0'].every((x) => got.has(x)),
+            multi: CASES.every((c, i) => got.has('c' + i)),
+          };
+          ok.dc = ok.dec && ok.cond;
+          const hit = (key) => (key.startsWith('ok:') ? ok[key.slice(3)] : got.has(key));
+          el.querySelectorAll('.cov-case').forEach((b) => b.setAttribute('aria-pressed', String(sel.has(Number(b.dataset.i)))));
+          $('.cov-meters').innerHTML = CRIT.map((cr) => `
+            <li class="cov-meter ${ok[cr.k] ? 'is-ok' : ''}">
+              <div class="cov-mh"><b>${cr.name}${cr.sub ? ` <small>${cr.sub}</small>` : ''}</b><span class="cov-badge">${ok[cr.k] ? '✓ 満たす' : 'まだ'}</span></div>
+              <p class="cov-what">${cr.what}</p>
+              <div class="cov-chips">${cr.need.map(([key, label]) => `<span class="cov-chip ${hit(key) ? 'is-hit' : ''}">${label}</span>`).join('')}</div>
+            </li>`).join('');
+          const yes = got.has('d1');
+          const no = got.has('d0');
+          $('[data-e="yes"]').classList.toggle('on', yes);
+          $('[data-e="no"]').classList.toggle('on', no);
+          $('[data-l="yes"]').classList.toggle('on', yes);
+          $('[data-l="no"]').classList.toggle('on', no);
+          $('.cv-stmt').classList.toggle('on', ok.stmt);
+          $('.cv-done').setAttribute('visibility', ok.stmt ? 'visible' : 'hidden');
+          const [kind, text] = message(ok, got);
+          const msg = $('.cov-msg');
+          msg.className = `cov-msg${kind ? ' is-warn' : ''}`;
+          msg.innerHTML = text;
+        }
+
+        // onclick に入れるので、同じ要素で描き直しても処理が二重にならない
+        el.onclick = (ev) => {
+          const c = ev.target.closest('[data-i]');
+          const p = ev.target.closest('[data-p]');
+          if (c) {
+            const i = Number(c.dataset.i);
+            if (sel.has(i)) sel.delete(i); else sel.add(i);
+          } else if (p) {
+            sel.clear();
+            PRESETS[Number(p.dataset.p)][1].forEach((i) => sel.add(i));
+          } else return;
+          paint();
+        };
         paint();
       },
     },
