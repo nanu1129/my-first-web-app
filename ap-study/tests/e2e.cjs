@@ -462,6 +462,74 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       `${tag}: RAIDで、使える容量(RAID5は3TB・RAID6は2TB)と、何台の故障まで耐えられるかが正しい`, rd);
     ovs.push(await overflow(page));
     ok(ovs.every((v) => v <= 0), `${tag}: ややこしい分野(第2弾)のハンズオンのある教材でも横はみ出しなし`, ovs);
+
+    // ---- ややこしい分野(第3弾: 探索と整列)のハンズオン。4つとも「データ構造とアルゴリズム」にある ----
+    await page.evaluate(() => Course.openLesson('basics-3'));
+    await page.waitForSelector('#view-lesson [data-widget="sort"] .so-bar');
+    // 探索: 63 は線形探索13回・2分探索4回で見つかる。表にない 40 は、2分探索なら4回で low が high を超えて「ない」と分かる
+    const sr = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="search"]');
+      const head = (k) => el.querySelector(`[data-lane="${k}"] .sr-head`).textContent.replace(/\s+/g, '');
+      el.querySelector('[data-go="next"]').click();
+      const mid1 = el.querySelector('[data-lane="bin"] .sr-note').textContent.includes('mid = (1+15)÷2 = 8');
+      el.querySelector('[data-go="end"]').click();
+      const found = { lin: head('lin'), bin: head('bin') };
+      el.querySelector('[data-t="40"]').click();
+      el.querySelector('[data-go="end"]').click();
+      return { mid1, found, none: { lin: head('lin'), bin: head('bin'), msg: el.querySelector('.hx-msg').textContent.includes('low が high を超え') } };
+    });
+    ok(sr.mid1 && sr.found.lin.endsWith('比較13回見つけた') && sr.found.bin.endsWith('比較4回見つけた')
+      && sr.none.lin.endsWith('比較15回表にない') && sr.none.bin.endsWith('比較4回表にない') && sr.none.msg,
+      `${tag}: 探索で、63 は線形探索13回・2分探索4回で見つかり、表にない40は2分探索なら4回で「ない」と分かる`, sr);
+    // ハッシュ表: 22 は衝突を2回よけて3番へ。13 はオープンアドレス法だと比較5回、チェイン法だと比較2回で「ない」と分かる
+    const hs = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="hash"]');
+      const go = (n) => { for (let i = 0; i < n; i++) el.querySelector('[data-go="next"]').click(); };
+      const slots = () => [...el.querySelectorAll('.hs-col')].map((c) => [...c.querySelectorAll('.hs-slot')].map((x) => x.textContent || '_').join('>')).join(',');
+      go(4);
+      const s4 = slots();
+      go(4);
+      const open = el.querySelector('.hx-msg').textContent;
+      el.querySelector('[data-w="chain"]').click();
+      return { s4, open: open.includes('13 は表にない(比較5回)'), chain: slots(), chainMsg: el.querySelector('.hx-msg').textContent.includes('13 は表にない(比較2回)') };
+    });
+    ok(hs.s4 === '_,15,8,22,_,12,_' && hs.open && hs.chain === '_,15>8>22,_,_,_,12,6>20' && hs.chainMsg,
+      `${tag}: ハッシュ表で、衝突したキーの入る位置と、オープンアドレス法・チェイン法で探す回数が正しい`, hs);
+    // 深さ優先探索はスタック、幅優先探索はキュー。3つ訪問した時点の中身と、最後の訪問順が違う
+    const gw = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="graph-walk"]');
+      const box = () => [...el.querySelectorAll('.gw-chips li b')].map((b) => b.textContent).join('');
+      const order = () => el.querySelector('.gw-order').textContent.replace(/\s/g, '');
+      for (let i = 0; i < 3; i++) el.querySelector('[data-go="next"]').click();
+      const dfs3 = box();
+      el.querySelector('[data-w="bfs"]').click();
+      const bfs3 = box();
+      for (let i = 0; i < 4; i++) el.querySelector('[data-go="next"]').click();
+      const bfs = order();
+      el.querySelector('[data-w="dfs"]').click();
+      return { dfs3, bfs3, bfs, dfs: order() };
+    });
+    ok(gw.dfs3 === 'CE' && gw.bfs3 === 'DEFG' && gw.dfs === '訪問した順:A→B→D→E→C→F→G' && gw.bfs === '訪問した順:A→B→C→D→E→F→G',
+      `${tag}: 深さ優先探索(スタック)と幅優先探索(キュー)で、入れ物の中身と訪問順が正しい`, gw);
+    // 整列: 1回目のあとの並びが方法ごとに違い、比較の回数はバブル・選択15回、挿入11回、クイック8回
+    const so = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="sort"]');
+      const bars = () => [...el.querySelectorAll('.so-bar')].map((b) => b.textContent).join('');
+      const first = {};
+      const total = {};
+      ['bubble', 'select', 'insert', 'quick'].forEach((a) => {
+        el.querySelector(`[data-a="${a}"]`).click();
+        el.querySelector('[data-go="next"]').click();
+        first[a] = bars();
+        while (!el.querySelector('[data-go="next"]').disabled) el.querySelector('[data-go="next"]').click();
+        total[a] = `${el.querySelector('.so-head b').textContent}:${bars()}`;
+      });
+      return { first, total };
+    });
+    ok(so.first.bubble === '251638' && so.first.select === '128563' && so.first.insert === '258163' && so.first.quick === '213586'
+      && so.total.bubble === '15:123568' && so.total.select === '15:123568' && so.total.insert === '11:123568' && so.total.quick === '8:123568',
+      `${tag}: 整列で、方法ごとの1回目の並びと、最後の並び・比較の回数が正しい`, so);
+    ok(await overflow(page) <= 0, `${tag}: 探索・整列のハンズオンのある教材でも横はみ出しなし`);
     await ctx.close();
   }
   });
