@@ -287,6 +287,21 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     });
     ok(steps.n === 5 && steps.no === '①' && steps.label === '立上げ' && steps.display === 'grid', `${tag}: 手順(①〜⑤)は番号付きのリストで表示する`, steps);
     ok(await overflow(page) <= 0, `${tag}: 手順のある教材でも横はみ出しなし`);
+    // 網羅チェッカー(テスト技法): 最初は「条件網羅の落とし穴」(②+③)。例ボタンで満たす基準が切り替わる
+    await page.evaluate(() => Course.openLesson('dev-3'));
+    await page.waitForSelector('#view-lesson [data-widget="coverage"] .cov-case');
+    const cov = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="coverage"]');
+      const lamps = () => [...el.querySelectorAll('.cov-meter')].map((m) => (m.classList.contains('is-ok') ? 1 : 0)).join('');
+      const first = { lamps: lamps(), warn: el.querySelector('.cov-msg').classList.contains('is-warn') };
+      const seen = [];
+      el.querySelectorAll('[data-p]').forEach((b) => { b.click(); seen.push(lamps()); });
+      return { first, seen, h: [...document.querySelectorAll('#view-lesson .lesson-section h3')].map((h) => h.textContent), ladder: !!document.querySelector('#view-lesson .art-svg.is-narrow') };
+    });
+    ok(cov.first.lamps === '00100' && cov.first.warn, `${tag}: 網羅チェッカーは「条件網羅だけ満たす」落とし穴の状態から始まる`, cov.first);
+    ok(cov.seen.join(',') === '10000,11000,00100,11110,11111', `${tag}: 網羅チェッカーの例ボタンで、満たす基準が正しく切り替わる`, cov.seen);
+    ok(cov.h.includes('網羅基準の強さと落とし穴') && cov.ladder, `${tag}: 「網羅基準の強さと落とし穴」の節と、強さの図がある`, cov.h);
+    ok(await overflow(page) <= 0, `${tag}: 網羅チェッカーのある教材でも横はみ出しなし`);
     await ctx.close();
   }
   });

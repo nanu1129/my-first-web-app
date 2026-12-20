@@ -366,6 +366,7 @@ main { max-width: 880px; margin: 0 auto; padding: 28px 16px 60px; }
 .art.is-anime { margin-top: 18px; }
 .art-svg { width: 100%; height: auto; display: block; }
 .art-svg text { font-family: 'Noto Sans JP', sans-serif; }
+.art-svg.is-narrow { max-width: 440px; margin: 0 auto; }
 .art-caption {
   font-size: 12.5px; color: var(--ink-2); text-align: center;
   margin-top: 10px; min-height: 1.6em; line-height: 1.6;
@@ -1862,3 +1863,71 @@ button.pf-chip:hover { border-color: var(--accent); }
 .wk-detail { display: block; font-size: 11.5px; color: var(--ink-2); line-height: 1.7; }
 .plan-msg { font-size: 12.5px; font-weight: 700; color: var(--ok); background: var(--ok-soft); border-radius: 10px; padding: 8px 12px; margin: 6px 0; line-height: 1.7; }
 .replan-btn { margin-left: 0; }
+
+/* ===== 網羅チェッカー(テスト技法): 流れ図 + テストする4人 + 網羅基準のランプ ===== */
+.cov { container-type: inline-size; }
+.cov-grid { display: grid; gap: 14px; }
+@container (min-width: 600px) { .cov-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; } }
+.cov-flow { display: block; width: 100%; max-width: 380px; height: auto; margin: 0 auto 10px; }
+.cov-flow text { font-family: 'Noto Sans JP', sans-serif; font-size: 14px; fill: var(--ink-2); }
+.cov-flow .cv-dec { fill: var(--gold-soft); stroke: var(--gold); stroke-width: 2.5; }
+.cov-flow .cv-cond { fill: var(--surface); stroke: var(--accent); stroke-width: 2; }
+.cov-flow .cv-ct { font-size: 15px; font-weight: 700; fill: var(--accent); }
+.cov-flow .cv-cj { fill: var(--ink); }
+.cov-flow .cv-tg { font-weight: 700; fill: var(--gold); }
+.cov-flow .cv-tc { font-weight: 700; fill: var(--accent); }
+.cov-flow .cv-lb.on { fill: var(--ok); font-weight: 700; }
+.cov-flow .cv-stmt { fill: var(--surface-2); stroke: var(--ink-3); stroke-width: 1.5; }
+.cov-flow .cv-stmt.on { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 3; }
+.cov-flow .cv-st { font-size: 16px; font-weight: 700; fill: var(--ink); }
+.cov-flow .cv-done { font-weight: 700; fill: var(--ok); }
+.cov-flow .cv-end { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+.cov-flow .cv-edge { opacity: .55; }
+.cov-flow .cv-edge path { fill: none; stroke: var(--ink-3); stroke-width: 2; }
+.cov-flow .cv-edge polygon { fill: var(--ink-3); }
+.cov-flow .cv-edge.on { opacity: 1; }
+.cov-flow .cv-edge.on path { stroke: var(--ok); stroke-width: 4; }
+.cov-flow .cv-edge.on polygon { fill: var(--ok); }
+.cov-cases { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.cov-case {
+  position: relative; display: grid; gap: 6px; align-content: start; min-height: 44px;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+  background: var(--surface); border: 1.5px solid var(--line); border-radius: 12px; padding: 9px 12px;
+}
+.cov-case b { font-size: 14px; line-height: 1.4; padding-right: 16px; }
+.cov-case[aria-pressed="true"] {
+  border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.cov-case[aria-pressed="true"]:focus-visible { box-shadow: var(--focus-ring), inset 0 0 0 1px var(--accent); }
+.cov-case[aria-pressed="true"]::after { content: '✓'; position: absolute; top: 7px; right: 10px; color: var(--accent); font-weight: 900; }
+.cov-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.cov-t { font-style: normal; font-size: 12px; line-height: 1.5; padding: 0 7px; border-radius: 6px; border: 1px solid; white-space: nowrap; }
+.cov-t.is-c { color: var(--accent); border-color: var(--accent); }
+.cov-t.is-d { color: var(--gold); border-color: var(--gold); }
+.cov-presets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 12px; font-size: 12.5px; color: var(--ink-2); }
+.cov-pre {
+  font: inherit; font-size: 12.5px; color: var(--accent); background: var(--surface);
+  border: 1px solid var(--accent); border-radius: 999px; padding: 5px 12px; min-height: 36px; cursor: pointer;
+}
+.cov-pre:hover { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.cov .cov-msg { margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface); font-size: 13.5px; line-height: 1.75; }
+.cov .cov-msg.is-warn { background: var(--ng-soft); }
+.cov .cov-msg.is-warn b { color: var(--ng); }
+.cov-meters { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cov-meter { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.cov-meter.is-ok { background: var(--ok-soft); border-color: var(--ok); }
+.cov-mh { display: flex; justify-content: space-between; align-items: baseline; gap: 2px 10px; flex-wrap: wrap; }
+.cov-mh b { font-size: 14px; }
+.cov-mh small { font-size: 11.5px; font-weight: 500; color: var(--ink-2); }
+.cov-badge { font-size: 12.5px; font-weight: 900; color: var(--ink-3); white-space: nowrap; }
+.cov-meter.is-ok .cov-badge { color: var(--ok); }
+.cov .cov-what { font-size: 12px; color: var(--ink-2); margin: 2px 0 6px; line-height: 1.5; }
+.cov-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.cov-chip { font-size: 12px; line-height: 1.5; padding: 1px 9px; border-radius: 999px; border: 1px dashed var(--ink-3); color: var(--ink-2); }
+.cov-chip.is-hit { border: 1.5px solid var(--ok); color: var(--ok); font-weight: 700; background: var(--surface); }
+.cov-chip.is-hit::before { content: '✓ '; }
+@media (prefers-reduced-motion: no-preference) {
+  .cov-case { transition: background-color .18s, border-color .18s; }
+  .cov-flow .cv-edge { transition: opacity .18s; }
+}
