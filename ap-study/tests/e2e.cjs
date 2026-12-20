@@ -530,6 +530,140 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       && so.total.bubble === '15:123568' && so.total.select === '15:123568' && so.total.insert === '11:123568' && so.total.quick === '8:123568',
       `${tag}: 整列で、方法ごとの1回目の並びと、最後の並び・比較の回数が正しい`, so);
     ok(await overflow(page) <= 0, `${tag}: 探索・整列のハンズオンのある教材でも横はみ出しなし`);
+
+    // ---- ややこしい分野(第4弾)のハンズオン: 2の補数・シフト演算・パイプライン・ロック・パケットフィルタリング・損益分岐点 ----
+    const ovs4 = [];
+    // 2の補数: 5 を反転して +1 すると 11111011(−5)。もう一度で 5 に戻る。−128 は反転して +1 しても −128 のまま
+    await page.evaluate(() => Course.openLesson('basics-1'));
+    await page.waitForSelector('#view-lesson [data-widget="twos"] .tw-bit');
+    const tw = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="twos"]');
+      const bits = () => [...el.querySelectorAll('.tw-bit b')].map((b) => b.textContent).join('');
+      const neg = () => el.querySelector('[data-neg]').click();
+      neg();
+      const out = { m5: `${bits()}=${el.querySelector('.tw-line b').textContent}` };
+      neg();
+      out.back = bits();
+      el.querySelector('[data-v="-128"]').click();
+      neg();
+      out.min = `${bits()}:${el.querySelector('.hx-msg').textContent.includes('表せない')}`;
+      el.querySelector('[data-v="-10"]').click();
+      out.m10 = el.querySelector('.tw-line').textContent.replace(/\s/g, '');
+      return out;
+    });
+    ok(tw.m5 === '11111011=−5' && tw.back === '00000101' && tw.min === '10000000:true' && tw.m10.endsWith('−128+64+32+16+4+2=−10'),
+      `${tag}: 2の補数で、反転して+1すると符号が反対になり(−128 だけは +128 を表せずそのまま)、重み −128 から値を読める`, tw);
+    ovs4.push(await overflow(page));
+    // シフト演算: 13 を左へ2ビットで 52。算術右シフトは −8 → −4 → −2。論理シフトだと 248 → 124。100 の算術左シフトはあふれて 72
+    await page.evaluate(() => Course.openLesson('basics-2'));
+    await page.waitForSelector('#view-lesson [data-widget="shift"] .sf-row');
+    const sf = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="shift"]');
+      const c = (s) => el.querySelector(s).click();
+      const last = () => {
+        const rows = el.querySelectorAll('.sf-row');
+        const p = rows[rows.length - 1];
+        return `${[...p.querySelectorAll('.sf-bits i')].map((i) => i.textContent).join('')}=${p.querySelector('.sf-v').textContent}`;
+      };
+      const msg = (t) => el.querySelector('.hx-msg').textContent.includes(t);
+      c('[data-d="L"]'); c('[data-d="L"]');
+      const out = { l2: last(), hist: el.querySelector('.sf-hist').textContent.replace(/\s/g, '') };
+      c('[data-v="-8"]'); c('[data-m="arith"]'); c('[data-d="R"]'); c('[data-d="R"]');
+      out.ar2 = last();
+      c('[data-m="logic"]'); c('[data-d="R"]');
+      out.logicNeg = `${last()}:${msg('符号を考えません')}`;
+      c('[data-v="100"]'); c('[data-m="arith"]'); c('[data-d="L"]');
+      out.over = `${last()}:${msg('あふれ')}`;
+      return out;
+    });
+    ok(sf.l2 === '00110100=52' && sf.hist.includes('13→26→52') && sf.ar2 === '11111110=−2' && sf.logicNeg === '01111100=124:true' && sf.over === '01001000=72:true',
+      `${tag}: シフト演算で、左右にずらした値・算術と論理の違い・あふれが正しい`, sf);
+    ovs4.push(await overflow(page));
+    // パイプライン: 3段・5命令で、なしは15サイクル、ありは7サイクル。分岐では2命令を捨てて9サイクル
+    await page.evaluate(() => Course.openLesson('computer-1'));
+    await page.waitForSelector('#view-lesson [data-widget="pipeline"] .pl-grid');
+    const pl = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="pipeline"]');
+      const c = (s) => el.querySelector(s).click();
+      const count = () => el.querySelector('.pl-count').textContent.replace(/\s/g, '');
+      c('[data-go="end"]');
+      const out = { pipe: count() };
+      c('[data-m="none"]'); c('[data-go="end"]');
+      out.none = count();
+      c('[data-m="branch"]');
+      for (let i = 0; i < 4; i++) c('[data-go="next"]');
+      out.gone = el.querySelectorAll('.pl-name.is-gone').length;
+      c('[data-go="end"]');
+      out.branch = count();
+      return out;
+    });
+    ok(pl.pipe === '7/7サイクル' && pl.none === '15/15サイクル' && pl.gone === 2 && pl.branch === '9/9サイクル',
+      `${tag}: パイプラインで、なし15サイクル・あり7サイクル・分岐で2命令を捨てて9サイクルになる`, pl);
+    ovs4.push(await overflow(page));
+    // ロック: ロックなしは変更の消失(5個)、専有ロックなら正しく2個。共有ロックは2つ同時にかかる。逆の順番ならデッドロック
+    await page.evaluate(() => Course.openLesson('database-3'));
+    await page.waitForSelector('#view-lesson [data-widget="lock"] .lk-time');
+    const lk = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="lock"]');
+      const run = (sc, n) => {
+        el.querySelector(`[data-sc="${sc}"]`).click();
+        for (let i = 0; i < n; i++) el.querySelector('[data-go="next"]').click();
+      };
+      const db = () => [...el.querySelectorAll('.lk-db')].map((e) => e.textContent).filter(Boolean).pop() || '';
+      run('none', 4);
+      const out = { none: db() };
+      run('x', 6);
+      out.x = db();
+      run('s', 2);
+      out.s2 = el.querySelectorAll('.lk-chip.is-s').length;
+      run('dead', 4);
+      out.dead = !!el.querySelector('.lk-time.is-dead');
+      run('order', 5);
+      out.order = !el.querySelector('.lk-time.is-dead') && el.querySelector('.hx-msg').textContent.includes('起きません');
+      return out;
+    });
+    ok(lk.none === '5' && lk.x === '2' && lk.s2 === 2 && lk.dead && lk.order,
+      `${tag}: ロックで、変更の消失・専有ロックの待ち・共有ロックの同時取得・デッドロックとその防ぎ方が正しい`, lk);
+    ovs4.push(await overflow(page));
+    // パケットフィルタリング: 上から順に照合して最初に一致したルールで決まる。ルール1と4を入れ替えると、DMZ宛ては先頭で拒否される
+    await page.evaluate(() => Course.openLesson('security-3'));
+    await page.waitForSelector('#view-lesson [data-widget="firewall"] .fw-rule');
+    const fw = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="firewall"]');
+      const st = () => `${el.querySelector('.fw-res').textContent.trim()}@${[...el.querySelectorAll('.fw-rule')].findIndex((e) => e.classList.contains('is-hit')) + 1}`;
+      const all = () => [0, 1, 2, 3, 4, 5].map((i) => { el.querySelector(`[data-p="${i}"]`).click(); return st(); }).join(',');
+      const base = all();
+      el.querySelector('[data-o="1"]').click();
+      return { base, swap: all() };
+    });
+    ok(fw.base === '許可@1,拒否@4,許可@2,許可@3,拒否@5,拒否@5' && fw.swap === '拒否@1,拒否@1,拒否@1,許可@3,拒否@5,拒否@5',
+      `${tag}: パケットフィルタリングで、6つの通信の許可・拒否と一致したルールが正しく、順番を入れ替えると結果が変わる`, fw);
+    ovs4.push(await overflow(page));
+    // 損益分岐点: 固定費300・変動費率0.6なら750万円。固定費400なら1,000万円で利益0。最大の設定では約1,667万円
+    await page.evaluate(() => Course.openLesson('strategy-3'));
+    await page.waitForSelector('#view-lesson [data-widget="breakeven"] .be-line');
+    const be = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="breakeven"]');
+      const set = (k, v) => {
+        const i = el.querySelector(`input[data-k="${k}"]`);
+        i.value = v;
+        i.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      const line = (n) => el.querySelectorAll('.be-line')[n].textContent.replace(/\s/g, '');
+      const msg = () => el.querySelector('.hx-msg').classList;
+      const out = { init: line(1), initOk: msg().contains('is-ok') };
+      set('F', 400);
+      out.zero = `${line(1)}|${line(3)}`;
+      set('S', 500);
+      out.loss = msg().contains('is-ng') && line(3).endsWith('=−200万円');
+      set('F', 500); set('V', 70); set('S', 2000);
+      out.max = line(1);
+      return out;
+    });
+    ok(be.init.endsWith('=750万円') && be.initOk && be.zero.endsWith('=1,000万円|利益売上高−変動費−固定費=1,000−600−400=0万円') && be.loss && be.max.endsWith('=約1,667万円'),
+      `${tag}: 損益分岐点で、損益分岐点売上高と利益(黒字・ちょうど0・赤字)が正しい`, be);
+    ovs4.push(await overflow(page));
+    ok(ovs4.every((v) => v <= 0), `${tag}: ややこしい分野(第4弾)のハンズオンのある教材でも横はみ出しなし`, ovs4);
     await ctx.close();
   }
   });

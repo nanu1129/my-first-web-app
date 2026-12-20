@@ -2061,6 +2061,686 @@ const Widgets = (() => {
         paint();
       },
     },
+
+    // ---- 2の補数: いちばん左のビットの重みを −128 として読む。反転して1を足すと、符号が反対の数になる ----
+    twos: {
+      render(el) {
+        const W = [-128, 64, 32, 16, 8, 4, 2, 1]; // 2の補数で読むときの、各ビットの重み
+        const PICKS = [5, -5, -10, -1, 127, -128];
+        const mi = (v) => String(v).replace('-', '−'); // マイナスは「−」で表示する
+        const toBits = (v) => Array.from({ length: 8 }, (_, i) => ((v & 255) >> (7 - i)) & 1);
+        const sval = (b) => b.reduce((n, x, i) => n + x * W[i], 0);
+        const uval = (b) => b.reduce((n, x, i) => n + x * 2 ** (7 - i), 0);
+        // 1のビットの重みを足す式(例: −128 + 64 + 1)
+        const terms = (b, w) => {
+          const t = b.map((x, i) => (x ? w[i] : null)).filter((x) => x !== null);
+          return t.length ? t.map((x, k) => (k ? ` + ${x}` : mi(x))).join('') : '0';
+        };
+        let bits = toBits(5);
+        let neg = null; // 直前に「符号を反対にする」を押したときの途中経過 { from, inv, to }
+
+        el.innerHTML = `
+          <p class="widget-title">2の補数: 8ビットで負の数を表そう。いちばん左のビットの重みは −128</p>
+          <p class="w-row-label">数を選ぶ(ビットをタップして変えてもよい)</p>
+          <div class="hx-tabs is-grid tw-picks">${PICKS.map((v) => `<button type="button" class="hx-tab" data-v="${v}">${mi(v)}</button>`).join('')}</div>
+          <div class="tw-bits"></div>
+          <div class="tw-read"></div>
+          <div class="hx-tabs is-grid tw-go"><button type="button" class="hx-tab" data-neg>符号を反対にする(反転して +1)</button></div>
+          <div class="tw-steps" hidden></div>
+          <p class="hx-msg" aria-live="polite"></p>
+          <p class="widget-note">8ビットの2の補数で表せるのは、−128(10000000)から 127(01111111)までです。</p>`;
+
+        // 手順の1行(ラベル・8ビット・値)
+        const row = (label, b, val, cls) => `<p class="tw-sr"><span class="tw-sl">${label}</span>`
+          + `<span class="tw-sb">${b.map((x, i) => `<i class="${cls ? cls(i) : ''}">${x}</i>`).join('')}</span><span class="tw-sv">${val}</span></p>`;
+
+        function paint() {
+          const s = sval(bits), u = uval(bits);
+          el.querySelectorAll('[data-v]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === s)));
+          el.querySelector('.tw-bits').innerHTML = bits.map((x, i) => `
+            <button type="button" class="tw-bit ${x ? 'is-on' : ''} ${i ? '' : 'is-sign'}" data-i="${i}" aria-label="重み${mi(W[i])}のビット(いまは${x})">
+              <small>${mi(W[i])}</small><b>${x}</b></button>`).join('');
+          el.querySelector('.tw-read').innerHTML = `
+            <p class="tw-line"><span class="tw-l">2の補数として読む</span>${terms(bits, W)} = <b>${mi(s)}</b></p>
+            <p class="tw-line"><span class="tw-l">符号なしの数として読む</span>${terms(bits, W.map(Math.abs))} = <b>${u}</b></p>`;
+
+          const st = el.querySelector('.tw-steps');
+          st.hidden = !neg;
+          if (neg) {
+            st.innerHTML = '<p class="w-row-label">反転して +1 の手順</p>'
+              + row('元の数', neg.from, mi(sval(neg.from)))
+              + row('① 反転', neg.inv, '', () => 'is-flip')
+              + row('② +1', neg.to, mi(sval(neg.to)), (i) => (neg.to[i] !== neg.inv[i] ? 'is-add' : ''));
+          }
+
+          const msg = el.querySelector('.hx-msg');
+          msg.classList.remove('is-ok', 'is-ng');
+          if (neg) {
+            const f = sval(neg.from);
+            if (f === -128) {
+              msg.classList.add('is-ng');
+              msg.innerHTML = '<b>−128 は、反転して1を足しても −128 のままです。</b>+128 は8ビットの2の補数では表せない(いちばん大きいのは127)ので、あふれてしまいます。表せる範囲が負の側に1つ広いのは、このためです。';
+            } else if (f === 0) {
+              msg.innerHTML = '<b>0 は、反転して1を足しても 0 です。</b>11111111 に1を足すと 1 00000000 になり、8ビットに入らない先頭の1は捨てます。0 の表し方は1通りだけです。';
+            } else {
+              msg.classList.add('is-ok');
+              msg.innerHTML = `<b>${mi(f)} の符号を反対にすると ${mi(s)} です。</b>ビットをすべて反転して1を足す、これが「2の補数をとる」操作です。もう一度押すと、元の ${mi(f)} に戻ります。`;
+            }
+          } else if (bits[0]) {
+            msg.innerHTML = `いちばん左のビットが1なので、<b>負の数</b>です。重み −128 に、ほかの1のビットの重みを足すと ${mi(s)} になります。同じビットを符号なしの数として読むと ${u}(${mi(s)} + 256)です。`
+              + (s === -128 ? '10000000 は、8ビットで表せる最も小さい数です。' : '')
+              + (s === -1 ? 'すべて1の 11111111 は −1 です。' : '');
+          } else {
+            msg.innerHTML = `いちばん左のビットが0なので、<b>0以上の数</b>です。2の補数として読んでも、符号なしの数として読んでも、同じ ${u} です。`
+              + (s === 127 ? '01111111 は、8ビットで表せる最も大きい数です。' : '');
+          }
+        }
+
+        el.onclick = (ev) => {
+          const v = ev.target.closest('[data-v]');
+          const bit = ev.target.closest('[data-i]');
+          const ng = ev.target.closest('[data-neg]');
+          if (v) { bits = toBits(Number(v.dataset.v)); neg = null; } else if (bit) {
+            bits = bits.slice();
+            bits[Number(bit.dataset.i)] ^= 1;
+            neg = null;
+          } else if (ng) {
+            const inv = bits.map((x) => 1 - x);
+            neg = { from: bits, inv, to: toBits(uval(inv) + 1) }; // 8ビットからあふれた桁は捨てる
+            bits = neg.to;
+          } else return;
+          paint();
+        };
+        paint();
+      },
+    },
+
+    // ---- シフト演算: 8ビットの数を左右にずらし、はみ出すビットと、空いたところに入るビットを見る ----
+    shift: {
+      render(el) {
+        const PICKS = [[13, '正の数'], [-8, '負の数'], [100, '大きめの数']];
+        const MODES = { logic: ['論理シフト', '空きに0を入れる'], arith: ['算術シフト', '符号ビットを保つ'] };
+        const MAXOPS = 6;
+        const mi = (v) => String(v).replace('-', '−');
+        const toBits = (v) => Array.from({ length: 8 }, (_, i) => ((v & 255) >> (7 - i)) & 1);
+        const uval = (b) => b.reduce((n, x, i) => n + x * 2 ** (7 - i), 0);
+        const sval = (b) => uval(b) - (b[0] ? 256 : 0);
+        let start = 13, mode = 'logic', ops = []; // ops: 押した向き('L' / 'R')の並び
+
+        // 1ビットずらす。drop = はみ出す位置(ずらす前)、fill = 空いて埋めた位置(ずらした後)、out = はみ出したビット
+        function shift1(b, dir) {
+          if (mode === 'logic') {
+            return dir === 'L' ? { b: [...b.slice(1), 0], drop: 0, fill: 7, out: b[0] }
+              : { b: [0, ...b.slice(0, 7)], drop: 7, fill: 0, out: b[7] };
+          }
+          // 算術シフト: 符号ビット(左端)は動かさず、残りの7ビットをずらす
+          return dir === 'L' ? { b: [b[0], ...b.slice(2), 0], drop: 1, fill: 7, out: b[1] }
+            : { b: [b[0], b[0], ...b.slice(1, 7)], drop: 7, fill: 1, out: b[7] };
+        }
+        // 最初の数から、押した順にずらしていった記録
+        function history() {
+          const h = [{ b: toBits(start) }];
+          ops.forEach((d) => h.push(Object.assign({ dir: d }, shift1(h[h.length - 1].b, d))));
+          return h;
+        }
+        const val = (b) => (mode === 'logic' ? uval(b) : sval(b)); // 論理シフトは符号なし、算術シフトは2の補数として読む
+
+        el.innerHTML = `
+          <p class="widget-title">シフト演算: 8ビットの数を左右にずらして、はみ出すビットと、空いたところに入るビットを見よう</p>
+          <p class="w-row-label">ずらす数</p>
+          <div class="hx-tabs is-grid is-3 sf-picks">${PICKS.map(([v, s]) => `<button type="button" class="hx-tab" data-v="${v}"><b>${mi(v)}</b><small>${s}</small></button>`).join('')}</div>
+          <div class="hx-tabs is-grid sf-modes">${Object.entries(MODES).map(([k, [n, s]]) => `<button type="button" class="hx-tab" data-m="${k}"><b>${n}</b><small>${s}</small></button>`).join('')}</div>
+          <div class="sf-rows"></div>
+          <p class="sf-cap"></p>
+          <div class="hx-tabs is-grid is-3 sf-go">
+            <button type="button" class="hx-tab" data-d="L">← 左シフト</button>
+            <button type="button" class="hx-tab" data-d="R">右シフト →</button>
+            <button type="button" class="hx-tab" data-d="reset">最初から</button>
+          </div>
+          <p class="sf-hist"></p>
+          <p class="hx-msg" aria-live="polite"></p>`;
+
+        const cells = (b, cls) => b.map((x, i) => `<i class="${x ? 'is-one' : ''} ${cls(i)}">${x}</i>`).join('');
+
+        function paint() {
+          const h = history();
+          const now = h[h.length - 1];
+          const prev = h.length > 1 ? h[h.length - 2] : null;
+          const sign = (i) => (mode === 'arith' && i === 0 ? 'is-sign' : '');
+          el.querySelectorAll('[data-v]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === start)));
+          el.querySelectorAll('[data-m]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === mode)));
+          el.querySelector('[data-d="L"]').disabled = ops.length >= MAXOPS;
+          el.querySelector('[data-d="R"]').disabled = ops.length >= MAXOPS;
+          el.querySelector('[data-d="reset"]').disabled = !ops.length;
+
+          const line = (label, b, cls) => `<p class="sf-row"><span class="sf-l">${label}</span><span class="sf-bits">${cells(b, cls)}</span><span class="sf-v">${mi(val(b))}</span></p>`;
+          el.querySelector('.sf-rows').innerHTML = prev
+            ? line('前', prev.b, (i) => `${sign(i)} ${i === now.drop ? 'is-drop' : ''}`) + line('後', now.b, (i) => `${sign(i)} ${i === now.fill ? 'is-fill' : ''}`)
+            : line('いま', now.b, sign);
+
+          // ずらし方の説明(はみ出したビットと、空いたところに入れたビット)
+          const unit = mode === 'logic' ? '符号なしの数' : '2の補数';
+          let cap;
+          if (!prev) cap = `右の数は、${unit}として読んだ値です。`;
+          else if (mode === 'logic') {
+            cap = now.dir === 'L' ? `← 左へ1ビット: 左端からはみ出した ${now.out} を捨て、空いた右端に 0 を入れた`
+              : `右へ1ビット →: 右端からはみ出した ${now.out} を捨て、空いた左端に 0 を入れた`;
+          } else {
+            cap = now.dir === 'L' ? `← 左へ1ビット: 符号ビットは動かさない。その右隣からはみ出した ${now.out} を捨て、空いた右端に 0 を入れた`
+              : `右へ1ビット →: 符号ビットは動かさない。右端からはみ出した ${now.out} を捨て、空いた左から2番目に符号と同じ ${now.b[0]} を入れた`;
+          }
+          el.querySelector('.sf-cap').innerHTML = cap;
+
+          // ここまでの値の移り変わり
+          const vals = h.map((x) => mi(val(x.b)));
+          let hist = vals.length > 1 ? `ここまで: <b>${vals.join(' → ')}</b>` : '';
+          const same = ops.length > 1 && ops.every((d) => d === ops[0]);
+          const exact = h.slice(1).every((x, k) => (x.dir === 'L' ? val(x.b) === val(h[k].b) * 2 : val(h[k].b) === val(x.b) * 2));
+          if (same && exact) hist += `(${ops[0] === 'L' ? '左' : '右'}へ${ops.length}ビット = ${ops[0] === 'L' ? '×' : '÷'}${2 ** ops.length})`;
+          el.querySelector('.sf-hist').innerHTML = hist;
+
+          const msg = el.querySelector('.hx-msg');
+          msg.classList.remove('is-ok', 'is-ng');
+          if (!prev) {
+            msg.innerHTML = mode === 'logic'
+              ? '論理シフトは、ビット列をそのままずらし、空いたところに0を入れます。符号のない数(0以上の数)に使います。'
+                + (start < 0 ? `${mi(start)} は 2の補数で ${now.b.join('')}。論理シフトでは、符号なしの ${uval(now.b)} として扱います。` : '')
+              : '算術シフトは、いちばん左の符号ビットを動かさずに、残りの7ビットをずらします。2の補数で表した、符号のある数に使います。';
+          } else {
+            const a = val(prev.b), b = val(now.b);
+            const neg = mode === 'arith' && prev.b[0] === 1;
+            if (now.dir === 'L') {
+              const over = mode === 'logic' ? now.out === 1 : now.out !== prev.b[0];
+              if (over) {
+                msg.classList.add('is-ng');
+                msg.innerHTML = mode === 'logic'
+                  ? `<b>あふれ(オーバフロー)です。</b>左端から1がはみ出したので、${a} × 2 = ${a * 2} にならず、${b} になりました。8ビットの符号なしの数は、255までしか表せません。`
+                  : `<b>あふれ(オーバフロー)です。</b>符号ビットの右隣からはみ出したビット(${now.out})が、符号ビット(${prev.b[0]})と違うので、${mi(a)} × 2 = ${mi(a * 2)} にならず、${mi(b)} になりました。8ビットの2の補数は −128〜127 までしか表せません。`;
+              } else {
+                msg.innerHTML = `左へ1ビットずらすと2倍: <b>${mi(a)} → ${mi(b)}</b>。空いた右端には0が入ります。${neg ? '負の数も、符号ビットを保ったまま2倍になります。' : ''}`;
+              }
+            } else if (mode === 'logic' && start < 0 && prev.b[0] === 1) {
+              msg.classList.add('is-ng');
+              msg.innerHTML = `<b>論理シフトは、符号を考えません。</b>${prev.b.join('')} を符号なしの ${a} として扱い、左端に0を入れたので ${b} になりました。2の補数として見ると、${mi(sval(prev.b))} が正の数 ${sval(now.b)} に変わってしまいます。符号のある数は、算術シフトでずらします。`;
+            } else {
+              let t = `右へ1ビットずらすと 1/2: <b>${mi(a)} → ${mi(b)}</b>。`;
+              if (now.out === 1) {
+                t += neg ? `${mi(a)} ÷ 2 は割り切れないので、小さいほうの整数 ${mi(b)} になります(はみ出した1は捨てる)。`
+                  : `${a} ÷ 2 = ${a / 2} の小数の分は、はみ出した1として捨てられます。`;
+              }
+              if (neg) t += '符号と同じ1を左側に入れたので、負の数のまま半分になりました。';
+              msg.innerHTML = t;
+            }
+          }
+        }
+
+        el.onclick = (ev) => {
+          const v = ev.target.closest('[data-v]');
+          const m = ev.target.closest('[data-m]');
+          const d = ev.target.closest('[data-d]');
+          if (v) { start = Number(v.dataset.v); ops = []; } else if (m) { mode = m.dataset.m; ops = []; } else if (d) {
+            if (d.dataset.d === 'reset') ops = [];
+            else if (ops.length < MAXOPS) ops.push(d.dataset.d);
+          } else return;
+          paint();
+        };
+        paint();
+      },
+    },
+
+    // ---- パイプライン: 命令の段階をずらして重ねると、全部で何サイクルかかるか。分岐で先読みが無駄になる様子も見る ----
+    pipeline: {
+      render(el) {
+        const ST = ['取', '解', '実'];
+        const STN = ['取出し', '解読', '実行'];
+        const K = ST.length, N = 5; // 段数と命令数
+        const RESOLVE = 4; // 分岐命令(命令2)を実行して、分岐先が分かるサイクル
+        const MODES = { none: ['なし', '1命令ずつ'], pipe: ['あり', '重ねて処理'], branch: ['分岐あり', '流れが乱れる'] };
+        let mode = 'pipe', cyc = 0;
+
+        // 命令ごとに、何サイクル目に始まり、何段進むか(捨てる命令は、捨てるまでの段の数)
+        function rows() {
+          if (mode === 'branch') {
+            return [
+              { name: '命令1', s: 1, n: K },
+              { name: '命令2', tag: '分岐', s: 2, n: K },
+              { name: '命令3', s: 3, n: 2, flush: true },
+              { name: '命令4', s: 4, n: 1, flush: true },
+              { name: '命令7', tag: '分岐先', s: 5, n: K },
+              { name: '命令8', s: 6, n: K },
+              { name: '命令9', s: 7, n: K },
+            ];
+          }
+          return Array.from({ length: N }, (_, i) => ({ name: `命令${i + 1}`, s: mode === 'none' ? i * K + 1 : i + 1, n: K }));
+        }
+        const total = () => Math.max(...rows().map((r) => r.s + r.n - 1));
+
+        el.innerHTML = `
+          <p class="widget-title">パイプライン: 命令の3つの段階をずらして重ねると、5つの命令は何サイクルで終わる?</p>
+          <p class="w-row-label">パイプライン</p>
+          <div class="hx-tabs is-grid is-3 pl-modes">${Object.entries(MODES).map(([k, [n, s]]) => `<button type="button" class="hx-tab" data-m="${k}"><b>${n}</b><small>${s}</small></button>`).join('')}</div>
+          <p class="pl-legend">${ST.map((c, i) => `<span><i class="pl-s${i}">${c}</i>${STN[i]}</span>`).join('')}<span>1段 = 1サイクル</span></p>
+          <div class="pl-grid"></div>
+          <p class="pl-count"></p>
+          <div class="hx-tabs is-grid pl-go">
+            <button type="button" class="hx-tab" data-go="reset">最初から</button>
+            <button type="button" class="hx-tab" data-go="back">◀ 戻る</button>
+            <button type="button" class="hx-tab" data-go="next">進む ▶</button>
+            <button type="button" class="hx-tab" data-go="end">最後まで</button>
+          </div>
+          <p class="hx-msg" aria-live="polite"></p>`;
+
+        function paint() {
+          const R = rows(), T = total();
+          el.querySelectorAll('[data-m]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === mode)));
+          el.querySelector('[data-go="reset"]').disabled = cyc === 0;
+          el.querySelector('[data-go="back"]').disabled = cyc === 0;
+          el.querySelector('[data-go="next"]').disabled = cyc >= T;
+          el.querySelector('[data-go="end"]').disabled = cyc >= T;
+
+          // 表: 行 = 命令、列 = サイクル。進めたサイクルまでの段を表示する
+          const g = el.querySelector('.pl-grid');
+          g.style.setProperty('--c', T);
+          let h = '<span class="pl-h pl-corner">サイクル</span>';
+          for (let c = 1; c <= T; c++) h += `<span class="pl-h ${c === cyc ? 'is-now' : ''}">${c}</span>`;
+          R.forEach((r) => {
+            const gone = r.flush && cyc >= RESOLVE; // 分岐先が分かった時点で、先に読んでいた命令を捨てる
+            h += `<span class="pl-name ${gone ? 'is-gone' : ''}">${r.name}${r.tag ? `<small>${r.tag}</small>` : ''}</span>`;
+            for (let c = 1; c <= T; c++) {
+              const k = c - r.s; // この命令の何段目か
+              const on = k >= 0 && k < r.n && c <= cyc;
+              h += `<span class="pl-c ${c === cyc ? 'is-now' : ''}">${on ? `<i class="pl-s${k} ${gone ? 'is-gone' : ''}">${ST[k]}</i>` : ''}</span>`;
+            }
+          });
+          g.innerHTML = h;
+          el.querySelector('.pl-count').innerHTML = `<b>${cyc}</b> / ${T} サイクル`;
+
+          const msg = el.querySelector('.hx-msg');
+          msg.classList.remove('is-ok', 'is-ng');
+          if (cyc === 0) {
+            msg.innerHTML = '「進む ▶」で、1サイクルずつ進めよう。1つの命令は「取出し → 解読 → 実行」の3段階で、1段に1サイクルかかります。';
+          } else if (cyc < T) {
+            const act = R.filter((r) => cyc >= r.s && cyc < r.s + r.n).map((r) => `${r.name}は${STN[cyc - r.s]}`);
+            if (mode === 'branch' && cyc === RESOLVE) {
+              msg.innerHTML = `サイクル${cyc}: 命令2(分岐)を実行して、次は命令7へ進むと分かりました。<b>先に読み始めていた命令3と命令4は使わないので、捨てます。</b>`;
+            } else {
+              let t = `サイクル${cyc}: ${act.join('、')}。`;
+              if (mode === 'none') t += '前の命令が実行まで終わってから、次の命令を取り出します。ほかの段は空いています。';
+              else if (act.length === K) t += `${K}つの段がすべて動いていて、${K}つの命令を同時に処理しています。`;
+              else if (mode === 'branch' && cyc > RESOLVE) t += '捨てた2つの分だけ、段が空いています。';
+              msg.innerHTML = t;
+            }
+          } else if (mode === 'none') {
+            msg.classList.add('is-ok');
+            msg.innerHTML = `<b>全部で${T}サイクルです。</b>1つずつ順に処理するので、段数 × 命令数 = ${K} × ${N} = ${T}サイクルかかります。`;
+          } else if (mode === 'pipe') {
+            msg.classList.add('is-ok');
+            msg.innerHTML = `<b>全部で${T}サイクルです。</b>最初の命令が${K}段を通り抜けるのに${K}サイクル、そのあとは1サイクルごとに1命令ずつ終わります。段数 + (命令数 − 1) = ${K} + (${N} − 1) = ${T}サイクルで、パイプラインなし(${K * N}サイクル)の半分以下です。`;
+          } else {
+            msg.classList.add('is-ng');
+            msg.innerHTML = `<b>全部で${T}サイクルです。</b>分岐先が分かるまでに読み始めていた2つの命令を捨てたので、分岐がないとき(${K + N - 1}サイクル)より${T - (K + N - 1)}サイクル遅れました。これが分岐によるハザードです。分岐先を予想して先に読んでおく分岐予測が当たれば、この遅れを減らせます。`;
+          }
+        }
+
+        el.onclick = (ev) => {
+          const m = ev.target.closest('[data-m]');
+          const go = ev.target.closest('[data-go]');
+          if (m) { mode = m.dataset.m; cyc = 0; } else if (go) {
+            const T = total();
+            const g = go.dataset.go;
+            cyc = g === 'reset' ? 0 : g === 'end' ? T : g === 'back' ? Math.max(0, cyc - 1) : Math.min(T, cyc + 1);
+          } else return;
+          paint();
+        };
+        paint();
+      },
+    },
+
+    // ---- ロック: 2つのトランザクションを1歩ずつ進めて、ロックの待ちとデッドロックを確かめる ----
+    lock: {
+      render(el) {
+        const X = '専有', S = '共有';
+        // 各時刻: t1・t2 = その時刻の操作、w = 待っているトランザクション、db = 在庫の値、
+        //         lk = その時刻のあとのロック { データ: [[持っている(T, 種類)...], [待っている...]] }、m = 説明
+        const SC = {
+          none: {
+            group: 'same', label: ['ロックなし', 'そのまま'], items: ['在庫'], db: true,
+            premise: '在庫10個の商品を、T1 が3個、T2 が5個買う。正しい結果は 10 − 3 − 5 = 2個。',
+            steps: [
+              { t1: '在庫を読む → 10', db: 10, m: 'T1 が在庫を読みました(10個)。ロックはかけていません。' },
+              { t2: '在庫を読む → 10', db: 10, m: 'T1 が書き換える前に、T2 も在庫を読みました。T2 が読んだのも 10 です。' },
+              { t1: '10 − 3 = 7 を書く', db: 7, m: 'T1 が 10 − 3 = 7 を書き込みました。' },
+              { t2: '10 − 5 = 5 を書く', db: 5, bad: true },
+            ],
+            end: ['ng', '<b>結果は5個。正しくは2個です。</b>T2 は、T1 が書き換える前の 10 をもとに計算したので、T1 の更新(7)を上書きして消してしまいました。これが変更の消失(ロストアップデート)です。'],
+          },
+          x: {
+            group: 'same', label: ['専有ロック', '読む前に'], items: ['在庫'], db: true,
+            premise: '在庫10個の商品を、T1 が3個、T2 が5個買う。どちらも、読む前に専有ロックをかける。',
+            steps: [
+              { t1: '専有ロックをかける', db: 10, lk: { 在庫: [[['T1', X]], []] }, m: 'T1 が在庫に専有ロックをかけました。' },
+              { t1: '在庫を読む → 10', t2: '専有ロックをかけたい → 待つ', w: ['T2'], db: 10, lk: { 在庫: [[['T1', X]], [['T2', X]]] }, m: 'T2 も専有ロックをかけようとしましたが、T1 の専有ロックがあるので待たされます。' },
+              { t1: '10 − 3 = 7 を書く', t2: '(待っている)', w: ['T2'], db: 7, lk: { 在庫: [[['T1', X]], [['T2', X]]] }, m: 'T2 が待っている間に、T1 が 7 を書き込みます。' },
+              { t1: 'コミットして、ロックを外す', t2: '専有ロックをかける', db: 7, lk: { 在庫: [[['T2', X]], []] }, m: 'T1 がコミットしてロックを外したので、T2 の待ちが解けて、専有ロックをかけられました。' },
+              { t2: '在庫を読む → 7', db: 7, lk: { 在庫: [[['T2', X]], []] }, m: 'T2 は、T1 が書いたあとの 7 を読みます。' },
+              { t2: '7 − 5 = 2 を書いて、コミット', db: 2, good: true, lk: { 在庫: [[], []] } },
+            ],
+            end: ['ok', '<b>結果は2個で、正しく計算できました。</b>T2 は T1 が終わるまで待たされたので、T1 が書いたあとの 7 を読めました。専有ロックがかかっている間、ほかのトランザクションは読むことも書くこともできません。'],
+          },
+          s: {
+            group: 'same', label: ['共有ロック', '読むときに'], items: ['在庫'], db: true,
+            premise: 'T1 は在庫を確かめるだけ(読むだけ)。T2 は5個買う(読んでから書き換える)。',
+            steps: [
+              { t1: '共有ロックをかけて、在庫を読む → 10', db: 10, lk: { 在庫: [[['T1', S]], []] }, m: 'T1 が在庫に共有ロックをかけて読みました。' },
+              { t2: '共有ロックをかけて、在庫を読む → 10', db: 10, lk: { 在庫: [[['T1', S], ['T2', S]], []] }, m: 'T2 も共有ロックをかけて、待たずに読めました。<b>共有ロック同士は、同時にかけられます。</b>' },
+              { t2: '書き換えるため専有ロックをかけたい → 待つ', w: ['T2'], db: 10, lk: { 在庫: [[['T1', S], ['T2', S]], [['T2', X]]] }, m: 'T2 が書き換えるには専有ロックが要りますが、T1 の共有ロックが残っているので待たされます。' },
+              { t1: '読み終えてコミット(ロックを外す)', t2: '専有ロックをかける', db: 10, lk: { 在庫: [[['T2', X]], []] }, m: 'T1 がコミットして共有ロックを外したので、T2 は専有ロックをかけられました。' },
+              { t2: '10 − 5 = 5 を書いて、コミット', db: 5, good: true, lk: { 在庫: [[], []] } },
+            ],
+            end: ['ok', '<b>結果は5個で、正しい値です。</b>読むだけの共有ロック同士は同時にかけられるので、T1 と T2 は待たずに読めました。一方、書き換えるための専有ロックは、ほかのトランザクションのロックが1つでも残っていると、待たされます。'],
+          },
+          dead: {
+            group: 'two', label: ['デッドロック', '逆の順番でかける'], items: ['A', 'B'],
+            premise: 'T1 は A → B の順に、T2 は B → A の順に、2つのデータに専有ロックをかけてから更新する。',
+            steps: [
+              { t1: 'A に専有ロックをかける', lk: { A: [[['T1', X]], []], B: [[], []] }, m: 'T1 が A に専有ロックをかけました。' },
+              { t2: 'B に専有ロックをかける', lk: { A: [[['T1', X]], []], B: [[['T2', X]], []] }, m: 'T2 が B に専有ロックをかけました。' },
+              { t1: 'B にもかけたい → T2 が持っているので待つ', w: ['T1'], lk: { A: [[['T1', X]], []], B: [[['T2', X]], [['T1', X]]] }, m: 'T1 は B も使いたいのですが、T2 が持っているので待ちます。' },
+              { t1: '(待っている)', t2: 'A にもかけたい → T1 が持っているので待つ', w: ['T1', 'T2'], dead: true, lk: { A: [[['T1', X]], [['T2', X]]], B: [[['T2', X]], [['T1', X]]] } },
+            ],
+            end: ['ng', '<b>デッドロックです。</b>T1 は T2 が B のロックを外すのを、T2 は T1 が A のロックを外すのを待っていて、どちらも先へ進めません。DBMS はこれを見つけると、片方をロールバックして(ロックを外させて)解消します。「順番をそろえる」と比べてみよう。'],
+          },
+          order: {
+            group: 'two', label: ['順番をそろえる', '同じ順番でかける'], items: ['A', 'B'],
+            premise: 'T1 も T2 も、A → B の同じ順番で専有ロックをかけてから更新する。',
+            steps: [
+              { t1: 'A に専有ロックをかける', lk: { A: [[['T1', X]], []], B: [[], []] }, m: 'T1 が A に専有ロックをかけました。' },
+              { t2: 'A にかけたい → T1 が持っているので待つ', w: ['T2'], lk: { A: [[['T1', X]], [['T2', X]]], B: [[], []] }, m: 'T2 も A から始めるので、T1 の専有ロックで待たされます。T2 は、まだ何もロックしていません。' },
+              { t1: 'B に専有ロックをかける', t2: '(待っている)', w: ['T2'], lk: { A: [[['T1', X]], [['T2', X]]], B: [[['T1', X]], []] }, m: 'T1 は B にも専有ロックをかけられます。B を先に押さえている相手がいないからです。' },
+              { t1: 'A と B を更新して、コミット(ロックを外す)', t2: 'A に専有ロックをかける', lk: { A: [[['T2', X]], []], B: [[], []] }, m: 'T1 が終わってロックを外したので、T2 の待ちが解けて、A に専有ロックをかけられました。' },
+              { t2: 'B にもかけて更新し、コミット', good: true, lk: { A: [[], []], B: [[], []] } },
+            ],
+            end: ['ok', '<b>デッドロックは起きません。</b>T2 は最初の A で待つだけで、B を先に押さえることがないので、お互いを待ち合う形になりません。ロックをかける順番を、すべてのトランザクションでそろえるのが、デッドロックを防ぐ基本です。'],
+          },
+        };
+        let sc = 'none', step = 0;
+        const tabs = (g) => Object.entries(SC).filter(([, c]) => c.group === g)
+          .map(([k, c]) => `<button type="button" class="hx-tab" data-sc="${k}"><b>${c.label[0]}</b><small>${c.label[1]}</small></button>`).join('');
+
+        el.innerHTML = `
+          <p class="widget-title">ロック: 2つのトランザクション(T1・T2)を1歩ずつ進めて、ロックの待ちとデッドロックを確かめよう</p>
+          <p class="w-row-label">同じデータ(在庫)を、2つが同時に使う</p>
+          <div class="hx-tabs is-grid is-3 lk-sc">${tabs('same')}</div>
+          <p class="w-row-label">2つのデータ(A・B)を、2つが同時に使う</p>
+          <div class="hx-tabs is-grid lk-sc">${tabs('two')}</div>
+          <p class="widget-note lk-premise"></p>
+          <div class="lk-time"></div>
+          <div class="lk-locks"></div>
+          <div class="hx-tabs is-grid is-3 lk-go">
+            <button type="button" class="hx-tab" data-go="reset">最初から</button>
+            <button type="button" class="hx-tab" data-go="back">◀ 戻る</button>
+            <button type="button" class="hx-tab" data-go="next">進む ▶</button>
+          </div>
+          <p class="hx-msg" aria-live="polite"></p>`;
+
+        function paint() {
+          const c = SC[sc];
+          const n = c.steps.length;
+          const now = step ? c.steps[step - 1] : null;
+          el.querySelectorAll('[data-sc]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sc === sc)));
+          el.querySelector('[data-go="reset"]').disabled = step === 0;
+          el.querySelector('[data-go="back"]').disabled = step === 0;
+          el.querySelector('[data-go="next"]').disabled = step >= n;
+          el.querySelector('.lk-premise').innerHTML = c.premise;
+
+          // 時刻ごとの操作(まだ進めていない時刻は空けておく)
+          let h = `<span class="lk-h">時刻</span><span class="lk-h">T1</span><span class="lk-h">T2</span>${c.db ? '<span class="lk-h">在庫</span>' : ''}`;
+          c.steps.forEach((s, i) => {
+            const shown = i < step, cur = i === step - 1;
+            const cell = (txt, who) => {
+              if (!shown) return '<span class="lk-c is-future"></span>';
+              const wait = s.w && s.w.includes(who);
+              return `<span class="lk-c ${txt ? '' : 'is-idle'} ${wait ? 'is-wait' : ''} ${cur ? 'is-cur' : ''}">${txt || ''}</span>`;
+            };
+            h += `<span class="lk-t ${cur ? 'is-cur' : ''}">${i + 1}</span>${cell(s.t1, 'T1')}${cell(s.t2, 'T2')}`;
+            if (c.db) h += `<span class="lk-c lk-db ${shown ? '' : 'is-future'} ${shown && s.bad ? 'is-bad' : ''} ${shown && s.good ? 'is-good' : ''} ${cur ? 'is-cur' : ''}">${shown ? s.db : ''}</span>`;
+          });
+          const tm = el.querySelector('.lk-time');
+          tm.classList.toggle('is-db', !!c.db);
+          tm.classList.toggle('is-dead', !!(now && now.dead));
+          tm.innerHTML = h;
+
+          // ロックの状態(データごとに、持っているトランザクションと、待っているトランザクション)
+          let L = `<p class="lk-cap">ロックの状態${now ? `(時刻${step}のあと)` : ''}</p>`;
+          if (sc === 'none') L += '<p class="lk-none">ロックをかけていません</p>';
+          else {
+            c.items.forEach((it) => {
+              const [hold, wait] = (now && now.lk && now.lk[it]) || [[], []];
+              L += `<p class="lk-item"><b>${it}</b>`
+                + (hold.length ? hold.map(([t, k]) => `<span class="lk-chip ${k === X ? 'is-x' : 'is-s'}">${t} ${k}ロック</span>`).join('') : '<span class="lk-free">ロックなし</span>')
+                + (wait.length ? `<span class="lk-wq">待ち: ${wait.map(([t, k]) => `${t}(${k})`).join('・')}</span>` : '') + '</p>';
+            });
+          }
+          if (now && now.dead) L += '<p class="lk-dead">T1 は T2 を、T2 は T1 を待っている(お互いに待ち合い)</p>';
+          el.querySelector('.lk-locks').innerHTML = L;
+
+          const msg = el.querySelector('.hx-msg');
+          msg.classList.remove('is-ok', 'is-ng');
+          if (!step) msg.innerHTML = '「進む ▶」で、時刻を1つずつ進めよう。T1 と T2 の操作と、ロックの状態が変わっていきます。';
+          else if (step < n) msg.innerHTML = now.m;
+          else {
+            msg.classList.add(c.end[0] === 'ok' ? 'is-ok' : 'is-ng');
+            msg.innerHTML = c.end[1];
+          }
+        }
+
+        el.onclick = (ev) => {
+          const s = ev.target.closest('[data-sc]');
+          const go = ev.target.closest('[data-go]');
+          if (s) { sc = s.dataset.sc; step = 0; } else if (go) {
+            const n = SC[sc].steps.length;
+            step = go.dataset.go === 'reset' ? 0 : go.dataset.go === 'back' ? Math.max(0, step - 1) : Math.min(n, step + 1);
+          } else return;
+          paint();
+        };
+        paint();
+      },
+    },
+
+    // ---- パケットフィルタリング: 届いた通信を、ルールの上から順に照合し、最初に一致したルールで通すか止めるかを決める ----
+    firewall: {
+      render(el) {
+        const NAME = { any: '任意', out: '外部', lan: '内部LAN', web: 'Webサーバ', mail: 'メールサーバ', dmz: 'DMZ' };
+        const PORT = { any: '任意', 443: '443(HTTPS)', 25: '25(SMTP)', 22: '22(SSH)' };
+        const inDmz = (h) => h === 'web' || h === 'mail';
+        const BASE = [
+          { src: 'any', dst: 'web', port: 443, ok: true },
+          { src: 'any', dst: 'mail', port: 25, ok: true },
+          { src: 'lan', dst: 'any', port: 443, ok: true },
+          { src: 'any', dst: 'dmz', port: 'any', ok: false },
+        ];
+        // 試す通信。note = 結果の説明(順番を入れ替えて結果が変わるものは swap に)
+        const PK = [
+          { src: 'out', dst: 'web', port: 443, b: '外部 → Webサーバ', s: '443番・Webを見る',
+            note: 'Webサーバの443番(HTTPS)は、だれでもWebページを見られるように開けてあります。' },
+          { src: 'out', dst: 'web', port: 22, b: '外部 → Webサーバ', s: '22番・SSHで管理',
+            note: 'ルール1はポートが違うので一致しません。外部から管理用の通信(SSH)が入ってこないように、DMZ宛てのそれ以外の通信は、最後のルールでまとめて止めています。' },
+          { src: 'out', dst: 'mail', port: 25, b: '外部 → メールサーバ', s: '25番・メールを届ける',
+            note: 'メールを受け取るため、メールサーバの25番(SMTP)は開けてあります。' },
+          { src: 'lan', dst: 'out', port: 443, b: '内部LAN → 外部', s: '443番・Webを見る',
+            note: '内部LANから外部のWebを見る通信は、ルール3で許可しています。' },
+          { src: 'out', dst: 'lan', port: 443, b: '外部 → 内部LAN', s: '443番・内部へ直接',
+            note: '外部から内部LANへ直接入る通信は、許可するルールがないので止まります。許可していない通信は通さないのが基本です。' },
+          { src: 'web', dst: 'lan', port: 443, b: 'Webサーバ → 内部LAN', s: '443番・内部へ入る',
+            note: 'Webサーバから内部LANへの通信も止まります。公開しているサーバが乗っ取られても、内部LANには入られないようにするのが、DMZを分けるねらいです。' },
+        ];
+        let p = 0, swapped = false;
+        const rules = () => (swapped ? [BASE[3], BASE[1], BASE[2], BASE[0]] : BASE);
+        // ルールに一致しない理由(一致すれば空文字)
+        function why(r, k) {
+          if (r.src !== 'any' && r.src !== k.src) return '送信元が違う';
+          if (r.dst !== 'any' && r.dst !== k.dst && !(r.dst === 'dmz' && inDmz(k.dst))) return '宛先が違う';
+          if (r.port !== 'any' && r.port !== k.port) return 'ポートが違う';
+          return '';
+        }
+
+        el.innerHTML = `
+          <p class="widget-title">パケットフィルタリング: 届いた通信を、ルールの上から順に照らし合わせて、通すか止めるかを決めよう</p>
+          <p class="widget-note fw-premise">DMZ には、外部に公開する Webサーバとメールサーバがあります。ルールは番号の小さい順に調べ、最初に一致したルールで「許可(通す)」か「拒否(止める)」かが決まります。</p>
+          <p class="w-row-label">届いた通信を選ぶ</p>
+          <div class="hx-tabs is-grid fw-picks">${PK.map((k, i) => `<button type="button" class="hx-tab" data-p="${i}"><b>${k.b}</b><small>${k.s}</small></button>`).join('')}</div>
+          <p class="fw-pkt"></p>
+          <p class="w-row-label">ルールの順番</p>
+          <div class="hx-tabs is-grid fw-order">
+            <button type="button" class="hx-tab" data-o="0">元のまま</button>
+            <button type="button" class="hx-tab" data-o="1">1と4を入れ替える</button>
+          </div>
+          <ol class="fw-rules"></ol>
+          <p class="hx-msg" aria-live="polite"></p>`;
+
+        function paint() {
+          const k = PK[p];
+          const R = rules();
+          el.querySelectorAll('[data-p]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.p) === p)));
+          el.querySelectorAll('[data-o]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.o === '1') === swapped)));
+
+          // 上から順に照合し、最初に一致したところで止める
+          let hit = -1;
+          const lines = R.map((r, i) => {
+            if (hit >= 0) return { r, st: 'skip' };
+            const w = why(r, k);
+            if (!w) { hit = i; return { r, st: 'hit' }; }
+            return { r, st: 'miss', w };
+          });
+          const ok = hit >= 0 && R[hit].ok;
+          el.querySelector('.fw-pkt').innerHTML = `<span>送信元 <b>${NAME[k.src]}</b></span><span>宛先 <b>${NAME[k.dst]}</b></span><span>ポート <b>${PORT[k.port]}</b></span>`
+            + `<span class="fw-res ${ok ? 'is-allow' : 'is-deny'}">${ok ? '許可' : '拒否'}</span>`;
+          el.querySelector('.fw-rules').innerHTML = lines.map(({ r, st, w }, i) => `
+            <li class="fw-rule is-${st} ${swapped && (i === 0 || i === 3) ? 'is-moved' : ''}">
+              <span class="fw-no">${i + 1}</span>
+              <span class="fw-cond"><span>${NAME[r.src]} → ${NAME[r.dst]}</span><span class="fw-port">ポート ${PORT[r.port]}</span></span>
+              <span class="fw-act ${r.ok ? 'is-allow' : 'is-deny'}">${r.ok ? '許可' : '拒否'}</span>
+              <span class="fw-why">${st === 'hit' ? `◯ 一致 → ${r.ok ? '許可' : '拒否'}` : st === 'miss' ? `× ${w}` : '(調べない)'}</span>
+            </li>`).join('')
+            + `<li class="fw-rule is-default ${hit < 0 ? 'is-hit' : 'is-skip'}">
+              <span class="fw-no"></span>
+              <span class="fw-cond"><span>どのルールにも一致しない</span></span>
+              <span class="fw-act is-deny">拒否</span>
+              <span class="fw-why">${hit < 0 ? '◯ ここで拒否' : '(調べない)'}</span>
+            </li>`;
+
+          const msg = el.querySelector('.hx-msg');
+          msg.classList.remove('is-ok', 'is-ng');
+          let t = hit >= 0 ? `ルール${hit + 1}に一致したので、<b>${ok ? '許可' : '拒否'}</b>です。` : 'どのルールにも一致しないので、最後の「どのルールにも一致しない → 拒否」で<b>拒否</b>です。';
+          const changed = swapped && ok !== (why(BASE[0], k) === '' || why(BASE[1], k) === '' || why(BASE[2], k) === '');
+          if (changed) {
+            msg.classList.add('is-ng');
+            t += '<b>順番を入れ替えたので、先に「DMZ宛ては拒否」のルール1に一致して、止まってしまいました。</b>その下にある許可のルールは調べられません。ルールは上から順に照合し、最初に一致したもので決まるので、細かい許可を上に、広く止めるルールを下に書きます。';
+          } else if (swapped && hit === 0) {
+            t += '順番を入れ替えても結果は同じ拒否ですが、今度は先頭のルール1で決まりました。';
+          } else {
+            if (ok) msg.classList.add('is-ok');
+            t += k.note;
+          }
+          msg.innerHTML = t;
+        }
+
+        el.onclick = (ev) => {
+          const b = ev.target.closest('[data-p]');
+          const o = ev.target.closest('[data-o]');
+          if (b) p = Number(b.dataset.p); else if (o) swapped = o.dataset.o === '1'; else return;
+          paint();
+        };
+        paint();
+      },
+    },
+
+    // ---- 損益分岐点: 固定費・変動費率・売上高を変えて、グラフと式で利益を確かめる ----
+    breakeven: {
+      render(el) {
+        let F = 300, V = 60, S = 1000; // 固定費(万円)・変動費率(%)・売上高(万円)
+        const MAX = 2000;
+        const X0 = 44, X1 = 296, Y0 = 196, Y1 = 22; // グラフを描く範囲(viewBox の座標)
+        const px = (x) => X0 + (x / MAX) * (X1 - X0);
+        const py = (y) => Y0 - (y / MAX) * (Y0 - Y1);
+        const fmt = (n) => Math.round(n).toLocaleString('ja-JP');
+        const dec = (pc) => (pc / 100).toFixed(1); // 60 → 0.6
+
+        el.innerHTML = `
+          <p class="widget-title">損益分岐点: 固定費と変動費率を変えて、利益がちょうど0になる売上高を見つけよう</p>
+          <div class="be-ctl">
+            <label class="be-row"><span>固定費</span><input type="range" min="100" max="500" step="50" value="${F}" data-k="F"><b data-out="F"></b></label>
+            <label class="be-row"><span>変動費率</span><input type="range" min="20" max="70" step="10" value="${V}" data-k="V"><b data-out="V"></b></label>
+            <label class="be-row"><span>売上高</span><input type="range" min="0" max="${MAX}" step="100" value="${S}" data-k="S"><b data-out="S"></b></label>
+          </div>
+          <svg class="hx-svg be-svg" viewBox="0 0 320 236" role="img" aria-label="売上高と総費用のグラフ"></svg>
+          <p class="be-legend"><span><i class="be-k is-sales"></i>売上高</span><span><i class="be-k is-cost"></i>総費用(固定費 + 変動費)</span><span><i class="be-k is-fixed"></i>固定費</span><span><i class="be-k is-pt"></i>損益分岐点</span><span><i class="be-k is-area"></i>損失・利益</span></p>
+          <div class="be-calc"></div>
+          <p class="hx-msg" aria-live="polite"></p>
+          <p class="widget-note">固定費を下げるか、変動費率を下げる(限界利益率を上げる)と、損益分岐点が下がって(グラフの<span class="be-dot">●</span>が左下へ動いて)、少ない売上高でも黒字になります。</p>`;
+
+        function paint() {
+          const m = 100 - V; // 限界利益率(%)
+          const be = (F * 100) / m; // 損益分岐点売上高
+          const cost = (x) => F + (V / 100) * x;
+          const vc = (S * V) / 100; // 変動費
+          const pr = S - vc - F; // 利益
+          const beTxt = Number.isInteger(be) ? `${fmt(be)}万円` : `約${fmt(be)}万円`;
+          el.querySelector('[data-out="F"]').textContent = `${fmt(F)}万円`;
+          el.querySelector('[data-out="V"]').textContent = `${dec(V)}(${V}%)`;
+          el.querySelector('[data-out="S"]').textContent = `${fmt(S)}万円`;
+
+          let s = '';
+          [0, 500, 1000, 1500, 2000].forEach((x) => {
+            s += `<line class="be-grid" x1="${px(x)}" y1="${Y1}" x2="${px(x)}" y2="${Y0}"/><text x="${px(x)}" y="${Y0 + 15}" text-anchor="middle">${fmt(x)}</text>`;
+          });
+          [1000, 2000].forEach((y) => {
+            s += `<line class="be-grid" x1="${X0}" y1="${py(y)}" x2="${X1}" y2="${py(y)}"/><text x="${X0 - 5}" y="${py(y) + 4}" text-anchor="end">${fmt(y)}</text>`;
+          });
+          s += `<line class="be-axis" x1="${X0}" y1="${Y0}" x2="${X1}" y2="${Y0}"/><line class="be-axis" x1="${X0}" y1="${Y0}" x2="${X0}" y2="${Y1}"/>`;
+          s += `<text x="${X0 + 4}" y="14">金額(万円)</text><text x="${X1}" y="${Y0 + 33}" text-anchor="end">売上高(万円)</text>`;
+          // 損失(損益分岐点より左)と利益(右)の部分
+          s += `<polygon class="be-loss" points="${px(0)},${py(0)} ${px(0)},${py(F)} ${px(be)},${py(be)}"/>`;
+          s += `<polygon class="be-profit" points="${px(be)},${py(be)} ${px(MAX)},${py(MAX)} ${px(MAX)},${py(cost(MAX))}"/>`;
+          s += `<line class="be-fixed" x1="${px(0)}" y1="${py(F)}" x2="${px(MAX)}" y2="${py(F)}"/>`;
+          s += `<line class="be-cost" x1="${px(0)}" y1="${py(F)}" x2="${px(MAX)}" y2="${py(cost(MAX))}"/>`;
+          s += `<line class="be-sales" x1="${px(0)}" y1="${py(0)}" x2="${px(MAX)}" y2="${py(MAX)}"/>`;
+          // いまの売上高: 売上高の線と総費用の線の差が、利益(緑)か損失(赤)
+          s += `<line class="be-now" x1="${px(S)}" y1="${Y0}" x2="${px(S)}" y2="${Y1}"/>`;
+          if (pr) s += `<line class="be-gap ${pr > 0 ? 'is-profit' : 'is-loss'}" x1="${px(S)}" y1="${py(S)}" x2="${px(S)}" y2="${py(cost(S))}"/>`;
+          s += `<circle class="be-pt" cx="${px(be)}" cy="${py(be)}" r="5.5"/>`;
+          el.querySelector('.be-svg').innerHTML = s;
+
+          const sign = (n) => (n < 0 ? `−${fmt(-n)}` : fmt(n));
+          el.querySelector('.be-calc').innerHTML = `
+            <p class="be-line"><span class="be-l">限界利益率</span><span>1 − 変動費率 = 1 − ${dec(V)} = <b>${dec(m)}</b></span></p>
+            <p class="be-line"><span class="be-l">損益分岐点売上高</span><span>固定費 ÷ 限界利益率 = ${fmt(F)} ÷ ${dec(m)} = <b>${beTxt}</b></span></p>
+            <p class="be-line"><span class="be-l">変動費</span><span>売上高 × 変動費率 = ${fmt(S)} × ${dec(V)} = <b>${fmt(vc)}万円</b></span></p>
+            <p class="be-line"><span class="be-l">利益</span><span>売上高 − 変動費 − 固定費 = ${fmt(S)} − ${fmt(vc)} − ${fmt(F)} = <b class="${pr > 0 ? 'is-profit' : pr < 0 ? 'is-loss' : ''}">${sign(pr)}万円</b></span></p>`;
+
+          const msg = el.querySelector('.hx-msg');
+          msg.classList.remove('is-ok', 'is-ng');
+          if (pr > 0) {
+            msg.classList.add('is-ok');
+            msg.innerHTML = `<b>黒字です(利益 ${fmt(pr)}万円)。</b>売上高が損益分岐点(${beTxt})を上回っています。売上高から変動費を引いた限界利益(${fmt(S - vc)}万円)で固定費(${fmt(F)}万円)をまかない、残りが利益になります。`;
+          } else if (pr < 0) {
+            msg.classList.add('is-ng');
+            msg.innerHTML = `<b>赤字です(損失 ${fmt(-pr)}万円)。</b>売上高が損益分岐点(${beTxt})に届かず、限界利益(${fmt(S - vc)}万円)では固定費(${fmt(F)}万円)をまかなえません。`;
+          } else {
+            msg.innerHTML = `<b>ちょうど損益分岐点です(利益 0円)。</b>限界利益(${fmt(S - vc)}万円)と固定費(${fmt(F)}万円)が同じ額です。`;
+          }
+        }
+
+        el.oninput = (ev) => {
+          const k = ev.target.dataset && ev.target.dataset.k;
+          if (!k) return;
+          const v = Number(ev.target.value);
+          if (k === 'F') F = v; else if (k === 'V') V = v; else S = v;
+          paint();
+        };
+        paint();
+      },
+    },
   };
 
   function html(id) {
