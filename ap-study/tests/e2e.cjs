@@ -302,6 +302,70 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(cov.seen.join(',') === '10000,11000,00100,11110,11111', `${tag}: 網羅チェッカーの例ボタンで、満たす基準が正しく切り替わる`, cov.seen);
     ok(cov.h.includes('網羅基準の強さと落とし穴') && cov.ladder, `${tag}: 「網羅基準の強さと落とし穴」の節と、強さの図がある`, cov.h);
     ok(await overflow(page) <= 0, `${tag}: 網羅チェッカーのある教材でも横はみ出しなし`);
+    // ややこしい分野のハンズオン: スタブとドライバ(同じテスト技法のユニット)
+    const sd = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="stubdriver"]');
+      const kinds = () => [...el.querySelectorAll('.sd-node')].map((g) => g.getAttribute('class').replace('sd-node is-', '')).join(',');
+      const top = kinds();
+      el.querySelector('[data-m="bottom"]').click();
+      return { top, bottom: kinds(), label: el.querySelector('[data-node="B"] text').textContent };
+    });
+    ok(sd.top === 'real,stub,stub,none,none' && sd.bottom === 'none,driver,none,real,real' && sd.label === 'Bのドライバ', `${tag}: スタブとドライバのハンズオンで、トップダウンはスタブ・ボトムアップはドライバが入る`, sd);
+    // 障害回復: まちがえると理由が出て、5つとも正しく分けると全部そろう
+    await page.evaluate(() => Course.openLesson('database-3'));
+    await page.waitForSelector('#view-lesson [data-widget="recovery"] .hx-row');
+    const rc = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="recovery"]');
+      const pick = (t, a) => el.querySelector(`[data-t="${t}"] [data-a="${a}"]`).click();
+      pick('T2', 'none');
+      const wrong = { ng: el.querySelector('[data-t="T2"]').classList.contains('is-ng'), msg: el.querySelector('.hx-msg').textContent };
+      [['T1', 'none'], ['T2', 'redo'], ['T3', 'redo'], ['T4', 'undo'], ['T5', 'undo']].forEach(([t, a]) => pick(t, a));
+      return { wrong, ok: el.querySelector('.hx-msg').classList.contains('is-ok'), bars: [...el.querySelectorAll('.rc-g')].map((g) => g.getAttribute('class').replace('rc-g ', '')).join(',') };
+    });
+    ok(rc.wrong.ng && rc.wrong.msg === '5つ中 0つ 正解', `${tag}: 障害回復のハンズオンで、まちがえるとそう表示される`, rc.wrong);
+    ok(rc.ok && rc.bars === 'is-none,is-redo,is-redo,is-undo,is-undo', `${tag}: 障害回復のハンズオンで、5つとも正しく分けると全部そろう`, rc);
+    ok(await overflow(page) <= 0, `${tag}: 障害回復のハンズオンでも横はみ出しなし`);
+    // バックアップ比べ・稼働率の計算(同じユニット)
+    await page.evaluate(() => Course.openLesson('computer-2'));
+    await page.waitForSelector('#view-lesson [data-widget="availability"] .av-calc b');
+    const bk = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="backup"]');
+      const need = () => [...el.querySelectorAll('.bk-day')].map((d) => (d.classList.contains('is-need') ? 'N' : d.classList.contains('is-after') ? '-' : '.')).join('');
+      const out = { diff: need() };
+      el.querySelector('[data-m="inc"]').click();
+      el.querySelector('[data-f="6"]').click();
+      return { ...out, inc6: need(), msg: el.querySelector('.hx-msg').textContent };
+    });
+    ok(bk.diff === 'N...N--' && bk.inc6 === 'NNNNNNN' && bk.msg.includes('月〜土曜日の増分6つ'), `${tag}: バックアップ比べで、差分と増分の復元に使うものが切り替わる`, bk);
+    const av = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="availability"]');
+      const total = () => el.querySelector('.av-calc b').textContent;
+      const out = { series: total() };
+      el.querySelector('[data-c="parallel"]').click();
+      out.parallel = total();
+      el.querySelector('[data-c="mix"]').click();
+      return { ...out, mix: total(), cShown: !el.querySelector('[data-sl="C"]').hidden };
+    });
+    ok(av.series === '0.81' && av.parallel === '0.99' && av.mix === '0.891' && av.cShown, `${tag}: 稼働率の計算で、直列・並列・組合せの値が正しい`, av);
+    ok(await overflow(page) <= 0, `${tag}: バックアップ比べ・稼働率の計算でも横はみ出しなし`);
+    // 鍵えらび: 暗号化は受け取る人の鍵ペア、署名は送る人の鍵ペア
+    await page.evaluate(() => Course.openLesson('security-1'));
+    await page.waitForSelector('#view-lesson [data-widget="keys"] .ky-key');
+    const ky = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="keys"]');
+      const key = (s, k) => el.querySelector(`[data-s="${s}"] [data-k="${k}"]`).click();
+      key(0, 'A-pub');
+      const wrong = el.querySelector('[data-s="0"]').classList.contains('is-ng');
+      key(0, 'B-pub');
+      key(1, 'B-sec');
+      const enc = el.querySelector('.hx-msg').classList.contains('is-ok');
+      el.querySelector('[data-p="sig"]').click();
+      key(0, 'A-sec');
+      key(1, 'A-pub');
+      return { wrong, enc, msg: el.querySelector('.hx-msg').textContent };
+    });
+    ok(ky.wrong && ky.enc && ky.msg.startsWith('両方そろいました'), `${tag}: 鍵えらびで、暗号化と署名の正しい鍵を選ぶと両方そろう`, ky);
+    ok(await overflow(page) <= 0, `${tag}: 鍵えらびのある教材でも横はみ出しなし`);
     await ctx.close();
   }
   });
