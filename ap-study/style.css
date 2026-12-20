@@ -2186,6 +2186,115 @@ button.pf-chip:hover { border-color: var(--accent); }
 .rd-calc { padding-left: 5.3em; }
 .rd-eff { font-size: 12px; color: var(--ink-2); }
 
+/* ===== ハンズオン(探索・ハッシュ表・深さ優先探索と幅優先探索・整列) ===== */
+/* 探索: 線形探索と2分探索の競争 */
+.widget .sr-premise { margin: -2px 0 4px; }
+.hx-tabs.sr-picks { --n: 4; }
+/* 「1回比べる ▶」は文字が多いので、まん中のボタンを少し広くする */
+.hx-tabs.sr-go { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); }
+.sr-lane { margin: 0 0 12px; }
+.widget .sr-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 6px; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+.sr-head b { font-size: 14px; color: var(--ink); }
+/* 比べた回数と結果は右にまとめる(入りきらないときは、まとめて次の行の右へ) */
+.sr-right { display: inline-flex; align-items: baseline; gap: 6px; margin-left: auto; white-space: nowrap; }
+.sr-head em { font-style: normal; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.sr-st { font-size: 11.5px; font-weight: 700; line-height: 1.6; padding: 0 8px; border-radius: 999px; }
+.sr-st.is-ok { background: var(--ok); color: var(--accent-ink); }
+.sr-st.is-ng { background: var(--ng-soft); color: var(--ng); }
+.sr-row { display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 2px; }
+.sr-c {
+  grid-row: 1; display: grid; justify-items: center; min-width: 0; padding: 4px 0 2px; border-radius: 5px;
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-variant-numeric: tabular-nums;
+}
+.sr-c b { font-size: 12px; line-height: 1.25; letter-spacing: -.02em; }
+.sr-c small { font-size: 9px; line-height: 1.2; color: var(--ink-3); }
+.sr-c.is-done, .sr-c.is-out { background: transparent; }
+.sr-c.is-done b, .sr-c.is-out b { color: var(--ink-3); font-weight: 500; }
+.sr-c.is-done b { text-decoration: line-through; }
+.sr-c.is-cur { background: var(--accent); box-shadow: none; }
+.sr-c.is-hit { background: var(--ok); box-shadow: none; }
+.sr-c.is-cur b, .sr-c.is-cur small, .sr-c.is-hit b, .sr-c.is-hit small { color: var(--accent-ink); }
+.sr-range { grid-row: 2; height: 5px; margin-top: 2px; border-radius: 3px; background: var(--accent); }
+.widget .sr-note { margin: 6px 0 0; font-size: 12.5px; line-height: 1.7; color: var(--ink-2); }
+.sr-note b { color: var(--ink); }
+@media (min-width: 700px) {
+  .sr-c b { font-size: 14px; }
+  .sr-c small { font-size: 10px; }
+}
+
+/* ハッシュ表 */
+.hs-keys { margin: 0 0 4px; }
+.widget .hs-keys p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 4px; }
+.hs-kl { min-width: 5.6em; font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.hs-k {
+  display: inline-grid; place-items: center; min-width: 28px; height: 26px; padding: 0 4px; border-radius: 6px;
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.hs-k.is-cur { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+.hs-k.is-future { background: transparent; color: var(--ink-3); font-weight: 500; }
+.hs-table { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; align-items: start; margin: 10px 0 6px; }
+.hs-col { display: grid; min-width: 0; }
+.hs-i { text-align: center; font-size: 12px; font-weight: 700; line-height: 1.7; color: var(--ink-3); }
+.hs-i.is-home { color: var(--accent); text-decoration: underline 2px; text-underline-offset: 3px; }
+.hs-slot {
+  display: grid; place-items: center; height: 32px; border-radius: 7px; background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--line); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.hs-slot.is-empty { background: transparent; box-shadow: none; border: 1.5px dashed var(--line); }
+.hs-slot.is-pass { box-shadow: inset 0 0 0 2px var(--ng); color: var(--ng); }
+.hs-slot.is-new { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+.hs-slot.is-hit { background: var(--ok); color: var(--accent-ink); box-shadow: none; }
+.hs-slot.is-stop { background: var(--gold-soft); border-color: var(--gold); }
+.hs-link { justify-self: center; width: 2px; height: 8px; background: var(--ink-3); }
+.hs-ord { min-height: 1.5em; text-align: center; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+
+/* 深さ優先探索・幅優先探索 */
+.gw-svg { max-width: 360px; }
+.gw-edge { stroke: var(--ink-3); stroke-width: 2; }
+.gw-node circle { fill: var(--surface); stroke: var(--ink-3); stroke-width: 2; }
+.hx-svg .gw-node text { fill: var(--ink); font-size: 15px; font-weight: 700; }
+.gw-node.is-wait circle { fill: var(--gold-soft); stroke: var(--gold); stroke-dasharray: 4 3; }
+.gw-node.is-seen circle { fill: var(--accent-soft); stroke: var(--accent); }
+.gw-node.is-cur circle { fill: var(--accent); stroke: var(--accent); }
+.hx-svg .gw-node.is-cur text { fill: var(--accent-ink); }
+.gw-node circle.gw-badge { fill: var(--ok); stroke: var(--surface); stroke-width: 1.5; stroke-dasharray: none; }
+.hx-svg .gw-node text.gw-no { fill: var(--accent-ink); font-size: 11px; }
+.gw-box { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 12px; min-height: 56px; margin: 0 0 8px; padding: 8px 12px; border-radius: 10px; background: var(--surface); }
+.widget .gw-bl { margin: 0; font-size: 12.5px; font-weight: 700; line-height: 1.45; color: var(--ink-2); }
+.gw-bl small { display: block; font-size: 11px; font-weight: 500; }
+.gw-chips { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.gw-chips li { display: grid; justify-items: center; gap: 1px; }
+.gw-chips b { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; border: 1.5px dashed var(--gold); background: var(--gold-soft); font-size: 15px; }
+.gw-chips li.is-next b { border: 2px solid var(--accent); background: var(--surface); color: var(--accent); }
+.gw-chips small { font-size: 10.5px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.gw-chips li.is-empty { align-self: center; font-size: 12px; color: var(--ink-3); }
+.widget .gw-order { margin: 0 0 10px; font-size: 13px; line-height: 1.6; color: var(--ink-2); }
+.gw-order b { font-size: 15px; color: var(--accent); }
+
+/* 整列 */
+.hx-tabs.so-algos { --n: 2; }
+@media (min-width: 700px) { .hx-tabs.so-algos { --n: 4; } }
+.widget .so-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; margin: 0 0 6px; font-size: 12px; line-height: 1.6; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.so-head b { font-size: 14px; color: var(--ink); }
+.so-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: 104px auto 22px; column-gap: 6px; max-width: 420px; margin: 0 auto 4px; }
+.so-bar {
+  grid-row: 1; align-self: end; display: grid; justify-items: center; align-content: start; padding-top: 3px;
+  height: calc(16px + var(--v) * 11px); border-radius: 6px 6px 3px 3px; background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--line); font-variant-numeric: tabular-nums;
+}
+.so-bar b { font-size: 14px; line-height: 1.2; }
+.so-bar.is-part { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.so-bar.is-fixed { background: var(--ok-soft); box-shadow: inset 0 0 0 1.5px var(--ok); color: var(--ok); }
+.so-bar.is-pivot { background: var(--gold-soft); box-shadow: inset 0 0 0 2px var(--gold); color: var(--gold); }
+.so-bar.is-hot { background: var(--accent); box-shadow: none; color: var(--accent-ink); }
+.so-i { grid-row: 2; text-align: center; font-size: 10.5px; line-height: 1.7; color: var(--ink-3); }
+.so-br { grid-row: 3; height: 20px; border: 2px solid var(--accent); border-top: 0; border-radius: 0 0 6px 6px; text-align: center; font-size: 11px; font-weight: 700; line-height: 16px; color: var(--accent); white-space: nowrap; overflow: hidden; }
+.widget .so-legend { margin: 0 0 10px; font-size: 11.5px; line-height: 1.6; color: var(--ink-2); text-align: center; }
+.so-sw { display: inline-block; width: 12px; height: 12px; margin-right: 4px; border-radius: 3px; vertical-align: -1px; }
+.so-sw.is-hot { background: var(--accent); }
+.so-sw.is-fixed { background: var(--ok-soft); box-shadow: inset 0 0 0 1.5px var(--ok); }
+.so-sw.is-pivot { background: var(--gold-soft); box-shadow: inset 0 0 0 1.5px var(--gold); }
+
 /* ===== 広い画面(PC): 横幅を広く使う ===== */
 /* 教材の横の目次は、広い画面でだけ出す(狭い画面では本文の中の目次を使う) */
 .lesson-side { display: none; }

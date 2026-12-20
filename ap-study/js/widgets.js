@@ -1478,6 +1478,589 @@ const Widgets = (() => {
         paint();
       },
     },
+
+    // ---- 探索: 同じ数を線形探索と2分探索で探し、比べた回数を競争させる ----
+    search: {
+      render(el) {
+        const A = [3, 8, 12, 17, 21, 26, 30, 34, 39, 45, 51, 58, 63, 70, 78]; // 小さい順に整列ずみ。要素番号は1から
+        const N = A.length;
+        const MAXB = Math.floor(Math.log2(N)) + 1; // 2分探索の最大比較回数
+        const PICKS = [[3, '先頭'], [34, '真ん中'], [63, '後ろ'], [40, '表にない']];
+        let t = 63; // 探す数
+        let step = 0; // 何回比べたか(1回押すごとに、どちらの方法も1回ずつ比べる)
+
+        // 線形探索: 先頭から1つずつ比べ、同じものがあればそこで終わる
+        function linear() {
+          const out = [];
+          for (let i = 1; i <= N; i++) {
+            out.push({ v: A[i - 1], eq: A[i - 1] === t });
+            if (A[i - 1] === t) break;
+          }
+          return out;
+        }
+        // 2分探索: 範囲(low〜high)の真ん中と比べて、範囲を半分に絞る。low が high を超えたら「ない」
+        function binary() {
+          const out = [];
+          let lo = 1, hi = N;
+          while (lo <= hi) {
+            const mid = Math.floor((lo + hi) / 2);
+            const s = { lo, hi, mid, v: A[mid - 1], eq: A[mid - 1] === t };
+            out.push(s);
+            if (s.eq) break;
+            if (s.v < t) lo = mid + 1; else hi = mid - 1;
+            s.nlo = lo; s.nhi = hi;
+          }
+          return out;
+        }
+        const total = () => Math.max(linear().length, binary().length);
+
+        el.innerHTML = `
+          <p class="widget-title">探索: 同じ15個の数から同じ数を探して、線形探索と2分探索の「比べた回数」を競争させよう</p>
+          <p class="widget-note sr-premise">15個の数は、小さい順に並んでいます(数の下の小さな数字は要素番号)。</p>
+          <p class="w-row-label">探す数</p>
+          <div class="hx-tabs is-grid sr-picks">${PICKS.map(([v, s]) => `<button type="button" class="hx-tab" data-t="${v}"><b>${v}</b><small>${s}</small></button>`).join('')}</div>
+          <div class="sr-lane" data-lane="lin"></div>
+          <div class="sr-lane" data-lane="bin"></div>
+          <div class="hx-tabs is-grid is-3 sr-go">
+            <button type="button" class="hx-tab" data-go="reset">最初から</button>
+            <button type="button" class="hx-tab" data-go="next">1回比べる ▶</button>
+            <button type="button" class="hx-tab" data-go="end">最後まで</button>
+          </div>
+          <p class="hx-msg" aria-live="polite"></p>`;
+
+        // 1つの方法の欄(名前・比べた回数・15個の数・説明)
+        function lane(name, desc, k, log, cls, note, extra) {
+          const done = k === log.length;
+          const st = !done ? '' : log[log.length - 1].eq ? '<span class="sr-st is-ok">見つけた</span>' : '<span class="sr-st is-ng">表にない</span>';
+          return `<p class="sr-head"><b>${name}</b><span>${desc}</span><span class="sr-right"><em>比較 ${k}回</em>${st}</span></p>
+            <div class="sr-row">${A.map((v, i) => `<span class="sr-c ${cls(i + 1)}"><b>${v}</b><small>${i + 1}</small></span>`).join('')}${extra || ''}</div>
+            <p class="sr-note">${note}</p>`;
+        }
+
+        function paint() {
+          const L = linear();
+          const B = binary();
+          const end = Math.max(L.length, B.length);
+          el.querySelectorAll('[data-t]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.t) === t)));
+          el.querySelector('[data-go="reset"]').disabled = step === 0;
+          el.querySelector('[data-go="next"]').disabled = step >= end;
+          el.querySelector('[data-go="end"]').disabled = step >= end;
+
+          // 線形探索
+          const lk = Math.min(step, L.length);
+          const ln = lk ? L[lk - 1] : null;
+          let lNote;
+          if (!ln) lNote = '先頭(1番目)から順に、1つずつ比べます。';
+          else if (ln.eq) lNote = `${lk}番目の ${ln.v} が ${t} と同じ → <b>見つかった</b>`;
+          else if (lk === L.length) lNote = `${lk}番目の ${ln.v} も ${t} ではない → 最後まで比べたので、<b>表にない</b>と分かった`;
+          else lNote = `${lk}番目の ${ln.v} は ${t} ではない → 次の${lk + 1}番目へ`;
+          el.querySelector('[data-lane="lin"]').innerHTML = lane('線形探索', '先頭から順に', lk, L,
+            (p) => (p < lk ? 'is-done' : p === lk ? (ln.eq ? 'is-hit' : 'is-cur') : ''), lNote);
+
+          // 2分探索(青い帯 = まだ探している範囲)
+          const bk = Math.min(step, B.length);
+          const bn = bk ? B[bk - 1] : null;
+          let bNote;
+          if (!bn) bNote = `最初の範囲は全体です(low = 1、high = ${N})。`;
+          else {
+            // 式の途中で改行しないように、式ごとにまとめる
+            const nw = (s) => `<span class="hx-nw">${s}</span>`;
+            const odd = (bn.lo + bn.hi) % 2 === 1;
+            bNote = `${nw(`low ${bn.lo}・high ${bn.hi}`)} → ${nw(`mid = (${bn.lo}+${bn.hi})÷2 = <b>${bn.mid}</b>`)}${odd ? `(${(bn.lo + bn.hi) / 2} を切り捨て)` : ''}。${nw(`A[${bn.mid}] = ${bn.v}`)} は`;
+            if (bn.eq) bNote += ` ${t} と同じ → <b>見つかった</b>`;
+            else if (bn.v < t) bNote += ` ${t} より小さい → 右半分へ(${nw(`low = ${bn.mid}+1 = ${bn.nlo}`)})`;
+            else bNote += ` ${t} より大きい → 左半分へ(${nw(`high = ${bn.mid}−1 = ${bn.nhi}`)})`;
+            if (!bn.eq && bk === B.length) bNote += `。${nw(`low(${bn.nlo})`)}が${nw(`high(${bn.nhi})`)}を超えた → 探す範囲がなくなったので、<b>表にない</b>と分かった`;
+          }
+          const lo = bn ? bn.lo : 1;
+          const hi = bn ? bn.hi : N;
+          el.querySelector('[data-lane="bin"]').innerHTML = lane('2分探索', '真ん中と比べて半分に', bk, B,
+            (p) => (p < lo || p > hi ? 'is-out' : bn && p === bn.mid ? (bn.eq ? 'is-hit' : 'is-cur') : ''), bNote,
+            `<span class="sr-range" style="grid-column:${lo} / ${hi + 1}" aria-hidden="true"></span>`);
+
+          const msg = el.querySelector('.hx-msg');
+          msg.classList.toggle('is-ok', step >= end);
+          if (step === 0) msg.innerHTML = '探す数を選んで「1回比べる ▶」を押そう。1回押すごとに、どちらの方法も1回ずつ比べます。2分探索の青い帯は、まだ探している範囲です。';
+          else if (step < end) {
+            if (bk === B.length) msg.innerHTML = `2分探索は${B.length}回で終わりました。線形探索はまだ続きます(「最後まで」で一気に進められます)。`;
+            else if (lk === L.length) msg.innerHTML = `線形探索は${L.length}回で終わりました。2分探索はまだ続きます。`;
+            else msg.innerHTML = '2分探索は、1回比べるたびに、探す範囲(青い帯)が半分になっていきます。';
+          } else if (L[L.length - 1].eq) {
+            msg.innerHTML = `<b>線形探索は${L.length}回、2分探索は${B.length}回で見つかりました。</b>`
+              + (B.length === 1 ? `${t} はちょうど真ん中にあったので、2分探索は1回目で見つかりました。` : '')
+              + (L.length < B.length ? '先頭の近くにあると、線形探索のほうが早いこともあります。' : '')
+              + `比べる回数が最も多いとき(最大比較回数)は、線形探索が${N}回、2分探索は${MAXB}回です。2分探索は範囲が毎回半分になるので、データが100万個でも20回で済みます。ただし、使えるのは整列ずみのデータだけです。`;
+          } else {
+            msg.innerHTML = `<b>どちらも「表にない」と分かりました。</b>線形探索は、${N}個すべてと比べる必要がありました。2分探索は${B.length}回比べたところで low が high を超え、探す範囲がなくなった時点で終わります。`;
+          }
+        }
+
+        el.onclick = (ev) => {
+          const p = ev.target.closest('[data-t]');
+          const go = ev.target.closest('[data-go]');
+          if (p) { t = Number(p.dataset.t); step = 0; } else if (go) {
+            const end = total();
+            step = go.dataset.go === 'reset' ? 0 : go.dataset.go === 'end' ? end : Math.min(end, step + 1);
+          } else return;
+          paint();
+        };
+        paint();
+      },
+    },
+
+    // ---- ハッシュ表: キーを7で割った余りの位置に入れる。衝突したときの2つのやり方を比べる ----
+    hash: {
+      render(el) {
+        const M = 7; // 表の大きさ(位置は0〜6)
+        const KEYS = [15, 8, 12, 22, 6, 20]; // 登録する順
+        const FIND = [22, 13]; // 登録し終わってから探すキー
+        const WAY = {
+          open: '<b>オープンアドレス法</b><small>次の空きに入れる</small>',
+          chain: '<b>チェイン法</b><small>リストでつなぐ</small>',
+        };
+        const NO = '①②③④⑤⑥⑦';
+        let way = 'open';
+        let step = 0; // 0 = まだ、1〜6 = 登録、7・8 = 探索
+
+        // 登録と探索を最初から順に行い、各回で調べた位置(path)と、そのあとの表の中身を記録する
+        function run(w) {
+          const tb = Array.from({ length: M }, () => []);
+          const snap = () => tb.map((c) => c.slice());
+          const log = [];
+          KEYS.forEach((k) => {
+            const h = k % M;
+            const path = []; // 使われていた位置と、そこにあったキー
+            let at = h;
+            if (w === 'open') {
+              while (tb[at].length) { path.push({ at, key: tb[at][0] }); at = (at + 1) % M; }
+            }
+            tb[at].push(k);
+            log.push({ add: true, k, h, at, path, before: tb[h].slice(0, -1), tb: snap() });
+          });
+          FIND.forEach((k) => {
+            const h = k % M;
+            const path = [];
+            let found = false;
+            if (w === 'open') {
+              let at = h;
+              for (let n = 0; n < M && tb[at].length; n++) {
+                path.push({ at, key: tb[at][0] });
+                if (tb[at][0] === k) { found = true; break; }
+                at = (at + 1) % M;
+              }
+              if (!found && !tb[at].length) path.push({ at, key: null }); // 空きに当たった
+            } else {
+              for (const x of tb[h]) {
+                path.push({ at: h, key: x });
+                if (x === k) { found = true; break; }
+              }
+            }
+            log.push({ add: false, k, h, path, found, tb: snap() });
+          });
+          return log;
+        }
+
+        el.innerHTML = `
+          <p class="widget-title">ハッシュ表: キーを7で割った余りの位置に入れていこう。位置がぶつかる(衝突する)と、どうなる?</p>
+          <div class="hx-tabs is-grid">${Object.keys(WAY).map((k) => `<button type="button" class="hx-tab" data-w="${k}">${WAY[k]}</button>`).join('')}</div>
+          <div class="hs-keys"></div>
+          <div class="hs-table"></div>
+          <div class="hx-tabs is-grid is-3">
+            <button type="button" class="hx-tab" data-go="reset">最初から</button>
+            <button type="button" class="hx-tab" data-go="back">◀ 戻る</button>
+            <button type="button" class="hx-tab" data-go="next">進む ▶</button>
+          </div>
+          <p class="hx-msg" aria-live="polite"></p>`;
+
+        function paint() {
+          const log = run(way);
+          const now = step ? log[step - 1] : null;
+          const tb = now ? now.tb : Array.from({ length: M }, () => []);
+          el.querySelectorAll('[data-w]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.w === way)));
+          el.querySelector('[data-go="reset"]').disabled = step === 0;
+          el.querySelector('[data-go="back"]').disabled = step === 0;
+          el.querySelector('[data-go="next"]').disabled = step === log.length;
+
+          // キーの並び(いま扱っているキーを強調)
+          const chip = (k, i) => `<span class="hs-k ${step === i + 1 ? 'is-cur' : step > i + 1 ? '' : 'is-future'}">${k}</span>`;
+          el.querySelector('.hs-keys').innerHTML = `<p><span class="hs-kl">登録する順</span>${KEYS.map((k, i) => chip(k, i)).join('')}</p>
+            <p><span class="hs-kl">あとで探す</span>${FIND.map((k, i) => chip(k, KEYS.length + i)).join('')}</p>`;
+
+          // 表: 位置0〜6。オープンアドレス法は各位置に1つ、チェイン法は同じ位置にリストでつなぐ
+          el.querySelector('.hs-table').innerHTML = tb.map((items, i) => {
+            let cells;
+            if (way === 'open') {
+              const v = items[0];
+              const pi = now ? now.path.findIndex((p) => p.at === i) : -1;
+              let cls = v == null ? 'is-empty' : '';
+              let ord = '';
+              if (now && now.add && i === now.at) { cls += ' is-new'; ord = NO[now.path.length]; } else if (pi >= 0) {
+                const last = !now.add && pi === now.path.length - 1;
+                cls += last ? (now.found ? ' is-hit' : ' is-stop') : ' is-pass';
+                ord = NO[pi];
+              }
+              cells = `<span class="hs-slot ${cls}">${v == null ? '' : v}</span><span class="hs-ord">${ord}</span>`;
+            } else if (!items.length) cells = '<span class="hs-slot is-empty"></span>';
+            else {
+              cells = items.map((x, j) => {
+                let cls = '';
+                if (now && now.h === i) {
+                  if (now.add && j === items.length - 1) cls = 'is-new';
+                  else if (!now.add && j < now.path.length) cls = now.found && j === now.path.length - 1 ? 'is-hit' : 'is-pass';
+                }
+                return `<span class="hs-slot ${cls}">${x}</span>`;
+              }).join('<span class="hs-link" aria-hidden="true"></span>');
+            }
+            return `<div class="hs-col"><span class="hs-i ${now && now.h === i ? 'is-home' : ''}">${i}</span>${cells}</div>`;
+          }).join('');
+
+          const msg = el.querySelector('.hx-msg');
+          msg.classList.toggle('is-ok', step === log.length);
+          if (!now) {
+            msg.innerHTML = `「進む ▶」で、キーを1つずつ登録しよう。入れる位置は「キー mod ${M}」(${M}で割った余り)です。`;
+            return;
+          }
+          const calc = `<b>${now.k} mod ${M} = ${now.h}</b>`;
+          let text;
+          if (now.add && way === 'open') {
+            text = !now.path.length
+              ? `${calc} → ${now.h}番は空いている → ${now.h}番に入れる。`
+              : `${calc} → ${now.path.map((p, i) => `<span class="hx-nw">${p.at}番は ${p.key} が使っている${i === 0 ? '(衝突)' : ''}</span>`).join(' → ')} → <span class="hx-nw">${now.at}番が空いている</span> → <b>${now.at}番に入れる</b>。`
+                + (now.at < now.h ? `(${M - 1}番の次は、先頭の0番に戻って調べます)` : '');
+          } else if (now.add) {
+            text = now.before.length
+              ? `${calc} → ${now.h}番にはもう ${now.before.join('・')} がある(衝突) → <b>そのリストの後ろに ${now.k} をつなぐ</b>。`
+              : `${calc} → ${now.h}番は空いている → ${now.h}番に入れる。`;
+          } else {
+            const comps = now.path.filter((p) => p.key != null).length;
+            const head = `<b>${now.k} を探す</b>: ${now.k} mod ${M} = ${now.h} → `;
+            if (way === 'open') {
+              text = head + now.path.map((p) => `<span class="hx-nw">${p.key == null ? `${p.at}番は空き` : p.key === now.k ? `${p.at}番の ${p.key}` : `${p.at}番の ${p.key}(違う)`}</span>`).join(' → ')
+                + (now.found ? ' → <b>見つかった</b>' : '')
+                + (now.found ? `(比較${comps}回)。` : ` → <b>${now.k} は表にない</b>(比較${comps}回)。登録するときは空きに入れているので、空きに当たったら、その先を探す必要はありません。`);
+            } else {
+              text = head + `${now.h}番のリストを順に: ` + now.path.map((p) => (p.key === now.k ? `${p.key} → <b>見つかった</b>` : `${p.key}(違う)`)).join(' → ')
+                + (now.found ? `(比較${comps}回)。` : ` → リストの終わりまで比べてもない → <b>${now.k} は表にない</b>(比較${comps}回)。`);
+            }
+          }
+          if (step === log.length) {
+            text += way === 'open'
+              ? '<br><b>オープンアドレス法では、衝突したキーが次の位置を順に埋めていくので、使われている位置がひと続きに並びました。</b>そのため 13 は、6番から4番まで6か所を調べることになりました。衝突が多いほど、探すのに時間がかかります。'
+              : '<br><b>チェイン法では、同じ位置のリストだけを調べればよいので、13 は 6・20 の2つと比べるだけで済みました。</b>ただし、同じ位置に集まるほどリストが長くなり、探すのに時間がかかります。';
+          }
+          msg.innerHTML = text;
+        }
+
+        el.onclick = (ev) => {
+          const w = ev.target.closest('[data-w]');
+          const go = ev.target.closest('[data-go]');
+          if (w) way = w.dataset.w; // 方法を変えても、同じところまで進めたまま比べられるようにする
+          else if (go) {
+            const max = KEYS.length + FIND.length;
+            step = go.dataset.go === 'reset' ? 0 : go.dataset.go === 'back' ? Math.max(0, step - 1) : Math.min(max, step + 1);
+          } else return;
+          paint();
+        };
+        paint();
+      },
+    },
+
+    // ---- 深さ優先探索と幅優先探索: 同じ木を、スタックとキューを使ってたどる ----
+    'graph-walk': {
+      render(el) {
+        const KIDS = { A: ['B', 'C'], B: ['D', 'E'], C: ['F', 'G'], D: [], E: [], F: [], G: [] };
+        const POS = { A: [150, 28], B: [82, 82], C: [218, 82], D: [44, 136], E: [120, 136], F: [180, 136], G: [256, 136] };
+        const WAY = {
+          dfs: { tab: '<b>深さ優先探索</b><small>スタックを使う</small>', box: 'スタック', how: '右端が上。上に積んで、上から取り出す' },
+          bfs: { tab: '<b>幅優先探索</b><small>キューを使う</small>', box: 'キュー', how: '左端が先頭。後ろに並べて、先頭から取り出す' },
+        };
+        let way = 'dfs';
+        let step = 0; // 何個の節を訪問したか
+
+        // 入れ物(スタック/キュー)から1つ取り出して訪問し、その子を入れる、をくり返す
+        function run(w) {
+          const box = ['A'];
+          const seen = [];
+          const log = [{ box: ['A'], seen: [], took: null, put: [] }];
+          while (box.length) {
+            const n = w === 'dfs' ? box.pop() : box.shift();
+            seen.push(n);
+            // スタックは右の子から積むと、左の子が上に来て先に取り出される
+            const put = w === 'dfs' ? KIDS[n].slice().reverse() : KIDS[n].slice();
+            box.push(...put);
+            log.push({ box: box.slice(), seen: seen.slice(), took: n, put });
+          }
+          return log;
+        }
+
+        el.innerHTML = `
+          <p class="widget-title">深さ優先探索と幅優先探索: 同じ木を、スタックとキューを使ってたどる順番を比べよう</p>
+          <div class="hx-tabs is-grid">${Object.keys(WAY).map((k) => `<button type="button" class="hx-tab" data-w="${k}">${WAY[k].tab}</button>`).join('')}</div>
+          <div class="gw-tree"></div>
+          <div class="gw-box"></div>
+          <p class="gw-order"></p>
+          <div class="hx-tabs is-grid is-3">
+            <button type="button" class="hx-tab" data-go="reset">最初から</button>
+            <button type="button" class="hx-tab" data-go="back">◀ 戻る</button>
+            <button type="button" class="hx-tab" data-go="next">進む ▶</button>
+          </div>
+          <p class="hx-msg" aria-live="polite"></p>`;
+
+        function paint() {
+          const log = run(way);
+          const s = log[step];
+          const W = WAY[way];
+          el.querySelectorAll('[data-w]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.w === way)));
+          el.querySelector('[data-go="reset"]').disabled = step === 0;
+          el.querySelector('[data-go="back"]').disabled = step === 0;
+          el.querySelector('[data-go="next"]').disabled = step === log.length - 1;
+
+          // 木: 訪問ずみ(番号つき)・いま訪問した節・入れ物の中で待っている節
+          let g = '';
+          Object.keys(KIDS).forEach((p) => KIDS[p].forEach((c) => {
+            g += `<line class="gw-edge" x1="${POS[p][0]}" y1="${POS[p][1]}" x2="${POS[c][0]}" y2="${POS[c][1]}"/>`;
+          }));
+          Object.keys(POS).forEach((n) => {
+            const [x, y] = POS[n];
+            const no = s.seen.indexOf(n);
+            const cls = n === s.took ? 'is-cur' : no >= 0 ? 'is-seen' : s.box.includes(n) ? 'is-wait' : '';
+            g += `<g class="gw-node ${cls}"><circle cx="${x}" cy="${y}" r="17"/><text x="${x}" y="${y + 5}" text-anchor="middle">${n}</text>`
+              + (no >= 0 ? `<circle class="gw-badge" cx="${x + 17}" cy="${y - 15}" r="9"/><text class="gw-no" x="${x + 17}" y="${y - 11}" text-anchor="middle">${no + 1}</text>` : '')
+              + '</g>';
+          });
+          el.querySelector('.gw-tree').innerHTML = `<svg class="hx-svg gw-svg" viewBox="0 0 300 160" role="img" aria-label="Aを根とする木。訪問した順: ${s.seen.join('、') || 'まだなし'}">${g}</svg>`;
+
+          // 入れ物の中身(次に取り出すものに印)
+          const chips = s.box.map((n, i) => {
+            const next = way === 'dfs' ? i === s.box.length - 1 : i === 0;
+            return `<li class="${next ? 'is-next' : ''}"><b>${n}</b>${next ? '<small>次に取り出す</small>' : ''}</li>`;
+          }).join('') || '<li class="is-empty">空になった</li>';
+          el.querySelector('.gw-box').innerHTML = `<p class="gw-bl">${W.box}<small>${W.how}</small></p><ol class="gw-chips">${chips}</ol>`;
+          el.querySelector('.gw-order').innerHTML = `訪問した順: ${s.seen.length ? s.seen.map((n, i) => (i === s.seen.length - 1 ? `<b>${n}</b>` : n)).join(' → ') : 'まだなし'}`;
+
+          const msg = el.querySelector('.hx-msg');
+          const last = step === log.length - 1;
+          msg.classList.toggle('is-ok', last);
+          let text;
+          if (step === 0) {
+            text = `出発点の A を${way === 'dfs' ? 'スタックに積みます' : 'キューに入れます'}。「進む ▶」で、「1つ取り出して訪問し、その子を入れる」をくり返そう。`;
+          } else if (way === 'dfs') {
+            text = `スタックの上から <b>${s.took}</b> を取り出して訪問(${step}番目)。`
+              + (s.put.length ? `${s.took} の子を、右の子 ${s.put[0]} → 左の子 ${s.put[1]} の順に積む(左の子が上に来るので、先に取り出される)。`
+                : `${s.took} には子がないので、何も積まない。` + (s.box.length ? `次は、スタックの上にある ${s.box[s.box.length - 1]} に進む(戻って別の道へ)。` : 'スタックが空になったので、終わり。'));
+          } else {
+            text = `キューの先頭から <b>${s.took}</b> を取り出して訪問(${step}番目)。`
+              + (s.put.length ? `${s.took} の子 ${s.put.join('・')} を、キューの後ろに並べる。`
+                : `${s.took} には子がないので、何も並べない。` + (s.box.length ? '' : 'キューが空になったので、終わり。'));
+          }
+          if (last) {
+            text += way === 'dfs'
+              ? `<br><b>訪問の順は ${s.seen.join('→')}。</b>深さ優先探索は、行けるところまで下へ進み、行き止まりになったら戻って次の道へ進みます(木では、先行順と同じ順になります)。`
+              : `<br><b>訪問の順は ${s.seen.join('→')}。</b>幅優先探索は、出発点に近い段から順に調べます。最も少ない手数で着く道を見つけるのに向いています。`;
+            text += 'タブを切り替えて、もう一方の順番と比べてみよう。';
+          }
+          msg.innerHTML = text;
+        }
+
+        el.onclick = (ev) => {
+          const w = ev.target.closest('[data-w]');
+          const go = ev.target.closest('[data-go]');
+          if (w) way = w.dataset.w; // 方法を変えても、同じ回数だけ進めたまま比べられるようにする
+          else if (go) {
+            const max = Object.keys(KIDS).length;
+            step = go.dataset.go === 'reset' ? 0 : go.dataset.go === 'back' ? Math.max(0, step - 1) : Math.min(max, step + 1);
+          } else return;
+          paint();
+        };
+        paint();
+      },
+    },
+
+    // ---- 整列: 同じ数の並びを4つの方法で並べ替え、1回ごとの動かし方の違いを見る ----
+    sort: {
+      render(el) {
+        const START = [5, 2, 8, 1, 6, 3];
+        const N = START.length;
+        const ALGO = {
+          bubble: { tab: '<b>バブルソート</b><small>隣どうしを交換</small>', unit: '周目', range: '比べた範囲',
+            start: '左から隣どうしを比べ、左が大きければ入れ替えます。大きい数が、泡のように右へ送られていきます。' },
+          select: { tab: '<b>選択ソート</b><small>最小を選んで前へ</small>', unit: '回目', range: '探した範囲',
+            start: '残りの中からいちばん小さい数を探し、残りの先頭と入れ替えます。' },
+          insert: { tab: '<b>挿入ソート</b><small>正しい位置に差し込む</small>', unit: '回目', range: '整列ずみ',
+            start: '左側の整列ずみの部分に、次の数を正しい位置まで差し込んでいきます。' },
+          quick: { tab: '<b>クイックソート</b><small>基準値で2つに分ける</small>', unit: '回目', range: '',
+            start: '基準値を決め、それより小さい数と大きい数の2つのグループに分けます。分けたグループでも同じことをくり返します。' },
+        };
+        let algo = 'bubble';
+        let step = 0;
+        const nth = (i) => `${i + 1}番目`;
+
+        // 各方法で、1回(1周)ごとの並びと説明を記録する
+        //   fixed: 位置が確定した数 / hot: この回に動かした(注目する)数 / part: 挿入ソートの整列ずみの部分
+        //   bars: 下に出す帯 [始め, 終わり, 文字]
+        function bubble() {
+          const a = START.slice();
+          const out = [];
+          for (let p = 1; p < N; p++) {
+            const swaps = [];
+            let comps = 0;
+            for (let j = 0; j < N - p; j++) {
+              comps += 1;
+              if (a[j] > a[j + 1]) { swaps.push(`${a[j]}と${a[j + 1]}`); [a[j], a[j + 1]] = [a[j + 1], a[j]]; }
+            }
+            const end = p === N - 1;
+            out.push({ a: a.slice(), comps, fixed: a.map((_, i) => end || i >= N - p), hot: end ? [0, 1] : [N - p], bars: [[0, N - p, ALGO.bubble.range]],
+              text: `${p}周目: 1〜${N - p + 1}番目で、左から隣どうしを比べる。` + (swaps.length ? `${swaps.join('・')}を入れ替える。` : '入れ替えはなし。')
+                + (end ? 'これで全部が確定。' : `残りの中でいちばん大きい ${a[N - p]} が、${nth(N - p)}で確定。`) });
+          }
+          return out;
+        }
+        function select() {
+          const a = START.slice();
+          const out = [];
+          for (let r = 0; r < N - 1; r++) {
+            let m = r;
+            let comps = 0;
+            for (let j = r + 1; j < N; j++) { comps += 1; if (a[j] < a[m]) m = j; }
+            const min = a[m];
+            const was = a[r];
+            if (m !== r) [a[r], a[m]] = [a[m], a[r]];
+            const end = r === N - 2;
+            out.push({ a: a.slice(), comps, fixed: a.map((_, i) => end || i <= r), hot: [r], bars: [[r, N - 1, ALGO.select.range]],
+              text: `${r + 1}回目: ${r + 1}〜${N}番目の中で最小の数は ${min}。` + (m !== r ? `${nth(r)}の ${was} と入れ替える。` : `もう${nth(r)}にあるので、入れ替えない。`)
+                + (end ? 'これで全部が確定。' : `${nth(r)}が確定。`) });
+          }
+          return out;
+        }
+        function insert() {
+          const a = START.slice();
+          const out = [];
+          for (let r = 1; r < N; r++) {
+            const x = a[r];
+            const moved = [];
+            let j = r - 1;
+            let comps = 0;
+            while (j >= 0) {
+              comps += 1;
+              if (a[j] > x) { moved.push(a[j]); a[j + 1] = a[j]; j -= 1; } else break;
+            }
+            a[j + 1] = x;
+            const end = r === N - 1;
+            const part = r === 1 ? '1番目' : `1〜${r}番目`;
+            out.push({ a: a.slice(), comps, fixed: a.map(() => end), part: a.map((_, i) => i <= r), hot: [j + 1], bars: [[0, r, ALGO.insert.range]],
+              text: `${r}回目: ${nth(r)}の ${x} を取り出し、整列ずみの部分(${part})の正しい位置に差し込む。`
+                + (moved.length ? `${x} より大きい ${moved.join('・')} を${moved.length > 1 ? '1つずつ' : ''}右へずらし、${nth(j + 1)}に入れる。` : `左隣の ${a[r - 1]} は ${x} より小さいので、そのままの位置。`)
+                + (end ? 'これで全部が整列ずみ。' : '') });
+          }
+          return out;
+        }
+        function quick() {
+          const a = START.slice();
+          const out = [];
+          const fixed = a.map(() => false);
+          const todo = [[0, N - 1]];
+          while (todo.length) {
+            const [lo, hi] = todo.shift();
+            const g = a.slice(lo, hi + 1);
+            const pv = g[0]; // 基準値は、グループの先頭の数にする
+            const small = g.slice(1).filter((v) => v < pv);
+            const large = g.slice(1).filter((v) => v >= pv);
+            [...small, pv, ...large].forEach((v, i) => { a[lo + i] = v; });
+            const pi = lo + small.length;
+            fixed[pi] = true;
+            const bars = [];
+            if (small.length) bars.push([lo, pi - 1, '小さい']);
+            if (large.length) bars.push([pi + 1, hi, '大きい']);
+            // 1つだけになったグループは、そのまま確定。2つ以上なら、あとで同じことをくり返す
+            const single = [];
+            if (small.length === 1) { fixed[lo] = true; single.push(small[0]); } else if (small.length > 1) todo.push([lo, pi - 1]);
+            if (large.length === 1) { fixed[hi] = true; single.push(large[0]); } else if (large.length > 1) todo.push([pi + 1, hi]);
+            const which = out.length === 0 ? '' : lo === 0 ? '左のグループ ' : '右のグループ ';
+            const split = small.length && large.length
+              ? `${pv} より小さい ${small.join('・')} を左に、大きい ${large.join('・')} を右に分ける。`
+              : small.length ? `${pv} より小さい ${small.join('・')} を左に移す(${pv} より大きい数はない)。`
+                : `${pv} より大きい ${large.join('・')} を右に残す(${pv} より小さい数はない)。`;
+            out.push({ a: a.slice(), comps: g.length - 1, fixed: fixed.slice(), pivot: pi, hot: [], bars,
+              text: `${out.length + 1}回目: ${which}${g.join(', ')} の基準値を先頭の ${pv} にして、${split}${pv} の位置(${nth(pi)})が確定。`
+                + (single.length ? `1つだけになった ${single.join('・')} も確定。` : '')
+                + (!todo.length ? 'これで全部が確定。' : out.length === 0 ? '分けた左右のグループでも、同じことをくり返す。' : '') });
+          }
+          return out;
+        }
+        const RUN = { bubble, select, insert, quick };
+        const sum = (k) => RUN[k]().reduce((n, r) => n + r.comps, 0);
+
+        el.innerHTML = `
+          <p class="widget-title">整列: 同じ数の並び(5, 2, 8, 1, 6, 3)を、4つの方法で1回ずつ並べ替えて、動かし方を比べよう</p>
+          <div class="hx-tabs is-grid so-algos">${Object.keys(ALGO).map((k) => `<button type="button" class="hx-tab" data-a="${k}">${ALGO[k].tab}</button>`).join('')}</div>
+          <p class="so-head"></p>
+          <div class="so-grid"></div>
+          <p class="so-legend"><span class="hx-nw"><i class="so-sw is-hot"></i>この回に動かした数</span>　<span class="hx-nw"><i class="so-sw is-fixed"></i>位置が確定</span></p>
+          <div class="hx-tabs is-grid is-3">
+            <button type="button" class="hx-tab" data-go="reset">最初から</button>
+            <button type="button" class="hx-tab" data-go="back">◀ 戻る</button>
+            <button type="button" class="hx-tab" data-go="next">進む ▶</button>
+          </div>
+          <p class="hx-msg" aria-live="polite"></p>`;
+
+        function paint() {
+          const rounds = RUN[algo]();
+          const now = step ? rounds[step - 1] : null;
+          const prev = step > 1 ? rounds[step - 2].a : START;
+          const a = now ? now.a : START;
+          el.querySelectorAll('[data-a]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.a === algo)));
+          el.querySelector('[data-go="reset"]').disabled = step === 0;
+          el.querySelector('[data-go="back"]').disabled = step === 0;
+          el.querySelector('[data-go="next"]').disabled = step === rounds.length;
+          const comps = rounds.slice(0, step).reduce((n, r) => n + r.comps, 0);
+          el.querySelector('.so-head').innerHTML = `<span>${now ? `前の並び ${prev.join(', ')}` : '最初の並び'}</span><span>比較 <b>${comps}</b>回</span>`;
+          el.querySelector('.so-legend').innerHTML = algo === 'quick'
+            ? '<span class="hx-nw"><i class="so-sw is-pivot"></i>基準値</span>　<span class="hx-nw"><i class="so-sw is-fixed"></i>位置が確定</span>'
+            : `<span class="hx-nw"><i class="so-sw is-hot"></i>${algo === 'insert' ? '差し込んだ数' : algo === 'select' ? '選んだ最小の数' : 'この周で確定した数'}</span>　<span class="hx-nw"><i class="so-sw is-fixed"></i>位置が確定</span>`;
+
+          // 棒(高さ = 数の大きさ)・番号・帯
+          const bars = a.map((v, i) => {
+            let cls = '';
+            if (now) {
+              if (now.part && now.part[i]) cls = 'is-part';
+              if (now.fixed[i]) cls = 'is-fixed';
+              if (now.pivot === i) cls = 'is-pivot';
+              if (now.hot.includes(i)) cls = 'is-hot';
+            }
+            return `<span class="so-bar ${cls}" style="--v:${v}"><b>${v}</b></span>`;
+          }).join('');
+          const idx = a.map((_, i) => `<span class="so-i">${i + 1}</span>`).join('');
+          const br = now ? now.bars.map(([s, e, label]) => `<span class="so-br" style="grid-column:${s + 1} / ${e + 2}">${label}</span>`).join('') : '';
+          el.querySelector('.so-grid').innerHTML = bars + idx + br;
+
+          const msg = el.querySelector('.hx-msg');
+          const last = step === rounds.length;
+          msg.classList.toggle('is-ok', last);
+          let text = now ? now.text : `「進む ▶」で、1${ALGO[algo].unit === '周目' ? '周' : '回'}ずつ並べ替えよう。${ALGO[algo].start}`;
+          if (last) {
+            text += `<br><b>比較は全部で${comps}回でした。</b>`;
+            if (algo === 'quick') {
+              text += `同じ並びで、バブルソートは${sum('bubble')}回、挿入ソートは${sum('insert')}回です。クイックソートは平均 O(n log n) の速い方法で、データが多いほど差が大きくなります。ただし、基準値に最大値や最小値ばかりが選ばれると分割が偏り、O(n²) になります。`;
+            } else {
+              text += 'バブル・選択・挿入ソートは O(n²) の方法で、データが2倍になると比較の回数は約4倍になります。';
+              if (algo === 'insert') text += '挿入ソートは、もともと整列に近い並びなら、比較が少なくて済みます。';
+            }
+          }
+          msg.innerHTML = text;
+        }
+
+        el.onclick = (ev) => {
+          const a = ev.target.closest('[data-a]');
+          const go = ev.target.closest('[data-go]');
+          if (a) { algo = a.dataset.a; step = 0; } else if (go) {
+            const max = RUN[algo]().length;
+            step = go.dataset.go === 'reset' ? 0 : go.dataset.go === 'back' ? Math.max(0, step - 1) : Math.min(max, step + 1);
+          } else return;
+          paint();
+        };
+        paint();
+      },
+    },
   };
 
   function html(id) {
