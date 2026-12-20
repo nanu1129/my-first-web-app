@@ -50,10 +50,15 @@ const Course = (() => {
     const isNew = doneUnits === 0 && answered === 0;
     const activePart = p.nextUnit ? AP.lessons.find((l) => l.units.some((u) => u.id === p.nextUnit.id)).partId : null;
 
+    // 広い画面(PC)では、今日のメニュー(左)と学習マップ(右)を並べる。狭い画面では上から順に積む
     $home().innerHTML = `
       ${isNew ? renderIntro() : ''}
+      <div class="home-grid">
+      <div class="home-main">
       ${renderToday(p)}
       ${renderDailyStrip()}
+      </div>
+      <div class="home-side">
       <div class="search-box">
         <input type="search" id="home-search" class="search-input" placeholder="教材・用語を検索(例: RAID、クリティカルパス、正規化)"
           aria-label="教材と用語を検索" autocomplete="off">
@@ -68,7 +73,9 @@ const Course = (() => {
           </select></label>` : ''}
       </div>
       ${Order.active() ? renderUdemyCard() : ''}
-      ${Order.parts().map((x) => renderPartCard(x, p.nextUnit, x.id === activePart || openParts.has(x.id))).join('')}`;
+      ${Order.parts().map((x) => renderPartCard(x, p.nextUnit, x.id === activePart || openParts.has(x.id))).join('')}
+      </div>
+      </div>`;
 
     // イベント
     $home().querySelectorAll('.uc-unit').forEach((b) => {
@@ -741,8 +748,17 @@ const Course = (() => {
     const { unit, part } = found;
     const cleared = Store.isUnitCleared(unit.id);
 
+    // 広い画面(PC)では、左に目次(読んでいる節に印が付く)、右に本文を並べる。狭い画面では目次は本文の中にだけ出す
     $lesson().innerHTML = `
       <div class="crumb"><button data-home>学習マップ</button> › ${esc(part.name)} › ${esc(unit.title)}</div>
+      <div class="lesson-layout">
+      <aside class="lesson-side" aria-label="このユニットの目次">
+        <p class="ls-part">${esc(part.name)}</p>
+        <p class="ls-title">${esc(unit.title)}</p>
+        <ol class="ls-toc">${unit.sections.map((sec, i) => `<li><button data-sec="${i}">${esc(sec.h)}</button></li>`).join('')}</ol>
+        <button class="btn btn-primary ls-check" data-check>確認テストへ →</button>
+        <p class="ls-meta">読了目安 約${unit.minutes}分 ・ ${unit.checks.length}問</p>
+      </aside>
       <article class="lesson-paper">
         <span class="lesson-part-tag">${esc(part.name)}</span>
         <h2 class="lesson-title">${esc(unit.title)}</h2>
@@ -763,20 +779,42 @@ const Course = (() => {
           <p>読み終えたら、一問一答で理解をチェックしましょう。<br>${Math.ceil(unit.checks.length * (AP.PASS_RATE))}問以上の正解でユニット完了です。</p>
           <button class="btn btn-primary" id="lesson-to-check">確認テストへ →</button>
         </div>
-      </article>`;
+      </article>
+      </div>`;
 
     $lesson().querySelector('[data-home]').addEventListener('click', App.goHome);
-    $lesson().querySelectorAll('.lesson-toc [data-sec]').forEach((b) => {
+    $lesson().querySelectorAll('.lesson-toc [data-sec], .lesson-side [data-sec]').forEach((b) => {
       b.addEventListener('click', () => {
         const el = document.getElementById(`sec-${b.dataset.sec}`);
         if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 80, behavior: 'smooth' });
       });
     });
     document.getElementById('lesson-to-check').addEventListener('click', () => startCheck(unit, part));
+    $lesson().querySelector('.lesson-side [data-check]').addEventListener('click', () => startCheck(unit, part));
     ArtPlayer.init($lesson());
     Widgets.init($lesson());
     App.show('lesson');
     window.scrollTo(0, 0);
+    watchSections();
+  }
+
+  // 横の目次で、いま読んでいる節に印を付ける(画面の上のほうに来た節を「いま読んでいる節」とみなす)
+  let sectionSpy = null;
+  function watchSections() {
+    if (sectionSpy) sectionSpy.disconnect();
+    sectionSpy = null;
+    const links = [...$lesson().querySelectorAll('.lesson-side [data-sec]')];
+    const mark = (i) => links.forEach((b) => {
+      const on = b.dataset.sec === String(i);
+      b.classList.toggle('is-current', on);
+      if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+    });
+    mark(0);
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    sectionSpy = new IntersectionObserver((entries) => {
+      entries.forEach((e) => { if (e.isIntersecting) mark(e.target.id.replace('sec-', '')); });
+    }, { rootMargin: '-90px 0px -60% 0px' });
+    $lesson().querySelectorAll('.lesson-section').forEach((s) => sectionSpy.observe(s));
   }
 
   function renderTable(t) {

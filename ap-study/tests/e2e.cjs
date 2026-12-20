@@ -250,6 +250,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const tocN = await page.locator('.lesson-toc [data-sec]').count();
     const secN = await page.locator('#view-lesson .lesson-section').count();
     ok(tocN === secN && tocN > 0, `${tag}: 教材の目次が全${secN}節を指している`);
+    ok(await page.evaluate(() => getComputedStyle(document.querySelector('#view-lesson .lesson-side')).display) === 'none', `${tag}: 横幅が1200px未満では横の目次を出さず、本文の中の目次を使う`);
     await page.locator('.lesson-toc [data-sec]').last().click();
     // なめらかなスクロールが終わるまで待つ(かかる時間はブラウザの版や距離で変わる)
     await page.waitForFunction(() => document.querySelector('#view-lesson .lesson-section:last-of-type').getBoundingClientRect().top < 300, null, { timeout: 4000 }).catch(() => {});
@@ -366,6 +367,101 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     });
     ok(ky.wrong && ky.enc && ky.msg.startsWith('両方そろいました'), `${tag}: 鍵えらびで、暗号化と署名の正しい鍵を選ぶと両方そろう`, ky);
     ok(await overflow(page) <= 0, `${tag}: 鍵えらびのある教材でも横はみ出しなし`);
+    // ---- ややこしい分野(第2弾)のハンズオン ----
+    const ovs = [];
+    // ページの置換え: 例題を進めると、4 のときに FIFO は 1、LRU は 2 を追い出し、最後に FIFO 6回・LRU 5回と出る
+    await page.evaluate(() => Course.openLesson('computer-3'));
+    await page.waitForSelector('#view-lesson [data-widget="page-replace"] .pr-table td');
+    const pr = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="page-replace"]');
+      const go = (g, n) => { for (let i = 0; i < n; i++) el.querySelector(`[data-go="${g}"]`).click(); };
+      const col = (t) => [...el.querySelectorAll('.pr-table tbody tr:not(.pr-res)')].map((tr) => tr.children[t + 1].textContent).join('');
+      go('next', 5);
+      const fifo5 = col(4);
+      el.querySelector('[data-a="lru"]').click();
+      const lru5 = col(4);
+      go('next', 2);
+      return { fifo5, lru5, end: el.querySelector('.hx-msg').textContent.includes('FIFO で6回、LRU で5回'), nextOff: el.querySelector('[data-go="next"]').disabled };
+    });
+    ok(pr.fifo5 === '423' && pr.lru5 === '143' && pr.end && pr.nextOff, `${tag}: ページの置換えで、FIFOは1・LRUは2を追い出し、最後に FIFO 6回・LRU 5回と出る`, pr);
+    ovs.push(await overflow(page));
+    // 日程の計算: 手順③で余裕とクリティカルパス。C を3日延ばすと、余裕(1日)を超えた2日分だけ全体が延びる
+    await page.evaluate(() => Course.openLesson('management-1'));
+    await page.waitForSelector('#view-lesson [data-widget="schedule"] .sc-table td');
+    const sc = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="schedule"]');
+      const total = () => el.querySelector('.sc-total b').textContent;
+      const slack = () => [...el.querySelectorAll('.sc-table tbody tr')].map((tr) => tr.lastElementChild.textContent).join('');
+      const cp = () => [...el.querySelectorAll('.sc-table tr.is-cp th')].map((th) => th.textContent).join('');
+      const first = { total: total(), slack: slack() };
+      el.querySelector('[data-s="2"]').click();
+      const s2 = { slack: slack(), cp: cp() };
+      for (let i = 0; i < 3; i++) el.querySelector('[data-k="C"][data-v="1"]').click();
+      return { first, s2, c8: total(), cp8: cp() };
+    });
+    ok(sc.first.total === '12日' && sc.first.slack === '?????' && sc.s2.slack === '00100' && sc.s2.cp === 'ABDE' && sc.c8 === '14日' && sc.cp8 === 'ACE',
+      `${tag}: 日程の計算で、余裕・クリティカルパスと、Cを3日延ばしたときの全体(14日)が正しい`, sc);
+    ovs.push(await overflow(page));
+    // 契約の形: 指示を出すのは、請負は請負人・派遣は派遣先。4問とも正しく選ぶと全部そろう
+    await page.evaluate(() => Course.openLesson('strategy-3'));
+    await page.waitForSelector('#view-lesson [data-widget="contract"] .ct-svg text');
+    const ct = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="contract"]');
+      const who = () => el.querySelector('.ct-facts dd').textContent;
+      const pick = (q, c) => el.querySelector(`[data-q="${q}"] [data-c="${c}"]`).click();
+      const out = { ukeoi: who() };
+      el.querySelector('[data-t="haken"]').click();
+      out.haken = who();
+      pick(0, 'jun');
+      out.wrong = el.querySelector('[data-q="0"]').classList.contains('is-ng');
+      [[0, 'ukeoi'], [1, 'jun'], [2, 'haken'], [3, 'haken']].forEach(([q, c]) => pick(q, c));
+      out.ok = el.querySelector('.hx-msg').classList.contains('is-ok');
+      out.sec = [...document.querySelectorAll('#view-lesson .lesson-section h3')].some((h) => h.textContent.startsWith('請負・準委任・派遣'));
+      return out;
+    });
+    ok(ct.ukeoi.startsWith('請負人') && ct.haken.startsWith('派遣先') && ct.wrong && ct.ok && ct.sec, `${tag}: 契約の形で、指示を出すのは請負=請負人・派遣=派遣先。4問とも正しく選ぶと全部そろう`, ct);
+    ovs.push(await overflow(page));
+    // 意思決定の基準: 例題はマクシミン=B・マクシマックス=C・ミニマックスリグレット=A。新しい表でも答えが決まる
+    await page.evaluate(() => Course.openLesson('strategy-4'));
+    await page.waitForSelector('#view-lesson [data-widget="decision"] .dc-table td');
+    const dc = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="decision"]');
+      const picked = () => [...el.querySelectorAll('.dc-table tbody tr:not(.dc-max)')].findIndex((tr) => tr.classList.contains('is-pick'));
+      const out = {};
+      ['maximin', 'maximax', 'regret'].forEach((r) => {
+        el.querySelector(`[data-r="${r}"]`).click();
+        el.querySelector('[data-reveal]').click();
+        out[r] = 'ABC'[picked()];
+      });
+      el.querySelector('[data-new]').click();
+      out.fresh = picked() === -1 && !el.querySelector('[data-ex]').hidden;
+      el.querySelector('[data-reveal]').click();
+      out.freshPick = picked() >= 0;
+      return out;
+    });
+    ok(dc.maximin === 'B' && dc.maximax === 'C' && dc.regret === 'A' && dc.fresh && dc.freshPick, `${tag}: 意思決定の基準で、例題の答え(B・C・A)が出て、新しい表でも練習できる`, dc);
+    ovs.push(await overflow(page));
+    // RAID: RAID5(4台)は3TBで、1台の故障なら無事・2台でデータを失う。RAID6 は2TBで、2台まで無事
+    await page.evaluate(() => Course.openLesson('computer-2'));
+    await page.waitForSelector('#view-lesson [data-widget="raid"] .rd-disk');
+    const rd = await page.evaluate(() => {
+      const el = document.querySelector('#view-lesson [data-widget="raid"]');
+      const msg = () => el.querySelector('.hx-msg').classList;
+      const state = () => (msg().contains('is-ng') ? 'lost' : msg().contains('is-ok') ? 'safe' : '-');
+      const disk = (i) => el.querySelector(`[data-i="${i}"]`).click();
+      const out = { cap5: el.querySelector('.rd-cap b').textContent };
+      disk(0); out.r5one = state();
+      disk(1); out.r5two = state();
+      el.querySelector('[data-l="6"]').click();
+      out.cap6 = el.querySelector('.rd-cap b').textContent;
+      disk(0); disk(1); out.r6two = state();
+      disk(2); out.r6three = state();
+      return out;
+    });
+    ok(rd.cap5 === '3TB' && rd.r5one === 'safe' && rd.r5two === 'lost' && rd.cap6 === '2TB' && rd.r6two === 'safe' && rd.r6three === 'lost',
+      `${tag}: RAIDで、使える容量(RAID5は3TB・RAID6は2TB)と、何台の故障まで耐えられるかが正しい`, rd);
+    ovs.push(await overflow(page));
+    ok(ovs.every((v) => v <= 0), `${tag}: ややこしい分野(第2弾)のハンズオンのある教材でも横はみ出しなし`, ovs);
     await ctx.close();
   }
   });
@@ -1600,6 +1696,52 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(await page.locator('.task-row[data-act="mock"]').count() === 0, `計画(${name}): 模試を受けたら、その週はもう出さない`);
     await ctx.close();
   }
+  });
+
+  // ---- W. 広い画面(PC): ホームは2列、教材は横に目次、成績は2列。画面を切り替えても、ほかの画面が混ざらない ----
+  await section('W', async () => {
+    const { ctx, page } = await newPage(browser, { width: 1440, height: 900 }, null, errors, 'wide');
+    await page.goto(BASE);
+    await page.waitForSelector('.today-card');
+    const shown = () => page.evaluate(() => [...document.querySelectorAll('main > .view')].filter((v) => getComputedStyle(v).display !== 'none').map((v) => v.id.replace('view-', '')).join(','));
+    const cols = (sel) => page.evaluate((s) => getComputedStyle(document.querySelector(s)).gridTemplateColumns.split(' ').length, sel);
+    const home = { shown: await shown(), cols: await cols('.home-grid'), main: await page.evaluate(() => Math.round(document.querySelector('main').getBoundingClientRect().width)) };
+    ok(home.shown === 'home' && home.cols === 2 && home.main > 1000, 'wide: ホームは今日のメニューと学習マップを2列に並べる', home);
+    ok(await overflow(page) <= 0, 'wide: ホームで横はみ出しなし');
+    await page.screenshot({ path: path.join(OUT, 'wide-home.png') });
+    await page.evaluate(() => Course.openLesson('database-3'));
+    await page.waitForSelector('#view-lesson .lesson-side [data-sec]');
+    const side = await page.evaluate(() => ({
+      side: getComputedStyle(document.querySelector('#view-lesson .lesson-side')).display,
+      inner: getComputedStyle(document.querySelector('#view-lesson .lesson-paper .lesson-toc')).display,
+      n: document.querySelectorAll('#view-lesson .lesson-side [data-sec]').length,
+      secs: document.querySelectorAll('#view-lesson .lesson-section').length,
+      cur: document.querySelector('#view-lesson .lesson-side .is-current').dataset.sec,
+    }));
+    ok(side.side === 'block' && side.inner === 'none' && side.n === side.secs && side.cur === '0', 'wide: 教材は横の目次に全節が並び、本文の中の目次は隠れる', side);
+    await page.locator('#view-lesson .lesson-side [data-sec="2"]').click();
+    await page.waitForFunction(() => Math.abs(document.getElementById('sec-2').getBoundingClientRect().top - 80) < 40, null, { timeout: 4000 }).catch(() => {});
+    await page.waitForFunction(() => document.querySelector('#view-lesson .lesson-side .is-current').dataset.sec === '2', null, { timeout: 3000 }).catch(() => {});
+    const moved = await page.evaluate(() => ({
+      top: Math.round(document.getElementById('sec-2').getBoundingClientRect().top),
+      cur: document.querySelector('#view-lesson .lesson-side .is-current').dataset.sec,
+      sideTop: Math.round(document.querySelector('#view-lesson .lesson-side').getBoundingClientRect().top),
+    }));
+    ok(Math.abs(moved.top - 80) < 40 && moved.cur === '2' && moved.sideTop >= 60 && moved.sideTop <= 110, 'wide: 横の目次を押すとその節へ移り、目次は画面についてくる', moved);
+    ok(await shown() === 'lesson' && await overflow(page) <= 0, 'wide: 教材だけが表示され、横はみ出しなし');
+    await page.screenshot({ path: path.join(OUT, 'wide-lesson.png') });
+    await page.locator('#view-lesson .lesson-side [data-check]').click();
+    await page.waitForSelector('#view-quiz .choice');
+    const quiz = { shown: await shown(), w: await page.evaluate(() => Math.round(document.querySelector('#view-quiz .quiz-shell').getBoundingClientRect().width)) };
+    ok(quiz.shown === 'quiz' && quiz.w <= 820, 'wide: 横の目次の「確認テストへ」で一問一答が始まり、問題は読みやすい幅に収まる', quiz);
+    await page.evaluate(() => App.navigate('stats'));
+    const stats = { shown: await shown(), cols: await cols('#view-stats') };
+    ok(stats.shown === 'stats' && stats.cols === 2, 'wide: 成績はパネルを2列に並べ、ほかの画面は混ざらない', stats);
+    ok(await overflow(page) <= 0, 'wide: 成績で横はみ出しなし');
+    const views = [];
+    for (const v of ['practice', 'exam', 'cards']) { await page.evaluate((x) => App.navigate(x), v); views.push(await shown()); }
+    ok(views.join(',') === 'practice,exam,cards', 'wide: 実践・模試・用語カードも、それぞれ1つの画面だけが表示される', views);
+    await ctx.close();
   });
 
   // ---- G. Service Worker: 2回目からはバージョン付きのファイルをキャッシュから読み、オフラインでも開ける ----

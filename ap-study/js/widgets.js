@@ -951,6 +951,533 @@ const Widgets = (() => {
         paint();
       },
     },
+
+    // ---- ページの置換え: FIFO と LRU で、どのページを追い出すかを1歩ずつ比べる ----
+    'page-replace': {
+      render(el) {
+        const SEQ = { ex: [1, 2, 3, 1, 4, 1, 2], more: [2, 3, 2, 1, 5, 2, 4, 5] };
+        const SLOTS = 3; // 主記憶の枠の数
+        const ALGO = {
+          fifo: { tab: '<b>FIFO</b><small>先に読み込んだ順</small>', order: '読み込んだ順', out: 'いちばん前に読み込んだ' },
+          lru: { tab: '<b>LRU</b><small>長く使っていない順</small>', order: '使った順', out: 'いちばん長く使われていない' },
+        };
+        let algo = 'fifo';
+        let seq = 'ex';
+        let step = 0; // いくつ目の参照まで進めたか(0 = まだ始めていない)
+
+        // 参照の列を最初から順にたどり、各時点の枠の中身と「追い出す順番」を記録する
+        function run(refs, a) {
+          const slots = [];
+          const order = []; // 先頭が、次に追い出されるページ
+          let faults = 0;
+          return refs.map((pg) => {
+            const hit = slots.includes(pg);
+            let out = null;
+            if (hit) {
+              // LRU は、使ったページを「いちばん最近使った」として列の最後へ動かす。FIFO は動かさない
+              if (a === 'lru') { order.splice(order.indexOf(pg), 1); order.push(pg); }
+            } else {
+              faults += 1;
+              if (slots.length < SLOTS) slots.push(pg);
+              else { out = order.shift(); slots[slots.indexOf(out)] = pg; }
+              order.push(pg);
+            }
+            return { pg, hit, out, faults, slots: slots.slice(), order: order.slice() };
+          });
+        }
+
+        el.innerHTML = `
+          <p class="widget-title">ページの置換え: 主記憶の枠は3つ。FIFO と LRU で、追い出すページを1歩ずつ比べよう</p>
+          <div class="hx-tabs is-grid">${Object.keys(ALGO).map((k) => `<button type="button" class="hx-tab" data-a="${k}">${ALGO[k].tab}</button>`).join('')}</div>
+          <p class="w-row-label">参照するページの順番</p>
+          <div class="hx-tabs is-grid"><button type="button" class="hx-tab" data-q="ex">1,2,3,1,4,1,2</button><button type="button" class="hx-tab" data-q="more">2,3,2,1,5,2,4,5</button></div>
+          <table class="pr-table"></table>
+          <p class="pr-legend"><span class="hx-nw"><span class="pr-f">●</span> ページフォールト(読み込む)</span>　<span class="hx-nw"><span class="pr-h">○</span> 主記憶にあった</span></p>
+          <div class="pr-queue"></div>
+          <div class="hx-tabs is-grid is-3">
+            <button type="button" class="hx-tab" data-go="reset">最初から</button>
+            <button type="button" class="hx-tab" data-go="back">◀ 戻る</button>
+            <button type="button" class="hx-tab" data-go="next">進む ▶</button>
+          </div>
+          <p class="hx-msg" aria-live="polite"></p>`;
+
+        function paint() {
+          const refs = SEQ[seq];
+          const log = run(refs, algo);
+          el.querySelectorAll('[data-a]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.a === algo)));
+          el.querySelectorAll('[data-q]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.q === seq)));
+          el.querySelector('[data-go="back"]').disabled = step === 0;
+          el.querySelector('[data-go="reset"]').disabled = step === 0;
+          el.querySelector('[data-go="next"]').disabled = step === refs.length;
+          // 表: 列 = 参照の順番、行 = 枠1〜3 と結果
+          const head = refs.map((pg, t) => `<th scope="col" class="${t === step - 1 ? 'is-cur' : t >= step ? 'is-future' : ''}">${pg}</th>`).join('');
+          const rows = [0, 1, 2].map((r) => `<tr><th scope="row">枠${r + 1}</th>${log.map((s, t) => {
+            if (t >= step) return '<td></td>';
+            const v = s.slots[r];
+            const fresh = !s.hit && v === s.pg;
+            return `<td class="${fresh ? 'is-new' : ''} ${t === step - 1 ? 'is-cur' : ''}">${v == null ? '' : v}</td>`;
+          }).join('')}</tr>`).join('');
+          const res = `<tr class="pr-res"><th scope="row">結果</th>${log.map((s, t) => `<td>${t >= step ? '' : s.hit ? '<span class="pr-h" aria-label="主記憶にあった">○</span>' : '<span class="pr-f" aria-label="ページフォールト">●</span>'}</td>`).join('')}</tr>`;
+          el.querySelector('.pr-table').innerHTML = `<thead><tr><th scope="col">参照</th>${head}</tr></thead><tbody>${rows}${res}</tbody>`;
+          // 追い出す順番(先頭が次に追い出されるページ)
+          const now = step ? log[step - 1] : null;
+          const order = now ? now.order : [];
+          el.querySelector('.pr-queue').innerHTML = `<p class="pr-ql">追い出す順番<small>${ALGO[algo].order}に並べる</small></p>
+            <ol class="pr-chips">${order.length ? order.map((pg, i) => `<li class="${i === 0 && order.length === SLOTS ? 'is-next' : ''}"><b>${pg}</b>${i === 0 && order.length === SLOTS ? '<small>次に追い出す</small>' : ''}</li>`).join('') : '<li class="is-empty">まだ空</li>'}</ol>`;
+          // 説明
+          const msg = el.querySelector('.hx-msg');
+          msg.classList.toggle('is-ok', step === refs.length);
+          if (!now) {
+            msg.innerHTML = '「進む ▶」を押して、ページを1つずつ参照してみよう。主記憶の枠は3つで、最初は空です。';
+            return;
+          }
+          let text;
+          if (now.hit) {
+            text = `ページ ${now.pg} は主記憶にある → フォールトは起きません。` + (algo === 'lru'
+              ? `LRU では、いま使った ${now.pg} を「いちばん最近使った」として、並びの最後に動かします。`
+              : 'FIFO では、使っても追い出す順番は変わりません。');
+          } else if (now.out == null) {
+            text = `ページ ${now.pg} は主記憶にない → <b>ページフォールト(${now.faults}回目)</b>。空いている枠に読み込みます。`;
+          } else {
+            text = `ページ ${now.pg} は主記憶にない → <b>ページフォールト(${now.faults}回目)</b>。枠がいっぱいなので、${ALGO[algo].out} <b>${now.out}</b> を追い出して、${now.pg} を読み込みます。`;
+          }
+          if (step === refs.length) {
+            const fifo = run(refs, 'fifo').pop().faults;
+            const lru = run(refs, 'lru').pop().faults;
+            text += `<br><b>最後まで進みました。ページフォールトは FIFO で${fifo}回、LRU で${lru}回です。</b>FIFO は使ったかどうかを見ないので、よく使うページでも古ければ追い出します。LRU は使うたびに並びを入れ替えるので、よく使うページが残りやすくなります。`;
+          }
+          msg.innerHTML = text;
+        }
+
+        el.onclick = (ev) => {
+          const a = ev.target.closest('[data-a]');
+          const q = ev.target.closest('[data-q]');
+          const go = ev.target.closest('[data-go]');
+          if (a) algo = a.dataset.a; // 方式を変えても、同じところまで進めたまま比べられるようにする
+          else if (q) { seq = q.dataset.q; step = 0; } else if (go) {
+            const max = SEQ[seq].length;
+            step = go.dataset.go === 'reset' ? 0 : go.dataset.go === 'back' ? Math.max(0, step - 1) : Math.min(max, step + 1);
+          } else return;
+          paint();
+        };
+        paint();
+      },
+    },
+
+    // ---- 日程の計算: 作業の日数を変えて、最早開始・最遅開始・余裕とクリティカルパスを確かめる ----
+    schedule: {
+      render(el) {
+        const d = { A: 3, B: 4, C: 5, D: 2, E: 3 };
+        const KS = ['A', 'B', 'C', 'D', 'E'];
+        const PRE = { A: [], B: ['A'], C: ['A'], D: ['B'], E: ['C', 'D'] };
+        const NEXT = { A: ['B', 'C'], B: ['D'], C: ['E'], D: ['E'], E: [] };
+        // アローダイアグラム: 結合点①〜⑤の位置と、作業(矢印)の両端・日数の文字の位置
+        const NODE = [null, [22, 104], [100, 104], [178, 42], [252, 104], [318, 104]];
+        const EDGE = { A: [1, 2], B: [2, 3], C: [2, 4], D: [3, 4], E: [4, 5] };
+        const LBL = { A: [61, 96, 'middle'], B: [132, 66, 'end'], C: [176, 96, 'middle'], D: [222, 66, 'start'], E: [285, 96, 'middle'] };
+        const STEPS = ['<b>① 最早開始</b><small>前から足す</small>', '<b>② 最遅開始</b><small>後ろから引く</small>', '<b>③ 余裕</b><small>最遅 − 最早</small>'];
+        let step = 0;
+
+        function calc() {
+          const es = {};
+          const ls = {};
+          KS.forEach((k) => { es[k] = PRE[k].length ? Math.max(...PRE[k].map((p) => es[p] + d[p])) : 0; });
+          const total = Math.max(...KS.map((k) => es[k] + d[k]));
+          [...KS].reverse().forEach((k) => { ls[k] = (NEXT[k].length ? Math.min(...NEXT[k].map((n) => ls[n])) : total) - d[k]; });
+          const fl = {};
+          KS.forEach((k) => { fl[k] = ls[k] - es[k]; });
+          return { es, ls, fl, total };
+        }
+
+        el.innerHTML = `
+          <p class="widget-title">日程の計算: 手順どおりに最早開始・最遅開始・余裕を求め、クリティカルパスを見つけよう</p>
+          <div class="hx-tabs is-grid is-3">${STEPS.map((s, i) => `<button type="button" class="hx-tab" data-s="${i}">${s}</button>`).join('')}</div>
+          <svg class="hx-svg sc-svg" viewBox="0 0 340 140" role="img" aria-label="アローダイアグラム: 作業Aの後にBとCを並行して行い、Bの後にD、CとDの両方が終わったらEを行う"></svg>
+          <p class="sc-total"></p>
+          <table class="sc-table"></table>
+          <p class="hx-msg" aria-live="polite"></p>
+          <p class="widget-note">− / + で作業の日数を変えられます。クリティカルパス上の作業と、余裕のある作業(最初は C)を短くしたときで、全体の日数がどう変わるか比べてみよう。</p>`;
+
+        function paint() {
+          const { es, ls, fl, total } = calc();
+          const cp = (k) => fl[k] === 0;
+          el.querySelectorAll('[data-s]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.s) === step)));
+          // 図: 矢印は結合点の円の縁から縁へ引く
+          const R = 12;
+          const edges = KS.map((k) => {
+            const [a, b] = EDGE[k];
+            const [x1, y1] = NODE[a];
+            const [x2, y2] = NODE[b];
+            const ang = Math.atan2(y2 - y1, x2 - x1);
+            const sx = x1 + R * Math.cos(ang);
+            const sy = y1 + R * Math.sin(ang);
+            const tx = x2 - (R + 1) * Math.cos(ang);
+            const ty = y2 - (R + 1) * Math.sin(ang);
+            const hd = (t) => `${(tx - 9 * Math.cos(ang + t)).toFixed(1)},${(ty - 9 * Math.sin(ang + t)).toFixed(1)}`;
+            const [lx, ly, anc] = LBL[k];
+            const on = step === 2 && cp(k) ? 'is-cp' : '';
+            return `<g class="sc-edge ${on}"><line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${tx.toFixed(1)}" y2="${ty.toFixed(1)}"/><polygon points="${tx.toFixed(1)},${ty.toFixed(1)} ${hd(-0.45)} ${hd(0.45)}"/></g>
+              <text class="sc-lbl ${on}" x="${lx}" y="${ly}" text-anchor="${anc}">${k} ${d[k]}日</text>`;
+          }).join('');
+          // 手順1では合流点(④)、手順2では分かれ道(②)に印を付ける
+          const mark = step === 0 ? [4, '合流 → 遅いほう'] : step === 1 ? [2, '分かれ道 → 早いほう'] : null;
+          const nodes = NODE.map((p, i) => (p ? `<g class="sc-node ${mark && mark[0] === i ? 'is-mark' : ''}"><circle cx="${p[0]}" cy="${p[1]}" r="${R}"/><text x="${p[0]}" y="${p[1] + 4.5}" text-anchor="middle">${i}</text></g>` : '')).join('');
+          const note = mark ? `<text class="sc-note" x="${NODE[mark[0]][0]}" y="134" text-anchor="middle">${mark[1]}</text>` : '';
+          el.querySelector('.sc-svg').innerHTML = edges + nodes + note;
+          el.querySelector('.sc-total').innerHTML = `全体の日数: <b>${total}日</b>`;
+          // 表: 手順が進むにつれて、最早 → 最遅 → 余裕 の列が埋まる
+          const cell = (v, need) => (step >= need ? v : '<span class="sc-q">?</span>');
+          el.querySelector('.sc-table').innerHTML = `<thead><tr><th scope="col">作業</th><th scope="col">日数</th>${['最早', '最遅', '余裕'].map((h, i) => `<th scope="col" class="${i === step ? 'is-focus' : ''}">${h}</th>`).join('')}</tr></thead>
+            <tbody>${KS.map((k) => `<tr class="${step === 2 && cp(k) ? 'is-cp' : ''}"><th scope="row">${k}</th>
+              <td class="sc-d"><span class="sc-step"><button type="button" data-k="${k}" data-v="-1" aria-label="作業${k}を1日短くする" ${d[k] <= 1 ? 'disabled' : ''}>−</button><b>${d[k]}</b><button type="button" data-k="${k}" data-v="1" aria-label="作業${k}を1日長くする" ${d[k] >= 9 ? 'disabled' : ''}>+</button></span></td>
+              <td class="${step === 0 ? 'is-focus' : ''}">${es[k]}</td><td class="${step === 1 ? 'is-focus' : ''}">${cell(ls[k], 1)}</td><td class="${step === 2 ? 'is-focus' : ''}">${cell(fl[k], 2)}</td></tr>`).join('')}</tbody>`;
+          // 説明(いまの日数で計算した数字を使う)
+          const msg = el.querySelector('.hx-msg');
+          msg.classList.toggle('is-ok', step === 2);
+          if (step === 0) {
+            msg.innerHTML = `前から足していきます。B と C は、A が終わる ${es.B}日後から始められます。D は、B が終わる ${es.B}+${d.B}=${es.D}日後から。E は C(${es.C}+${d.C}=${es.C + d.C}日後に終わる)と D(${es.D}+${d.D}=${es.D + d.D}日後に終わる)の<b>両方を待つので、遅いほうの ${es.E}</b>。全体は ${es.E}+${d.E}=<b>${total}日</b>です。`;
+          } else if (step === 1) {
+            msg.innerHTML = `後ろから引いていきます。E は ${total}−${d.E}=${ls.E}日後までに始めればよい。D は ${ls.E}−${d.D}=${ls.D}、C は ${ls.E}−${d.C}=${ls.C}、B は ${ls.D}−${d.B}=${ls.B}。A は B(${ls.B})と C(${ls.C})の<b>両方に間に合う必要があるので、早いほうの ${Math.min(ls.B, ls.C)}</b>。そこから A の${d.A}日を引いて ${ls.A} です。`;
+          } else {
+            const paths = [['A', 'B', 'D', 'E'], ['A', 'C', 'E']].filter((p) => p.every(cp)).map((p) => p.join('→'));
+            const slack = KS.filter((k) => !cp(k));
+            msg.innerHTML = `余裕 = 最遅 − 最早。余裕が0の作業をつないだ <b>${paths.join(' と ')}</b> がクリティカルパスです(全体 ${total}日)。`
+              + (slack.length
+                ? `${slack.join('・')} には${fl[slack[0]]}日の余裕があり、${fl[slack[0]]}日までなら遅れても全体は遅れません。`
+                : '経路が2本ともクリティカルパスなので、どの作業が遅れても全体が遅れます。');
+          }
+        }
+
+        el.onclick = (ev) => {
+          const s = ev.target.closest('[data-s]');
+          const v = ev.target.closest('[data-v]');
+          if (s) step = Number(s.dataset.s);
+          else if (v) d[v.dataset.k] = Math.min(9, Math.max(1, d[v.dataset.k] + Number(v.dataset.v)));
+          else return;
+          paint();
+          // 日数のボタンを押したあとも、キーボードの位置が失われないようにする
+          if (v) { const again = el.querySelector(`[data-k="${v.dataset.k}"][data-v="${v.dataset.v}"]`); if (again && !again.disabled) again.focus(); }
+        };
+        paint();
+      },
+    },
+
+    // ---- 契約の形: 請負・準委任・派遣で、だれが働く人に指示を出すか・完成の責任があるかを比べる ----
+    contract: {
+      render(el) {
+        const T = {
+          ukeoi: {
+            name: '請負', deal: '請負契約', left: ['注文者', '仕事を頼む会社'], right: ['請負人', '引き受ける会社'], worker: '請負人の社員', cmd: 'right',
+            facts: [['指示を出す人', '請負人(引き受けた会社)'], ['完成の責任', 'ある。完成しないと報酬を請求できない'], ['報酬の対象', '仕事の完成(成果物)']],
+          },
+          jun: {
+            name: '準委任', deal: '準委任契約', left: ['委託者', '仕事を頼む会社'], right: ['受託者', '引き受ける会社'], worker: '受託者の社員', cmd: 'right',
+            facts: [['指示を出す人', '受託者(引き受けた会社)'], ['完成の責任', 'ない。ただし、専門家として注意深く作業する義務(善管注意義務)はある'], ['報酬の対象', '作業をきちんと行うこと']],
+          },
+          haken: {
+            name: '派遣', deal: '労働者派遣契約', left: ['派遣先', '受け入れる会社'], right: ['派遣元', '送り出す会社'], worker: '派遣労働者', cmd: 'left',
+            facts: [['指示を出す人', '派遣先(受け入れた会社)'], ['完成の責任', 'ない'], ['報酬の対象', '働いた時間に応じた料金']],
+          },
+        };
+        const QS = [
+          { s: '成果物が完成しなければ、報酬を請求できない', a: 'ukeoi', why: '請負は「仕事の完成」に報酬を払う契約です。完成させる責任があるのは、3つの中で請負だけです。' },
+          { s: '約束した作業をきちんと行えば、システムが完成しなくても報酬を請求できる', a: 'jun', why: '準委任は「作業をきちんと行うこと」に報酬を払う契約で、完成の責任はありません。' },
+          { s: '働く人を雇っている会社と、その人に作業の指示を出す会社が別々', a: 'haken', why: '派遣では、雇うのは派遣元、指示を出すのは派遣先です。請負と準委任では、雇っている会社が指示も出します。' },
+          { s: '契約は請負なのに、注文者が働く人に毎日直接指示している。この働き方の実態は、どの契約と同じ?', a: 'haken', why: 'これが偽装請負です。受け入れた側が直接指示を出すのは派遣と同じ形で、派遣のルールを守らずに行うので違法になります。' },
+        ];
+        const HINT = {
+          ukeoi: '請負は「仕事の完成」に報酬を払う契約です。働く人に指示を出すのは、引き受けた会社(請負人)です。',
+          jun: '準委任は「作業をきちんと行うこと」に報酬を払う契約です。完成の責任はなく、指示を出すのは引き受けた会社です。',
+          haken: '派遣は、働く人を受け入れる契約です。指示を出すのは受け入れた会社(派遣先)で、完成の責任はありません。',
+        };
+        let cur = 'ukeoi';
+        const got = {}; // 問題ごとに選んだ答え
+
+        function diagram(t) {
+          const box = (x, [role, sub]) => `<rect class="ct-box" x="${x}" y="8" width="110" height="50" rx="10"/><text class="ct-role" x="${x + 55}" y="31" text-anchor="middle">${role}</text><text class="ct-sub" x="${x + 55}" y="49" text-anchor="middle">${sub}</text>`;
+          const arrow = (x1, y1, x2, y2, cls, head) => {
+            const ang = Math.atan2(y2 - y1, x2 - x1);
+            const hd = (a) => `${(x2 - 9 * Math.cos(ang + a)).toFixed(1)},${(y2 - 9 * Math.sin(ang + a)).toFixed(1)}`;
+            return `<g class="${cls}"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>${head ? `<polygon points="${x2},${y2} ${hd(-0.45)} ${hd(0.45)}"/>` : ''}</g>`;
+          };
+          const right = t.cmd === 'right';
+          return `${box(4, t.left)}${box(226, t.right)}
+            <rect class="ct-box is-worker" x="112" y="120" width="116" height="48" rx="10"/>
+            <text class="ct-role" x="170" y="142" text-anchor="middle">働く人</text><text class="ct-sub" x="170" y="160" text-anchor="middle">${t.worker}</text>
+            <line class="ct-deal" x1="114" y1="33" x2="226" y2="33"/><text class="ct-deallbl" x="170" y="26" text-anchor="middle">${t.deal}</text>
+            ${arrow(262, 58, 207, 118, right ? 'ct-cmd' : 'ct-emp', right)}
+            <text class="ct-lbl" x="254" y="86">雇用</text>${right ? '<text class="ct-lbl is-cmd" x="254" y="104">指揮命令</text>' : ''}
+            ${arrow(78, 58, 133, 118, right ? 'ct-ng' : 'ct-cmd', !right)}
+            ${right
+              ? '<text class="ct-x" x="105.5" y="94" text-anchor="middle">✕</text><text class="ct-lbl is-ng" x="78" y="78" text-anchor="end">直接の指示は</text><text class="ct-lbl is-ng" x="80" y="96" text-anchor="end">できない</text>'
+              : '<text class="ct-lbl is-cmd" x="90" y="92" text-anchor="end">指揮命令</text>'}`;
+        }
+
+        el.innerHTML = `
+          <p class="widget-title">契約の形: 請負・準委任・派遣で、だれが働く人に指示を出すかを見比べよう</p>
+          <div class="hx-tabs is-grid is-3">${Object.keys(T).map((k) => `<button type="button" class="hx-tab" data-t="${k}">${T[k].name}</button>`).join('')}</div>
+          <svg class="hx-svg ct-svg" viewBox="0 0 340 176" role="img" aria-label="契約する2つの会社と、働く人の関係の図"></svg>
+          <dl class="ct-facts"></dl>
+          <p class="w-row-label">この説明は、どの契約のもの?</p>
+          <div class="hx-rows">${QS.map((q, i) => `
+            <div class="hx-row" data-q="${i}">
+              <div class="hx-row-head"><b>${i + 1}</b><span>${q.s}</span></div>
+              <div class="hx-tabs is-grid is-3">${Object.keys(T).map((k) => `<button type="button" class="hx-tab" data-c="${k}">${T[k].name}</button>`).join('')}</div>
+              <p class="hx-why" hidden></p>
+            </div>`).join('')}
+          </div>
+          <p class="hx-msg" aria-live="polite"></p>`;
+
+        function paint() {
+          const t = T[cur];
+          el.querySelectorAll('[data-t]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.t === cur)));
+          el.querySelector('.ct-svg').innerHTML = diagram(t);
+          el.querySelector('.ct-svg').setAttribute('aria-label', `${t.deal}の図: ${t.left[0]}と${t.right[0]}が契約し、働く人を雇うのは${t.right[0]}。働く人に指示を出すのは${t.cmd === 'right' ? t.right[0] : t.left[0]}`);
+          el.querySelector('.ct-facts').innerHTML = t.facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+          QS.forEach((q, i) => {
+            const row = el.querySelector(`[data-q="${i}"]`);
+            const pick = got[i];
+            const right = pick === q.a;
+            row.classList.toggle('is-ok', Boolean(pick) && right);
+            row.classList.toggle('is-ng', Boolean(pick) && !right);
+            row.querySelectorAll('[data-c]').forEach((b) => {
+              b.classList.toggle('is-right', right && b.dataset.c === pick);
+              b.classList.toggle('is-wrong', !right && b.dataset.c === pick);
+            });
+            const why = row.querySelector('.hx-why');
+            why.hidden = !pick;
+            if (pick) why.innerHTML = right ? `<b class="hx-good">✓ 正解。</b>${q.why}` : `<b class="hx-bad">✗ ちがいます。</b>${HINT[pick]}`;
+          });
+          const n = QS.filter((q, i) => got[i] === q.a).length;
+          const msg = el.querySelector('.hx-msg');
+          msg.classList.toggle('is-ok', n === QS.length);
+          msg.innerHTML = n === QS.length
+            ? '<b>全部そろいました。</b>見分けるポイントは2つです。完成の責任があるのは請負だけ。働く人に直接指示を出せるのは派遣先だけ(請負・準委任で注文者が直接指示すると、偽装請負になる)。'
+            : Object.keys(got).length ? `${QS.length}つ中 ${n}つ 正解` : '上の図で3つの契約を見比べてから、1〜4の説明がどの契約のものかを選んでください。';
+        }
+
+        el.onclick = (ev) => {
+          const t = ev.target.closest('[data-t]');
+          const c = ev.target.closest('[data-c]');
+          if (t) cur = t.dataset.t;
+          else if (c) got[c.closest('[data-q]').dataset.q] = c.dataset.c;
+          else return;
+          paint();
+        };
+        paint();
+      },
+    },
+
+    // ---- 意思決定の基準: 利得表を見て、考え方ごとに選ぶ案を当てる ----
+    decision: {
+      render(el) {
+        const EX = [[50, 30, -10], [40, 25, 10], [80, 20, -30]]; // 例題の利得表(案A〜C × 需要が多い・ふつう・少ない)
+        const NAMES = ['A', 'B', 'C'];
+        const RULE = {
+          maximin: { tab: '<b>マクシミン</b><small>最悪の場合どうしを比べる</small>', col: '最悪', hint: 'マクシミンは、各案の「いちばん悪い場合」だけを見て、その中で最も大きい案を選びます。' },
+          maximax: { tab: '<b>マクシマックス</b><small>最良の場合どうしを比べる</small>', col: '最良', hint: 'マクシマックスは、各案の「いちばん良い場合」だけを見て、その中で最も大きい案を選びます。' },
+          regret: { tab: '<b>ミニマックスリグレット</b><small>後悔の大きさを比べる</small>', col: '後悔の<br>最大', hint: 'ミニマックスリグレットは、列ごとに「その列の最大 − その案の利得」(後悔)を出し、各案の後悔の最大値が最も小さい案を選びます。' },
+        };
+        let table = EX;
+        let rule = 'maximin';
+        let st = {}; // 考え方ごとに { pick: 選んだ案, shown: 答えを見せたか }
+        const fmt = (v) => (v < 0 ? `−${-v}` : String(v));
+
+        // 考え方ごとに、各案の「比べる値」と、選ぶ案を求める
+        function solve(tb, r) {
+          const colMax = [0, 1, 2].map((j) => Math.max(...tb.map((row) => row[j])));
+          const regret = tb.map((row) => row.map((v, j) => colMax[j] - v));
+          const key = r === 'maximin' ? tb.map((row) => Math.min(...row))
+            : r === 'maximax' ? tb.map((row) => Math.max(...row))
+              : regret.map((row) => Math.max(...row));
+          const best = r === 'regret' ? Math.min(...key) : Math.max(...key);
+          return { colMax, regret, key, pick: key.indexOf(best), unique: key.filter((k) => k === best).length === 1 };
+        }
+        // 練習用の利得表を作る(考え方ごとに選ぶ案が1つに決まり、できれば3つとも違う案になるもの)
+        function randomTable() {
+          let fallback = null;
+          for (let n = 0; n < 400; n++) {
+            const tb = NAMES.map(() => [0, 1, 2].map(() => 10 * (Math.floor(Math.random() * 13) - 4)));
+            const s = Object.keys(RULE).map((r) => solve(tb, r));
+            if (!s.every((x) => x.unique)) continue;
+            if (new Set(s.map((x) => x.pick)).size === 3) return tb;
+            fallback = fallback || tb;
+          }
+          return fallback || EX;
+        }
+
+        el.innerHTML = `
+          <p class="widget-title">意思決定の基準: 考え方ごとに、選ぶ案を当ててみよう</p>
+          <div class="hx-tabs is-grid dc-rules">${Object.keys(RULE).map((r) => `<button type="button" class="hx-tab" data-r="${r}">${RULE[r].tab}</button>`).join('')}</div>
+          <p class="dc-cap">利得表(単位: 万円)。将来、需要がどうなるかの確率は分からない</p>
+          <table class="dc-table"></table>
+          <p class="w-row-label">この考え方で選ぶ案は?</p>
+          <div class="hx-tabs is-grid is-3">${NAMES.map((n, i) => `<button type="button" class="hx-tab" data-p="${i}">案${n}</button>`).join('')}</div>
+          <p class="hx-msg" aria-live="polite"></p>
+          <div class="hx-tabs hx-after">
+            <button type="button" class="hx-tab" data-reveal>答えと計算を見る</button>
+            <button type="button" class="hx-tab" data-new>新しい表で練習</button>
+            <button type="button" class="hx-tab" data-ex>例題の表に戻す</button>
+          </div>`;
+
+        function paint() {
+          const s = solve(table, rule);
+          const my = st[rule] || {};
+          const shown = Boolean(my.shown);
+          el.querySelectorAll('[data-r]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.r === rule)));
+          el.querySelector('[data-ex]').hidden = table === EX;
+          el.querySelectorAll('[data-p]').forEach((b) => {
+            const i = Number(b.dataset.p);
+            b.classList.toggle('is-right', shown && i === s.pick); // 答えを見せたら、正しい案に印を付ける
+            b.classList.toggle('is-wrong', my.pick === i && i !== s.pick);
+          });
+          // 表: 答えを見せたら、比べた値(各案の最悪・最良・後悔の最大)に印を付ける
+          const isKey = (i, j) => shown && (rule === 'regret' ? s.regret[i][j] === s.key[i] : table[i][j] === s.key[i]);
+          const maxRow = rule === 'regret' ? `<tr class="dc-max"><th scope="row">列の最大</th>${s.colMax.map((v) => `<td>${fmt(v)}</td>`).join('')}<td></td></tr>` : '';
+          el.querySelector('.dc-table').innerHTML = `<thead>
+              <tr><th scope="col" rowspan="2">案</th><th scope="colgroup" colspan="3">需要が</th><th scope="col" rowspan="2" class="dc-keyh">${RULE[rule].col}</th></tr>
+              <tr><th scope="col">多い</th><th scope="col">ふつう</th><th scope="col">少ない</th></tr>
+            </thead>
+            <tbody>${maxRow}${table.map((row, i) => `<tr class="${shown && i === s.pick ? 'is-pick' : ''}"><th scope="row">${NAMES[i]}</th>${row.map((v, j) => `<td class="${isKey(i, j) ? 'is-key' : ''}">${fmt(v)}${shown && rule === 'regret' ? `<small>後悔 ${s.regret[i][j]}</small>` : ''}</td>`).join('')}<td class="dc-keyv">${shown ? fmt(s.key[i]) : '<span class="sc-q">?</span>'}</td></tr>`).join('')}</tbody>`;
+          // 説明
+          const msg = el.querySelector('.hx-msg');
+          const list = s.key.map((k, i) => `${NAMES[i]} ${fmt(k)}`).join('、');
+          const how = rule === 'maximin'
+            ? `各案の最悪の利得は ${list}。その中で最も大きい<b>案${NAMES[s.pick]}</b>を選びます(悪くてもこれだけは得られる、という慎重な選び方)。`
+            : rule === 'maximax'
+              ? `各案の最良の利得は ${list}。その中で最も大きい<b>案${NAMES[s.pick]}</b>を選びます(うまくいけばいちばん得をする、という楽観的な選び方)。`
+              : `列ごとの最大(${s.colMax.map(fmt).join('・')})から各案の利得を引いて、後悔(機会損失)を出します。各案の後悔の最大は ${list}。その中で最も小さい<b>案${NAMES[s.pick]}</b>を選びます。`;
+          msg.classList.toggle('is-ok', shown);
+          if (shown) msg.innerHTML = (my.pick === s.pick && !my.peek ? '<b class="hx-good">✓ 正解。</b>' : '') + how;
+          else if (my.pick != null) msg.innerHTML = `<b class="hx-bad">✗ ちがいます。</b>${RULE[rule].hint}もう一度選ぶか、「答えと計算を見る」を押してください。`;
+          else msg.innerHTML = `${RULE[rule].hint}どの案になるか予想して、案を選んでください。`;
+        }
+
+        el.onclick = (ev) => {
+          const r = ev.target.closest('[data-r]');
+          const p = ev.target.closest('[data-p]');
+          if (r) rule = r.dataset.r;
+          else if (p) {
+            const my = st[rule] || (st[rule] = {});
+            if (my.shown) return; // 答えを見たあとは、選び直さない
+            my.pick = Number(p.dataset.p);
+            if (my.pick === solve(table, rule).pick) my.shown = true;
+          } else if (ev.target.closest('[data-reveal]')) {
+            const my = st[rule] || (st[rule] = {});
+            if (!my.shown) { my.shown = true; my.peek = true; }
+          } else if (ev.target.closest('[data-new]')) { table = randomTable(); st = {}; } else if (ev.target.closest('[data-ex]')) { table = EX; st = {}; } else return;
+          paint();
+        };
+        paint();
+      },
+    },
+
+    // ---- RAID: レベルと台数を変え、ディスクを故障させて、使える容量とデータが残るかを確かめる ----
+    raid: {
+      render(el) {
+        const LV = {
+          0: { tab: '<b>RAID0</b><small>ストライピング</small>', min: 2, max: 6, cap: (n) => n, rule: '台数 × 1TB', f: (n) => `${n} × 1TB`, tol: 0,
+            start: 'RAID0 は、データを分けて全部のディスクに書くので速いのですが、予備の情報(冗長性)がありません。ディスクを1台押して、故障させてみよう。' },
+          1: { tab: '<b>RAID1</b><small>ミラーリング</small>', min: 2, max: 2, cap: () => 1, rule: '1台分(2台に同じデータを書く)', f: () => '', tol: 1,
+            start: 'RAID1 は、2台に同じデータを書きます(ミラーリング)。片方を押して、故障させてみよう。' },
+          5: { tab: '<b>RAID5</b><small>分散パリティ</small>', min: 3, max: 6, cap: (n) => n - 1, rule: '(台数 − 1) × 1TB', f: (n) => `(${n} − 1) × 1TB`, tol: 1,
+            start: 'RAID5 は、データ(D)と復元用のパリティ(P)を全部のディスクに分散して書きます。1台を故障させてみよう。次に2台目も。' },
+          6: { tab: '<b>RAID6</b><small>二重パリティ</small>', min: 4, max: 6, cap: (n) => n - 2, rule: '(台数 − 2) × 1TB', f: (n) => `(${n} − 2) × 1TB`, tol: 2,
+            start: 'RAID6 は、2種類のパリティ(P・Q)を分散して書きます。何台まで故障に耐えられるか、試してみよう。' },
+        };
+        let lv = 5;
+        let n = 4;
+        const broken = new Set();
+
+        // ディスクごとに、3段分のブロック(D = データ、P・Q = パリティ)を並べる
+        function layout() {
+          const disks = Array.from({ length: n }, () => []);
+          let no = 1;
+          for (let s = 0; s < 3; s++) {
+            const p = lv === 5 || lv === 6 ? (((n - 1 - s) % n) + n) % n : -1;
+            const q = lv === 6 ? (((n - 2 - s) % n) + n) % n : -1;
+            if (lv === 1) { disks.forEach((dk) => dk.push({ t: 'd', s: `D${s + 1}` })); continue; }
+            for (let i = 0; i < n; i++) {
+              if (i === p) disks[i].push({ t: 'p', s: 'P' });
+              else if (i === q) disks[i].push({ t: 'p', s: 'Q' });
+              else disks[i].push({ t: 'd', s: `D${no++}` });
+            }
+          }
+          return disks;
+        }
+
+        el.innerHTML = `
+          <p class="widget-title">RAID: ディスクを故障させて、データが残るか、使える容量はどれだけかを確かめよう</p>
+          <p class="widget-note rd-premise">ディスク1台の容量は1TBとします。ディスクを押すと故障させられます(もう一度押すと直る)。</p>
+          <div class="hx-tabs is-grid">${[0, 1, 5, 6].map((k) => `<button type="button" class="hx-tab" data-l="${k}">${LV[k].tab}</button>`).join('')}</div>
+          <div class="rd-count"><span>ディスク</span><button type="button" data-n="-1" aria-label="ディスクを1台減らす">−</button><b></b><button type="button" data-n="1" aria-label="ディスクを1台増やす">+</button><small></small></div>
+          <div class="rd-disks"></div>
+          <div class="rd-cap"></div>
+          <p class="hx-msg" aria-live="polite"></p>`;
+
+        function paint() {
+          const L = LV[lv];
+          el.querySelectorAll('[data-l]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.l) === lv)));
+          el.querySelector('.rd-count b').textContent = `${n}台`;
+          el.querySelector('[data-n="-1"]').disabled = n <= L.min;
+          el.querySelector('[data-n="1"]').disabled = n >= L.max;
+          el.querySelector('.rd-count small').textContent = lv === 1 ? '(RAID1 は2台で組む)' : `(${L.min}〜${L.max}台)`;
+          const k = broken.size;
+          const lost = k > L.tol;
+          const disks = layout();
+          const box = el.querySelector('.rd-disks');
+          box.style.setProperty('--n', n);
+          box.classList.toggle('is-lost', lost);
+          box.innerHTML = disks.map((blks, i) => {
+            const bad = broken.has(i);
+            return `<button type="button" class="rd-disk ${bad ? 'is-broken' : ''}" data-i="${i}" aria-pressed="${bad}" aria-label="ディスク${i + 1}${bad ? '(故障中。押すと直る)' : '(押すと故障させる)'}">
+              <span class="rd-no">${bad ? '故障' : `#${i + 1}`}</span>
+              ${blks.map((b) => `<span class="rd-b is-${b.t}">${b.s}</span>`).join('')}
+            </button>`;
+          }).join('');
+          const cap = L.cap(n);
+          const eff = Math.round((cap / n) * 100);
+          el.querySelector('.rd-cap').innerHTML = `<div>使える容量 = <span class="hx-nw">${L.rule}</span></div><div class="rd-calc">= ${L.f(n) ? `<span class="hx-nw">${L.f(n)}</span> = ` : ''}<b>${cap}TB</b></div><div class="rd-eff">容量効率 ${eff === (cap / n) * 100 ? '' : '約'}${eff}%(${n}台分のうち${cap}台分)</div>`;
+          const msg = el.querySelector('.hx-msg');
+          msg.classList.toggle('is-ok', k > 0 && !lost);
+          msg.classList.toggle('is-ng', lost);
+          const which = [...broken].sort((a, b) => a - b).map((i) => `#${i + 1}`).join('・');
+          if (k === 0) msg.innerHTML = L.start;
+          else if (lost) {
+            msg.innerHTML = '<b>データを失いました。</b>' + (lv === 0
+              ? 'RAID0 には予備の情報がないので、1台壊れただけで、そのディスクにあった部分が欠けてしまいます。'
+              : lv === 1 ? '2台とも壊れると、同じデータを持つディスクが残っていません。'
+                : lv === 5 ? 'RAID5 で復元できるのは1台の故障まで。2台同時に壊れると、パリティだけでは計算できません。'
+                  : 'RAID6 で耐えられるのは2台の故障まで。3台壊れると元に戻せません。');
+          } else if (lv === 1) msg.innerHTML = `ディスク${which}が故障しても、<b>まだ無事です</b>。もう1台に同じデータがあります。`;
+          else {
+            const left = L.tol - k;
+            msg.innerHTML = `ディスク${which}が故障しても、<b>まだ無事です</b>。失われた部分は、残りのディスクのデータとパリティから計算して復元できます。`
+              + (left ? `あと${left}台までなら耐えられます。` : 'ただし、あと1台壊れるとデータを失います。');
+          }
+        }
+
+        el.onclick = (ev) => {
+          const l = ev.target.closest('[data-l]');
+          const c = ev.target.closest('[data-n]');
+          const dk = ev.target.closest('[data-i]');
+          if (l) {
+            lv = Number(l.dataset.l);
+            n = Math.min(LV[lv].max, Math.max(LV[lv].min, n));
+            broken.clear();
+          } else if (c) {
+            n = Math.min(LV[lv].max, Math.max(LV[lv].min, n + Number(c.dataset.n)));
+            broken.clear();
+          } else if (dk) {
+            const i = Number(dk.dataset.i);
+            if (broken.has(i)) broken.delete(i); else broken.add(i);
+          } else return;
+          paint();
+          if (dk) { const again = el.querySelector(`[data-i="${dk.dataset.i}"]`); if (again) again.focus(); }
+        };
+        paint();
+      },
+    },
   };
 
   function html(id) {

@@ -32,6 +32,7 @@
   --font-body: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', sans-serif;
   --font-mono: 'M PLUS 1 Code', 'SFMono-Regular', Consolas, monospace;
   --content-max: 760px;
+  --page-max: 880px; /* ヘッダ・本文・フッタの最大幅(広い画面では広げる) */
 }
 [data-theme="dark"] {
   --bg: #1F1E25;
@@ -107,7 +108,7 @@ h1, h2, h3, .logo-text { font-family: var(--font-display); }
   border-bottom: 1px solid var(--line);
 }
 .header-inner {
-  max-width: 880px; margin: 0 auto; padding: 10px 16px;
+  max-width: var(--page-max); margin: 0 auto; padding: 10px 16px;
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
 }
 .logo { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
@@ -171,7 +172,7 @@ h1, h2, h3, .logo-text { font-family: var(--font-display); }
 .btn-mini:disabled { opacity: .55; cursor: default; }
 
 /* ---------- レイアウト ---------- */
-main { max-width: 880px; margin: 0 auto; padding: 28px 16px 60px; }
+main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 .view[hidden] { display: none; }
 
 .view-title { font-size: 22px; font-weight: 900; letter-spacing: .01em; margin-bottom: 4px; }
@@ -1061,7 +1062,7 @@ main { max-width: 880px; margin: 0 auto; padding: 28px 16px 60px; }
 /* ---------- フッタ ---------- */
 .site-footer {
   border-top: 1px solid var(--line); padding: 22px 16px 34px;
-  max-width: 880px; margin: 0 auto; color: var(--ink-3); font-size: 11.5px; line-height: 1.8;
+  max-width: var(--page-max); margin: 0 auto; color: var(--ink-3); font-size: 11.5px; line-height: 1.8;
 }
 
 .site-footer a { color: var(--accent); font-weight: 700; text-underline-offset: 3px; }
@@ -2049,3 +2050,174 @@ button.pf-chip:hover { border-color: var(--accent); }
 .sd-legend i.is-real { background: var(--accent-soft); border-color: var(--accent); }
 .sd-legend i.is-stub { background: var(--gold-soft); border-color: var(--gold); border-style: dashed; }
 .sd-legend i.is-none { background: var(--surface); border-color: var(--ink-3); border-style: dashed; opacity: .6; }
+
+/* ===== ハンズオン共通の追加(ページの置換え・日程の計算・契約の形・意思決定の基準・RAID) ===== */
+.hx-tab:disabled { opacity: .4; cursor: default; border-color: var(--line); }
+/* 補足の文は本文(.lesson-section p)より小さく。単独のクラスだと本文の指定に負けるので .widget を付ける */
+.widget .widget-note { font-size: 13px; line-height: 1.75; }
+.widget .hx-msg.is-ng { background: var(--ng-soft); }
+.widget .hx-msg.is-ng b { color: var(--ng); }
+.sc-q { color: var(--ink-3); font-weight: 500; }
+
+/* ページの置換え */
+.pr-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 2px; margin: 2px 0 4px; font-variant-numeric: tabular-nums; }
+.pr-table th, .pr-table td { text-align: center; font-size: 13px; line-height: 1.3; padding: 5px 0; border-radius: 6px; }
+.pr-table th:first-child { width: 2.6em; font-size: 11.5px; font-weight: 700; color: var(--ink-2); text-align: left; padding-left: 2px; }
+.pr-table thead th:not(:first-child) { font-size: 14px; font-weight: 900; color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.pr-table thead th.is-cur { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+.pr-table thead th.is-future { color: var(--ink-3); font-weight: 700; background: transparent; }
+.pr-table tbody td { background: var(--surface); font-weight: 700; height: 2em; }
+.pr-table tbody td.is-new { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.pr-table .pr-res td { background: transparent; font-size: 13px; height: auto; padding: 2px 0; }
+.pr-f { color: var(--ng); }
+.pr-h { color: var(--ok); }
+.widget .pr-legend { font-size: 11.5px; line-height: 1.6; color: var(--ink-2); margin: 0 0 10px; text-align: center; }
+.pr-queue { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 12px; background: var(--surface); border-radius: 10px; padding: 8px 12px; margin: 0 0 10px; min-height: 56px; }
+.widget .pr-ql { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--ink-2); line-height: 1.45; }
+.pr-ql small { display: block; font-size: 11px; font-weight: 500; }
+.pr-chips { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.pr-chips li { display: grid; justify-items: center; gap: 1px; }
+.pr-chips b { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--bg); font-size: 15px; font-variant-numeric: tabular-nums; }
+.pr-chips li.is-next b { border: 2px dashed var(--ng); color: var(--ng); }
+.pr-chips small { font-size: 10.5px; font-weight: 700; color: var(--ng); white-space: nowrap; }
+.pr-chips li.is-empty { font-size: 12px; color: var(--ink-3); align-self: center; }
+
+/* 日程の計算 */
+.sc-edge line { stroke: var(--ink-3); stroke-width: 2; }
+.sc-edge polygon { fill: var(--ink-3); }
+.sc-edge.is-cp line { stroke: var(--ng); stroke-width: 3.5; }
+.sc-edge.is-cp polygon { fill: var(--ng); }
+.hx-svg .sc-lbl { fill: var(--ink); font-weight: 700; font-size: 13px; }
+.hx-svg .sc-lbl.is-cp { fill: var(--ng); }
+.sc-node circle { fill: var(--surface); stroke: var(--ink-3); stroke-width: 2; }
+.hx-svg .sc-node text { fill: var(--ink); font-weight: 700; font-size: 12px; }
+.sc-node.is-mark circle { fill: var(--gold-soft); stroke: var(--gold); stroke-width: 3; }
+.hx-svg .sc-note { fill: var(--gold); font-weight: 700; font-size: 12px; }
+.widget .sc-total { margin: 0 0 6px; font-size: 13px; color: var(--ink-2); text-align: center; }
+.sc-total b { font-size: 16px; color: var(--ink); }
+.sc-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0 3px; font-variant-numeric: tabular-nums; }
+.sc-table th, .sc-table td { text-align: center; font-size: 13.5px; padding: 3px 2px; background: var(--surface); }
+.sc-table thead th { font-size: 12px; color: var(--ink-2); background: transparent; padding-bottom: 0; }
+.sc-table thead th:nth-child(2) { width: 6.6em; }
+.sc-table thead th:first-child { width: 2.8em; }
+.sc-table tbody th { font-weight: 900; border-radius: 8px 0 0 8px; }
+.sc-table tbody td:last-child { border-radius: 0 8px 8px 0; }
+.sc-table thead th.is-focus { color: var(--accent); font-weight: 900; }
+.sc-table tbody td.is-focus { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); font-weight: 700; }
+.sc-table tr.is-cp th, .sc-table tr.is-cp td { box-shadow: inset 0 1.5px 0 var(--ng), inset 0 -1.5px 0 var(--ng); }
+.sc-table tr.is-cp th { color: var(--ng); box-shadow: inset 1.5px 1.5px 0 var(--ng), inset 0 -1.5px 0 var(--ng); }
+.sc-table tr.is-cp td:last-child { box-shadow: inset -1.5px 1.5px 0 var(--ng), inset 0 -1.5px 0 var(--ng); }
+.sc-d { white-space: nowrap; }
+.sc-step { display: inline-flex; align-items: center; justify-content: center; gap: 1px; vertical-align: middle; }
+.sc-step b { min-width: 1.4em; font-size: 15px; line-height: 1; }
+.sc-d button {
+  width: 30px; height: 30px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--bg);
+  font-size: 16px; font-weight: 700; line-height: 1; color: var(--accent);
+}
+.sc-d button:hover { border-color: var(--accent); }
+.sc-d button:disabled { opacity: .35; cursor: default; }
+
+/* 契約の形 */
+.ct-box { fill: var(--surface); stroke: var(--accent); stroke-width: 2; }
+.ct-box.is-worker { stroke: var(--gold); }
+.hx-svg .ct-role { fill: var(--ink); font-weight: 900; font-size: 15px; }
+.hx-svg .ct-sub { fill: var(--ink-2); font-size: 11px; }
+.ct-deal { stroke: var(--ink-3); stroke-width: 2; stroke-dasharray: 2 0; }
+.hx-svg .ct-deallbl { fill: var(--ink); font-weight: 700; font-size: 11.5px; }
+.ct-emp line { stroke: var(--ink-3); stroke-width: 2; }
+.ct-cmd line { stroke: var(--ok); stroke-width: 3; }
+.ct-cmd polygon { fill: var(--ok); }
+.ct-ng line { stroke: var(--ng); stroke-width: 2; stroke-dasharray: 5 4; }
+.hx-svg .ct-lbl { fill: var(--ink-2); font-weight: 700; font-size: 12px; }
+.hx-svg .ct-lbl.is-cmd { fill: var(--ok); }
+.hx-svg .ct-lbl.is-ng { fill: var(--ng); }
+.hx-svg .ct-x { fill: var(--ng); font-weight: 900; font-size: 17px; }
+.ct-facts { margin: 0 0 14px; display: grid; gap: 4px; }
+.ct-facts > div { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 8px; background: var(--surface); border-radius: 8px; padding: 6px 10px; font-size: 13px; line-height: 1.6; }
+.ct-facts dt { font-weight: 700; color: var(--ink-2); font-size: 11.5px; padding-top: 1px; }
+.ct-facts dd { margin: 0; word-break: auto-phrase; }
+
+/* 意思決定の基準 */
+.hx-tabs.dc-rules { --n: 1; }
+@media (min-width: 700px) { .hx-tabs.dc-rules { --n: 3; } }
+.widget .dc-cap { margin: 0 0 4px; font-size: 12px; color: var(--ink-2); line-height: 1.6; word-break: auto-phrase; }
+.dc-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 2px; margin: 0 0 10px; font-variant-numeric: tabular-nums; }
+.dc-table th, .dc-table td { text-align: center; font-size: 13.5px; line-height: 1.35; padding: 5px 1px; border-radius: 6px; }
+.dc-table thead th { font-size: 12px; color: var(--ink-2); font-weight: 700; padding: 2px 1px; }
+.dc-table thead th:first-child { width: 2.4em; }
+.dc-table tbody th { font-weight: 900; background: var(--surface); }
+.dc-table tbody td { background: var(--surface); font-weight: 700; }
+.dc-table td small { display: block; font-size: 10.5px; font-weight: 500; color: var(--ink-2); }
+.dc-table .dc-keyh { color: var(--accent); font-weight: 900; line-height: 1.3; }
+.dc-table td.dc-keyv { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); color: var(--accent); }
+.dc-table tr.dc-max th, .dc-table tr.dc-max td { background: transparent; font-size: 12px; color: var(--gold); font-weight: 700; }
+.dc-table tr.dc-max th { font-size: 10.5px; line-height: 1.2; }
+.dc-table td.is-key { box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); }
+.dc-table tr.is-pick th, .dc-table tr.is-pick td { background: var(--ok-soft); }
+.dc-table tr.is-pick td.dc-keyv { background: var(--ok); color: var(--accent-ink); }
+
+/* RAID */
+.widget .rd-premise { margin: 0 0 8px; }
+.rd-count { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.rd-count button {
+  width: 32px; height: 32px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface);
+  font-size: 16px; font-weight: 700; line-height: 1; color: var(--accent);
+}
+.rd-count button:hover { border-color: var(--accent); }
+.rd-count button:disabled { opacity: .35; cursor: default; }
+.rd-count b { min-width: 2.6em; text-align: center; font-size: 15px; color: var(--ink); }
+.rd-count small { font-size: 11.5px; font-weight: 500; color: var(--ink-3); }
+.rd-disks { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 6px; margin: 0 0 10px; }
+.rd-disk {
+  display: grid; gap: 3px; padding: 6px 4px 8px; border-radius: 10px; background: var(--surface);
+  border: 1.5px solid var(--line); min-width: 0; cursor: pointer; font: inherit;
+}
+.rd-disk:hover { border-color: var(--accent); }
+.rd-no { font-size: 11px; font-weight: 900; color: var(--ink-2); }
+.rd-b { font-size: 11.5px; font-weight: 700; line-height: 1.5; border-radius: 5px; font-variant-numeric: tabular-nums; }
+.rd-b.is-d { background: var(--accent-soft); color: var(--accent); }
+.rd-b.is-p { background: var(--gold-soft); color: var(--gold); }
+.rd-disk.is-broken { border-color: var(--ng); border-style: dashed; background: var(--surface); }
+.rd-disk.is-broken .rd-no { color: var(--ng); }
+.rd-disk.is-broken .rd-b { background: transparent; color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--line); text-decoration: line-through; }
+.rd-disks.is-lost .rd-disk.is-broken .rd-b { color: var(--ng); box-shadow: inset 0 0 0 1px var(--ng); }
+.rd-cap { background: var(--surface); border-radius: 10px; padding: 8px 12px; font-size: 13px; line-height: 1.8; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rd-cap b { font-size: 15px; color: var(--accent); }
+.rd-calc { padding-left: 5.3em; }
+.rd-eff { font-size: 12px; color: var(--ink-2); }
+
+/* ===== 広い画面(PC): 横幅を広く使う ===== */
+/* 教材の横の目次は、広い画面でだけ出す(狭い画面では本文の中の目次を使う) */
+.lesson-side { display: none; }
+.ls-part { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: var(--accent); margin-bottom: 2px; }
+.ls-title { font-size: 14px; font-weight: 900; line-height: 1.5; margin-bottom: 12px; }
+.ls-toc { list-style: none; margin: 0 0 16px; padding: 0; border-left: 2px solid var(--line); }
+.ls-toc button {
+  display: block; width: 100%; text-align: left; font-size: 13px; line-height: 1.55; color: var(--ink-2);
+  padding: 6px 8px 6px 12px; margin-left: -2px; border-left: 2px solid transparent; border-radius: 0 8px 8px 0;
+}
+.ls-toc button:hover { color: var(--ink); background: var(--hover-tint); }
+.ls-toc button.is-current { color: var(--accent); font-weight: 700; border-left-color: var(--accent); background: var(--accent-soft); }
+.ls-check { width: 100%; justify-content: center; }
+.ls-meta { font-size: 11.5px; color: var(--ink-3); margin-top: 8px; text-align: center; }
+@media (min-width: 1200px) {
+  :root { --page-max: 1200px; }
+  /* ホーム: 今日のメニュー(左)と学習マップ(右)を並べる */
+  .home-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .home-side .map-head { margin-top: 20px; }
+  /* 教材: 目次(左・スクロールしてもついてくる)と本文(右) */
+  .lesson-layout { display: grid; grid-template-columns: 236px minmax(0, 860px); gap: 28px; justify-content: center; align-items: start; }
+  .lesson-layout .lesson-paper { max-width: none; margin: 0; }
+  .lesson-paper .lesson-toc { display: none; }
+  .lesson-side {
+    display: block; position: sticky; top: 84px; max-height: calc(100vh - 100px);
+    overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 12px 0;
+  }
+  #view-lesson .crumb { max-width: calc(236px + 28px + 860px); margin-left: auto; margin-right: auto; }
+  /* 一問一答・演習・模試の問題 */
+  .quiz-shell { max-width: 820px; }
+  /* 成績: パネルを2列に並べる(合格予測などは全幅) */
+  /* 「#view-stats」だけだと非表示(hidden)より強くなるので、表示中のときだけ並べ方を変える */
+  #view-stats:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
+  #view-stats > :not(.panel), #view-stats > .panel.is-wide { grid-column: 1 / -1; }
+}
