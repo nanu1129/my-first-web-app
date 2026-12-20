@@ -186,7 +186,7 @@ const Stats = (() => {
         <div class="stat-tile"><p class="st-label">午後演習のクリア</p><p class="st-value">${AP.cases.filter((c) => (Store.caseState(c.id) || {}).cleared).length}<small> / ${AP.cases.length}題</small></p></div>
       </div>
 
-      <div class="panel">
+      <div class="panel is-wide">
         <h3>合格予測(科目A・旧午前のシミュレーション)</h3>
         <p class="panel-note">これまでの分野別正答率と、本サイトの出題カバー範囲をもとにした「いま本番の科目Aを受けたら」の推定です。学習の目安としてどうぞ。</p>
         <div class="forecast-row">
