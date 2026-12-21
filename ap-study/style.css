@@ -312,6 +312,7 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 .lesson-table th, .lesson-table td { border: 1px solid var(--line); padding: 7px 12px; text-align: left; }
 .lesson-table th { background: var(--surface-2); font-weight: 700; white-space: nowrap; }
 .lesson-table-cap { font-size: 12.5px; font-weight: 700; color: var(--ink-2); margin: 14px 0 0; }
+.table-pan { font-size: 11px; color: var(--ink-3); text-align: center; margin: 0 0 6px; }
 
 /* 教材内のコード(SQLなど) */
 .lesson-code {
@@ -760,9 +761,9 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
   display: flex; align-items: center; gap: 12px; font-size: 13px;
   background: var(--surface-2); border-radius: 10px; padding: 10px 14px;
 }
-.history-item .hi-kind { font-weight: 700; }
+.history-item .hi-kind { font-weight: 700; flex: none; } /* 長い名前の行でも、種類は途中で折り返さない */
 .history-item .hi-date { color: var(--ink-3); font-size: 11.5px; margin-left: auto; white-space: nowrap; }
-.history-item .hi-score { font-weight: 900; font-variant-numeric: tabular-nums; }
+.history-item .hi-score { font-weight: 900; font-variant-numeric: tabular-nums; flex: none; }
 .history-item .hi-score.pass { color: var(--ok); }
 .history-item .hi-score.fail { color: var(--ng); }
 
@@ -1078,6 +1079,9 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
   }
   .lesson-table.is-stack td:empty { display: none; }
   .lesson-table th, .lesson-table td { padding: 6px 8px; }
+  /* 狭い画面では見出しも折り返す。短い言葉のマス(nw)は途中で切らない */
+  .lesson-table:not(.is-stack) th { white-space: normal; }
+  .lesson-table th.nw, .lesson-table td.nw { white-space: nowrap; }
 }
 .w-sql-table th, .w-sql-table td { white-space: nowrap; }
 @media (max-width: 560px) { .w-sql-table { font-size: 12px; } }

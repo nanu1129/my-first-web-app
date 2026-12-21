@@ -795,6 +795,7 @@ const Course = (() => {
     Widgets.init($lesson());
     App.show('lesson');
     window.scrollTo(0, 0);
+    markWideTables($lesson());
     watchSections();
   }
 
@@ -818,11 +819,20 @@ const Course = (() => {
   }
 
   function renderTable(t) {
+    // 短い言葉のマスは、スマホでも途中で折り返さない(nw)
+    const nw = (c) => ([...String(c)].length <= 8 && !String(c).includes('\n') ? ' class="nw"' : '');
     return `${t.cap ? `<p class="lesson-table-cap">${esc(t.cap)}</p>` : ''}
       <div class="lesson-table-wrap"><table class="lesson-table ${t.stack ? 'is-stack' : ''}">
-        <thead><tr>${t.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
-        <tbody>${t.rows.map((r) => `<tr>${r.map((c, i) => `<td data-label="${esc(t.head[i] || '')}">${esc(c).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody>
+        <thead><tr>${t.head.map((h) => `<th${nw(h)}>${esc(h)}</th>`).join('')}</tr></thead>
+        <tbody>${t.rows.map((r) => `<tr>${r.map((c, i) => `<td${nw(c)} data-label="${esc(t.head[i] || '')}">${esc(c).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody>
       </table></div>`;
+  }
+
+  // 画面の幅に収まらない表には、横にずらせることを添える
+  function markWideTables(root) {
+    root.querySelectorAll('.lesson-table-wrap').forEach((w) => {
+      if (w.scrollWidth > w.clientWidth + 4) w.insertAdjacentHTML('afterend', '<p class="table-pan" aria-hidden="true">← 横にずらして見られます →</p>');
+    });
   }
 
   // 例題: 問題だけを見せ、考えてから答えを開く

@@ -15,7 +15,7 @@ const Exam = (() => {
   };
 
   function render() {
-    const total = AP.questions.length;
+    const total = AP.allQuestions.length;
     // 中断した模試(この端末に保存)。教材の更新で問題が合わなくなったものは、再開できないので片づける
     const saved = Quiz.loadMock();
     const stale = !saved && Quiz.hasSavedMock();
@@ -33,7 +33,7 @@ const Exam = (() => {
       </div>` : stale ? '<p class="exam-stale" role="status">問題が更新されたため、中断していた模試は再開できなくなりました。お手数ですが、新しく始めてください。</p>' : '';
     $view().innerHTML = `
       <h2 class="view-title">模擬試験</h2>
-      <p class="view-lead">科目A(旧午前)と同じ80問・150分の形式です。全分野の本番レベル問題から、本試験の分野配分に合わせてランダムに出題します。制限時間つき・採点は最後にまとめて行います(合格ライン60%)。</p>
+      <p class="view-lead">科目A(旧午前)の本番は80問・150分です。本番と同じ80問の模試と、短い20問・40問の版を受けられます。本番の分野配分に合わせて、最近解いていない問題から出題します。制限時間つき・採点は最後にまとめて行います(合格ライン60%)。</p>
       <p class="exam-cbt"><span class="pill pill-accent">本番と同じ操作</span> 前後の問題への移動、「後で見直す」の印、問題一覧、答えの変更ができます。終了後は、1問ごとにかかった時間も分かります。</p>
       ${resumeBox}
       <div class="exam-options">
@@ -43,7 +43,7 @@ const Exam = (() => {
             <p class="eo-desc">${p.desc}</p>
           </button>`).join('')}
       </div>
-      <p class="exam-note">本番はCBT方式で、パソコンの画面で解答します。この模試も画面で解くので、そのまま本番の練習になります。<br>収録問題: ${total}問(科目A・旧午前の頻出テーマをもとに作成した演習問題)。途中で中断しても、この端末で続きから再開できます(時計は止まります)。
+      <p class="exam-note">本番はCBT方式で、パソコンの画面で解答します。この模試も画面で解くので、そのまま本番の練習になります。<br>出題するのは、本番レベルの問題と一問一答の計${total}問(科目A・旧午前の頻出テーマをもとに作成した演習問題)です。途中で中断しても、この端末で続きから再開できます(時計は止まります)。
         本物の過去問題は <a href="https://www.ipa.go.jp/shiken/" target="_blank" rel="noopener">IPA 公式サイト</a> で公開されています。仕上げに解いておきましょう。</p>
       ${pmBox()}`;
     const pmOpen = document.getElementById('exam-b-open');
