@@ -63,7 +63,7 @@ test('全ユニットにたとえ・本文・確認テストがあり、図解�
 });
 
 test('教材が参照する図解とハンズオンはすべて存在する', () => {
-  const missingArt = units.flatMap((u) => u.sections.filter((s) => s.art && !AP.art[s.art]).map((s) => `${u.id}:${s.art}`));
+  const missingArt = units.flatMap((u) => u.sections.flatMap((s) => [].concat(s.art || []).filter((a) => !AP.art[a]).map((a) => `${u.id}:${a}`)));
   const missingWidget = units.flatMap((u) => u.sections.filter((s) => s.widget && !widgetIds.includes(s.widget)).map((s) => `${u.id}:${s.widget}`));
   assert.equal(missingArt.length, 0, `存在しない図解: ${missingArt}`);
   assert.equal(missingWidget.length, 0, `存在しないハンズオン: ${missingWidget}`);

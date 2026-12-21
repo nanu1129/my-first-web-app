@@ -15,7 +15,8 @@ const Cards = (() => {
     div.textContent = s;
     return div.innerHTML;
   }
-  const keyOf = (t) => `${t.partId}:${t.term}`;
+  // 学習記録のキー。用語の表記を直したときは、t.key に元の名前を残して記録を引き継ぐ
+  const keyOf = (t) => `${t.partId}:${t.key || t.term}`;
   // 出題の向き: 'term'(用語を見て意味を思い出す) | 'def'(意味を見て用語を思い出す。本番の「〜はどれか」に近い)
   const dir = () => (Store.pref('cardDir', 'term') === 'def' ? 'def' : 'term');
   // 「意味 → 用語」では、説明文の中に出てくる用語そのものを伏せる(答えが見えてしまわないように)

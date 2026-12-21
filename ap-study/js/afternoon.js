@@ -316,7 +316,7 @@ const Afternoon = (() => {
       .sort((a, b) => rank(a) - rank(b) || fieldOf(a).no - fieldOf(b).no)[0] || null;
   }
 
-  // 本文の段落。プログラムは等幅の整形済みテキスト、箇条書きなどの改行は <br> で表示する
+  // 本文の段落。プログラムは等幅の整形済みテキスト、箇条書きなどの改行は <br>、__語__ は下線で表示する
   // プログラムは1行ずつ包む。スマホ幅で折り返した続きは、その行の字下げより右から始める(style.css の .cl)
   // (行頭の空白は文字のまま残すので、コピーしても字下げは崩れない)
   function paragraph(p) {
@@ -324,7 +324,8 @@ const Afternoon = (() => {
       const lines = p.split('\n').map((l) => `<span class="cl" style="--ind:${l.match(/^ */)[0].length}">${esc(l) || '&nbsp;'}</span>`);
       return `<pre class="case-code">${lines.join('')}</pre>`;
     }
-    return `<p class="case-text">${p.split('\n').map(esc).join('<br>')}</p>`;
+    // __語__ は下線(データベースの問題で主キーを示す)
+    return `<p class="case-text">${p.split('\n').map(esc).join('<br>').replace(/__(.+?)__/g, '<u>$1</u>')}</p>`;
   }
 
   function paint(feedback) {
