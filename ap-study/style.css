@@ -179,19 +179,6 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 .view-lead { color: var(--ink-2); font-size: 13.5px; margin-bottom: 22px; }
 
 /* ---------- ホーム: コースマップ ---------- */
-.hero {
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow); padding: 20px 22px; margin-bottom: 24px;
-  display: flex; gap: 18px; align-items: center; justify-content: space-between; flex-wrap: wrap;
-}
-.hero h2 { font-size: 17px; font-weight: 900; }
-.hero p { color: var(--ink-2); font-size: 13px; }
-.hero-progress { display: flex; align-items: center; gap: 14px; }
-.donut { width: 74px; height: 74px; flex: none; }
-.donut .donut-num { font-size: 17px; font-weight: 900; fill: var(--ink); }
-.donut .donut-unit-label { font-size: 8px; fill: var(--ink-3); }
-.hero-progress-text { font-size: 12.5px; color: var(--ink-2); line-height: 1.6; }
-.hero-progress-text strong { color: var(--ink); font-size: 14px; }
 
 .part-card {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
@@ -588,23 +575,9 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 .panel h3 { font-size: 15px; font-weight: 900; margin-bottom: 4px; }
 .panel .panel-note { font-size: 12px; color: var(--ink-3); margin-bottom: 14px; }
 
-.chart-svg text { font-family: 'Noto Sans JP', sans-serif; }
 .chart-empty { color: var(--ink-3); font-size: 13px; padding: 18px 0; }
 
 /* ===== 学習計画(試験日から逆算) ===== */
-.plan-card {
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow); padding: 20px 22px; margin-bottom: 16px;
-}
-.plan-head { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
-.plan-count { flex: none; text-align: center; }
-.plan-count .pc-label { display: block; font-size: 11px; color: var(--ink-3); font-weight: 700; }
-.plan-count .pc-num {
-  font-family: var(--font-display); font-size: 38px; font-weight: 700; color: var(--accent);
-  line-height: 1.1; font-variant-numeric: tabular-nums;
-}
-.plan-count .pc-num small { font-size: 14px; color: var(--ink-3); margin-left: 2px; }
-.plan-head-main { flex: 1; min-width: 200px; }
 .plan-phase { font-size: 13px; color: var(--ink-2); line-height: 1.8; }
 .plan-track { font-size: 12.5px; font-weight: 700; margin-top: 4px; }
 .plan-track.ahead { color: var(--ok); }
@@ -648,7 +621,6 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 .btn-mini:hover { background: var(--accent); color: var(--accent-ink); }
 
 .task-list { margin-top: 14px; }
-.task-head { font-size: 12px; font-weight: 700; color: var(--ink-3); margin-bottom: 8px; letter-spacing: .04em; }
 .task-row {
   display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
   padding: 11px 14px; border-radius: 10px; background: var(--surface-2); margin-bottom: 7px;
@@ -663,7 +635,6 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 .tr-main { flex: 1; }
 .tr-label { font-size: 13.5px; font-weight: 700; }
 .tr-sub { font-size: 11.5px; color: var(--ink-3); }
-.tr-cta { color: var(--accent); font-weight: 700; flex: none; }
 
 @media (max-width: 560px) {
   .phase-bar { flex-direction: column; }
@@ -695,11 +666,6 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 .daily-goal-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width .4s cubic-bezier(.22,1,.36,1); }
 .daily-goal-fill.done { background: var(--ok); }
 .daily-goal-count { font-size: 11.5px; color: var(--ink-3); }
-.daily-card.review { transition: border-color .15s, background .15s; }
-.daily-card.review.has-due { border-color: var(--accent); cursor: pointer; }
-.daily-card.review.has-due .daily-num { color: var(--accent); }
-.daily-card.review.has-due:hover { background: var(--hover-tint); }
-.daily-card.review:disabled { opacity: .7; cursor: default; }
 @media (max-width: 640px) {
   .daily-strip { grid-template-columns: 1fr 1fr; }
   .daily-card.goal { grid-column: 1 / -1; order: -1; }
@@ -856,7 +822,6 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 .feedback.mid { background: var(--gold-soft); }
 .feedback.mid .feedback-head { color: var(--gold); }
 
-.pill-muted { background: var(--surface-2); color: var(--ink-3); }
 .guide-box {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 12px 16px; margin: -8px 0 18px;
@@ -914,7 +879,6 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
   background: var(--gold-soft); border-radius: 11px;
   padding: 13px 16px; margin: 14px 0 4px; font-size: 13.5px; line-height: 1.8;
 }
-.story-box .sb-icon { font-size: 18px; flex: none; }
 .story-box .sb-label { font-weight: 900; color: var(--gold); margin-right: 2px; }
 
 /* さわって学ぶ(ハンズオン部品) */
@@ -994,7 +958,6 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 }
 .practice-card:hover { border-color: var(--accent); }
 .practice-card.is-cleared { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
-.practice-card .pc-icon { font-size: 26px; }
 .practice-card .pc-title { font-size: 15.5px; font-weight: 900; }
 .practice-card .pc-desc { font-size: 12.5px; color: var(--ink-2); line-height: 1.7; flex: 1; }
 .practice-card .pc-cta { font-size: 12.5px; font-weight: 700; color: var(--accent); }

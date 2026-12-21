@@ -112,15 +112,28 @@ const Exam = (() => {
     });
     let left = count - quota.reduce((n, q) => n + q.n, 0);
     quota.slice().sort((a, b) => (b.x - b.n) - (a.x - a.n)).forEach((q) => { if (left > 0) { q.n += 1; left -= 1; } });
+    // 正解の内容が同じ問題(本番レベルと一問一答で同じ論点など)は、1回の模試に1問までにする
+    const used = new Set();
+    const topic = (q) => `${q.partId}:${q.choices[q.answer]}`;
+    const take = (list, n) => {
+      const out = [];
+      for (let i = 0; i < list.length && out.length < n;) {
+        if (used.has(topic(list[i]))) { i += 1; continue; }
+        used.add(topic(list[i]));
+        out.push(...list.splice(i, 1));
+      }
+      return out;
+    };
     const picked = [];
     quota.forEach(({ id, n: want }) => {
       const nCheck = Math.min(checks[id].length, Math.round(want * CHECK_SHARE));
-      const fromBank = bank[id].splice(0, want - nCheck);
-      picked.push(...fromBank, ...checks[id].splice(0, want - fromBank.length));
+      const fromBank = take(bank[id], want - nCheck);
+      picked.push(...fromBank, ...take(checks[id], want - fromBank.length));
     });
     // 端数調整: 不足分は残りから(最近解いていない順に)、超過分は削る
     const rest = fresh(Object.values(bank).flat()).concat(fresh(Object.values(checks).flat()));
-    while (picked.length < count && rest.length) picked.push(rest.shift());
+    picked.push(...take(rest, count - picked.length));
+    while (picked.length < count && rest.length) picked.push(rest.shift()); // 論点の違う問題が足りないときだけ重ねる
     return Quiz.shuffle(picked.slice(0, count));
   }
 

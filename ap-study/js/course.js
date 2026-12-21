@@ -883,7 +883,7 @@ const Course = (() => {
       ? `<div class="points-box"><p class="points-label">POINT</p>
            <ul>${sec.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>`
       : '';
-    const art = sec.art ? ArtPlayer.figureHtml(sec.art) : '';
+    const art = [].concat(sec.art || []).map((id) => ArtPlayer.figureHtml(id)).join(''); // 図は1つの節に複数でもよい
     const widget = sec.widget ? Widgets.html(sec.widget) : '';
     return `<section class="lesson-section" id="sec-${i}"><h3>${esc(sec.h)}</h3>${paras}${code}${art}${widget}${tables}${example}${points}</section>`;
   }
