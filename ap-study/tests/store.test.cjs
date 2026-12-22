@@ -329,7 +329,66 @@ test('マージは、この版が知らない項目(新しい版で増えた項�
   assert.deepEqual(m.onlyLocal, [1, 2]);
   // 何度まとめても変わらない
   assert.deepEqual(plain(Store.mergeStates(m, local)), m);
-  assert.ok(Number.isInteger(Store.DATA_VERSION) && Store.DATA_VERSION >= 3);
+  assert.ok(Number.isInteger(Store.DATA_VERSION) && Store.DATA_VERSION >= 4);
+});
+
+test('計算ドリルの種類ごとの結果: 直近5問を残し、マージでは種類ごとに、あとから解いた端末の方を採用する', () => {
+  const { Store } = freshStore();
+  assert.equal(Store.drillState('avail'), null);
+  [true, false, true, true, true, true].forEach((ok) => Store.drillResult('avail', ok));
+  assert.equal(Store.drillState('avail').r, '01111');
+  assert.equal(Store.drillState('avail').n, 6);
+  const a = plain(Store.snapshot());
+  const b = plain(a);
+  b.drills = { avail: { r: '00', n: 2, at: a.drills.avail.at - 1000 }, evm: { r: '1', n: 1, at: 5 } };
+  const m = plain(Store.mergeStates(a, b));
+  assert.deepEqual(m.drills, { avail: a.drills.avail, evm: { r: '1', n: 1, at: 5 } });
+  assert.deepEqual(plain(Store.mergeStates(b, a)).drills, m.drills); // どちらを先にしても同じ
+  assert.deepEqual(plain(Store.mergeStates(m, b)).drills, m.drills); // 何度まとめても同じ
+  // 前の版の記録(drills がない)とまとめても壊れない
+  const old = plain(a);
+  delete old.drills;
+  assert.deepEqual(plain(Store.mergeStates(old, a)).drills, a.drills);
+  Store.applyState(old);
+  assert.equal(Store.drillState('avail'), null);
+});
+
+test('模擬試験の記録: 1回ごとに残し、端末間では合わせる。消した記録は別の端末でも消え、新しい方から40回分に収める', () => {
+  const { Store } = freshStore();
+  const rec = (at, s) => ({ at, n: 2, s, m: 38, q: ['basics-1', 'chk-basics-1-0'], o: ['2013', ''], p: '1-', t: [30, 4], f: [1] });
+  Store.addMock(rec(1000, 0));
+  Store.addMock(rec(2000, 1));
+  assert.deepEqual(plain(Store.mock(2000)), rec(2000, 1));
+  assert.equal(Store.mock(1500), null);
+  // 記録を残すようになる前の模試は、履歴の点数だけを拾う。1問ごとの記録がある回は、二重に数えない
+  Store.addHistory({ at: 2000, kind: '模擬試験', label: '2問', score: 1, total: 2, pass: false });
+  Store.addHistory({ at: 500, kind: '模擬試験', label: '20問', score: 13, total: 20, pass: true });
+  Store.addHistory({ at: 600, kind: '弱点ドリル', label: '基礎理論', score: 8, total: 10, pass: true });
+  assert.deepEqual(plain(Store.mocks()).map((m) => [m.at, m.s, m.n, !!m.q]), [[2000, 1, 2, true], [1000, 0, 2, true], [500, 13, 20, false]]);
+  // 別の端末で、1000の回を消し、3000の回を受けた
+  const a = plain(Store.snapshot());
+  const b = plain(a);
+  b.mocks = { 1000: { at: 1000, deleted: true, mt: Date.now() }, 3000: rec(3000, 2) };
+  const m = plain(Store.mergeStates(a, b));
+  assert.deepEqual(Object.keys(m.mocks).sort(), ['1000', '2000', '3000']);
+  assert.equal(m.mocks[1000].deleted, true);
+  assert.deepEqual(plain(Store.mergeStates(b, a)).mocks, m.mocks); // どちらを先にしても同じ
+  assert.deepEqual(plain(Store.mergeStates(m, a)).mocks, m.mocks); // 何度まとめても、消した記録は戻らない
+  Store.applyState(plain(m));
+  assert.equal(Store.mock(1000), null);
+  assert.deepEqual(plain(Store.mocks()).map((x) => x.at), [3000, 2000, 500]);
+  // この端末で消す
+  Store.removeMock(2000);
+  assert.deepEqual(plain(Store.mocks()).map((x) => x.at), [3000, 500]);
+  // 前の版の記録(mocks がない)とまとめても壊れない
+  const old = plain(m);
+  delete old.mocks;
+  assert.deepEqual(plain(Store.mergeStates(old, m)).mocks, m.mocks);
+  // 増えすぎたら、新しい方から40回分だけ残す(まとめたときも同じ)
+  for (let i = 1; i <= 45; i += 1) Store.addMock(rec(10000 + i, 1));
+  assert.equal(Object.keys(Store.snapshot().mocks).length, 40);
+  assert.ok(Store.mock(10045) && Store.mock(10006) && !Store.mock(10005) && !Store.mock(3000));
+  assert.equal(Object.keys(Store.mergeStates(plain(Store.snapshot()), m).mocks).length, 40);
 });
 
 test('マージ結果に undefined が入らない: 本番レベル演習・午後演習の記録が両方の端末にあっても(Firestore は undefined を受け付けない)', () => {
@@ -355,4 +414,19 @@ test('マージ結果に undefined が入らない: 本番レベル演習・午�
   assert.equal(m.cases['case-algo'].best, 50);
   assert.equal(m.units['basics-1'].total, 6);
   assert.ok(!('total' in m.partExams.basics) && !('total' in m.units['basics-2']));
+});
+
+test('要点の見直しの印: ユニットごとに残り、別々の端末で付けた印も、外したことも伝わる', () => {
+  const pc = freshStore().Store, sp = freshStore().Store;
+  pc.setPointMark('basics-1', 'a1', true);
+  sp.setPointMark('security-1', 'b1', true);
+  sp.setPointMark('security-1', 'b2', true);
+  const merged = plain(pc.mergeStates(pc.snapshot(), sp.snapshot()));
+  pc.applyState(plain(merged));
+  sp.applyState(plain(merged));
+  assert.deepEqual([plain(pc.pointMarks('basics-1')), plain(pc.pointMarks('security-1')), plain(pc.pointMarks('dev-1'))], [['a1'], ['b1', 'b2'], []]);
+  const until = Date.now() + 2; // 外した時刻が、付けた時刻よりあとになるまで待つ
+  while (Date.now() < until) { /* 待つ */ }
+  pc.setPointMark('security-1', 'b1', false);
+  assert.deepEqual(plain(sp.mergeStates(sp.snapshot(), pc.snapshot())).prefs['pt:security-1'], ['b2']);
 });

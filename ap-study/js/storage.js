@@ -8,7 +8,7 @@ const Store = (() => {
   const DAY = 86400000;
   // 記録の形の版。同期する項目を増やしたり形を変えたりしたら1つ上げる。
   // 同期では、自分より新しい版が書いた記録を見つけたら書き込まない(古い画面が新しい項目を消さないように)
-  const DATA_VERSION = 3;
+  const DATA_VERSION = 4;
 
   const ymd = (t) => {
     const d = new Date(t);
@@ -33,6 +33,8 @@ const Store = (() => {
     srs: {},        // qid -> { reps, interval(日), due(ms) }
     lastWrong: {},  // qid -> 最後に間違えた時刻(ms)
     lastRight: {},  // qid -> 最後に正解した時刻(ms)
+    drills: {},     // 計算ドリルの種類 -> { r: 直近5問の結果('1' 正解 / '0' 不正解。右が新しい), n: 解いた数, at }
+    mocks: {},      // 模擬試験の記録 終えた時刻(ms) -> { at, n, s, … }(中身は mocklog.js。削除は { at, deleted: true, mt })
     history: [],    // { kind, label, score, total, pass, at }
     counters: {},   // deviceId -> { answers: {partId:{c,t}}, reasons: {}, days: {'YYYY-MM-DD': n}, acts: {'YYYY-MM-DD|種類': n} }
     prefs: {},      // { recall, goal, examDate, planStart, ... }
@@ -92,6 +94,8 @@ const Store = (() => {
     if (!cache.pastExams) cache.pastExams = {};
     if (!cache.pmExams) cache.pmExams = {};
     if (!cache.pastNotes) cache.pastNotes = {};
+    if (!cache.drills) cache.drills = {};
+    if (!cache.mocks) cache.mocks = {};
     if (!cache.prefsTs) cache.prefsTs = {};
     return cache;
   }
@@ -122,6 +126,10 @@ const Store = (() => {
     });
     return out;
   }
+
+  // 模擬試験の記録は、1回で約2KBになる。新しい方から40件だけ残す
+  const MOCK_MAX = 40;
+  const newestMocks = (m) => Object.fromEntries(Object.entries(m).sort((p, q) => q[0] - p[0]).slice(0, MOCK_MAX));
 
   // ---------- マージ(同期用の純粋関数) ----------
   // 同じデータに何度適用しても結果が変わらないように設計している
@@ -199,6 +207,20 @@ const Store = (() => {
         out[k][id] = Math.max((a[k] || {})[id] || 0, (b[k] || {})[id] || 0);
       });
     });
+
+    // 計算ドリルの種類ごとの結果: あとから解いた方。同時刻なら内容で決める(どちらの端末でマージしても同じになるように)
+    new Set([...Object.keys(a.drills || {}), ...Object.keys(b.drills || {})]).forEach((k) => {
+      const x = (a.drills || {})[k], y = (b.drills || {})[k];
+      const useY = !x || (y && (y.at > x.at || (y.at === x.at && JSON.stringify(y) > JSON.stringify(x))));
+      out.drills[k] = useY ? y : x;
+    });
+
+    // 模擬試験の記録: 1回ごとに、あとから変更した方(削除を含む)。新しい方から決まった件数だけ残す
+    new Set([...Object.keys(a.mocks || {}), ...Object.keys(b.mocks || {})]).forEach((k) => {
+      const x = (a.mocks || {})[k], y = (b.mocks || {})[k];
+      out.mocks[k] = (!x || (y && newer(x, y))) ? y : x;
+    });
+    out.mocks = newestMocks(out.mocks);
 
     // 端末別カウンタ: 端末ごとに大きい方(各端末は自分のバケットしか増やさない)
     const dev = new Set([...Object.keys(a.counters || {}), ...Object.keys(b.counters || {})]);
@@ -315,6 +337,8 @@ const Store = (() => {
       if (!cache.pastExams) cache.pastExams = {};
       if (!cache.pmExams) cache.pmExams = {};
       if (!cache.pastNotes) cache.pastNotes = {};
+      if (!cache.drills) cache.drills = {};
+      if (!cache.mocks) cache.mocks = {};
       if (!cache.prefsTs) cache.prefsTs = {};
       save(true);
     },
@@ -629,6 +653,14 @@ const Store = (() => {
     },
     reasonCounts() { return sumBucket('reasons'); },
 
+    // --- 計算ドリルの種類ごとの結果 ---
+    drillState(kind) { return load().drills[kind] || null; },
+    drillResult(kind, ok) {
+      const d = load().drills, s = d[kind] || { r: '', n: 0 };
+      d[kind] = { r: (s.r + (ok ? '1' : '0')).slice(-5), n: s.n + 1, at: Date.now() };
+      save();
+    },
+
     // --- 教材の読みかけの位置(端末間でも同期する) ---
     // 読んでいた節の番号(0から数える)。最後まで読んだら節の数。記録がなければ null
     readPos(unitId) {
@@ -637,6 +669,13 @@ const Store = (() => {
     },
     setReadPos(unitId, pos) {
       if (pos !== this.readPos(unitId)) this.setPref(`read:${unitId}`, pos);
+    },
+
+    // --- 要点の「見直す」印(ユニットごと。端末間でも同期する)。値は、要点の文から作った短い記号の並び ---
+    pointMarks(unitId) { return this.pref(`pt:${unitId}`, null) || []; },
+    setPointMark(unitId, id, on) {
+      const rest = this.pointMarks(unitId).filter((x) => x !== id);
+      this.setPref(`pt:${unitId}`, on ? rest.concat(id) : rest);
     },
 
     // --- 設定 ---
@@ -653,6 +692,25 @@ const Store = (() => {
     },
 
     // --- 履歴 ---
+    // --- 模擬試験の記録(1回ごとの問題・答え・時間・見直しの印) ---
+    addMock(rec) {
+      const d = load();
+      d.mocks[rec.at] = rec;
+      d.mocks = newestMocks(d.mocks);
+      save();
+    },
+    mock(at) { const r = load().mocks[at]; return r && !r.deleted ? r : null; },
+    // 新しい順。記録を残すようになる前に受けた模試は、履歴から点数だけを拾う({ at, n, s } だけの項目)
+    mocks() {
+      const d = load();
+      const old = d.history.filter((h) => h.kind === '模擬試験' && h.at && h.total && !d.mocks[h.at]).map((h) => ({ at: h.at, n: h.total, s: h.score }));
+      return Object.values(d.mocks).filter((r) => !r.deleted).concat(old).sort((x, y) => y.at - x.at);
+    },
+    removeMock(at) {
+      load().mocks[at] = { at, deleted: true, mt: Date.now() };
+      save();
+    },
+
     addHistory(entry) {
       const d = load();
       d.history.unshift(Object.assign({ at: Date.now() }, entry));

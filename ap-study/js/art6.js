@@ -109,4 +109,48 @@
       }],
     };
   }
+
+  // ---- 磁気ディスクのアクセス時間(アニメ) ----
+  {
+    const X = 160, Y = 128;
+    const at = (r, deg) => [X + r * Math.cos(deg * Math.PI / 180), Y + r * Math.sin(deg * Math.PI / 180)].map((v) => Math.round(v * 10) / 10);
+    const arc = (r, a, b, o) => { const p = at(r, a), q = at(r, b); return `<path d="M${p} A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${q}" fill="none" stroke="${o.col}" stroke-width="${o.sw}" ${o.cap ? 'stroke-linecap="round"' : ''}/>`; };
+    const ROWS = [['① シーク時間', 'ヘッドを動かす'], ['② 回転待ち時間', '平均は半回転'], ['③ データ転送時間', '読み取る']];
+    // step 0: ヘッドを目的のトラックへ / 1: データが回ってくるのを待つ / 2: 読み取る
+    function frame(step) {
+      const head = step === 0 ? 94 : 62;          // ヘッドの位置(中心からの距離)
+      const from = step === 2 ? -4 : 150;         // 目的のデータがある角度
+      let s = `<circle cx="${X}" cy="${Y}" r="108" fill="${C.s2}" stroke="${C.line}" stroke-width="1.5"/>`;
+      [94, 78, 62, 46].forEach((r) => { s += `<circle cx="${X}" cy="${Y}" r="${r}" fill="none" stroke="${r === 62 ? C.acc : C.line}" stroke-width="${r === 62 ? 2.5 : 1.5}"/>`; });
+      s += arc(62, from, from + 50, { col: C.gold, sw: 11 });
+      s += `<circle cx="${X}" cy="${Y}" r="16" fill="${C.surf}" stroke="${C.ink3}" stroke-width="1.5"/>`;
+      if (step > 0) { // 円盤の回る向き
+        s += arc(120, 200, 262, { col: step === 1 ? C.acc : C.ink3, sw: 2.5, cap: true });
+        const [tx, ty] = at(120, 264);
+        s += `<polygon points="${tx + 11},${ty} ${tx - 2},${ty - 6.5} ${tx - 1},${ty + 6.5}" fill="${step === 1 ? C.acc : C.ink3}"/>`;
+      }
+      s += `<line x1="306" y1="226" x2="${X + head}" y2="${Y}" stroke="${C.ink2}" stroke-width="6" stroke-linecap="round"/>`;
+      s += `<circle cx="306" cy="226" r="9" fill="${C.ink2}"/>`;
+      s += `<circle cx="${X + head}" cy="${Y}" r="7.5" fill="${step === 2 ? C.gold : C.acc}" stroke="${C.surf}" stroke-width="2"/>`;
+      s += txt(300, 252, '磁気ヘッド', { fs: 15, w: 700, col: C.ink2 });
+      if (step === 0) s += arrow(X + 92, Y - 16, X + 66, Y - 16, { col: C.acc, sw: 2.5 });
+      s += txt(step === 2 ? 196 : 96, 252, '読みたいデータ', { fs: 15, w: 700, col: C.gold });
+      s += step === 2 ? `<line x1="196" y1="240" x2="204" y2="182" stroke="${C.gold}" stroke-width="1.5"/>` : `<line x1="92" y1="240" x2="100" y2="146" stroke="${C.gold}" stroke-width="1.5"/>`;
+      ROWS.forEach(([a, b], i) => {
+        const on = i === step;
+        s += box(346, 14 + i * 66, 206, 56, '', { fill: on ? C.accSoft : i < step ? C.okSoft : C.surf, stroke: on ? C.acc : C.line });
+        s += txt(358, 33 + i * 66, a, { a: 'start', fs: 17, w: 800, col: on || i < step ? C.ink : C.ink3 });
+        s += txt(358, 55 + i * 66, b, { a: 'start', fs: 14, col: on || i < step ? C.ink2 : C.ink3 });
+      });
+      s += txt(450, 234, '合計がアクセス時間', { fs: 17, w: 800, col: C.ink });
+      return svg(262, s);
+    }
+    AP.art['diskaccess'] = {
+      frames: [
+        { svg: frame(0), cap: 'ステップ1: 磁気ヘッドを、目的のデータがあるトラックまで動かす。これにかかるのがシーク時間。' },
+        { svg: frame(1), cap: 'ステップ2: 円盤が回って、目的のデータがヘッドの下に来るのを待つ。これが回転待ち時間。すぐ来ることも、ほぼ1回転待つこともあるので、平均は半回転ぶん。' },
+        { svg: frame(2), cap: 'ステップ3: ヘッドの下をデータが通りすぎる間に読み取る。これがデータ転送時間。1回転で、トラック1本ぶんを読める。' },
+      ],
+    };
+  }
 })();

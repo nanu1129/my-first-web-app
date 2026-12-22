@@ -192,6 +192,19 @@ test('用語は重複がなく、午後演習の設問がそろっている', ()
   }
 });
 
+test('午後演習の一覧に出す「問われること」が、すべての演習に短い言葉で付いている', () => {
+  assert.equal(Object.keys(AP.caseThemes).sort().join(), AP.cases.map((c) => c.id).sort().join());
+  for (const c of AP.cases) {
+    const t = AP.caseThemes[c.id];
+    assert.ok(t.length <= 30 && t.includes('・') && !/[。、]/.test(t), `${c.id}: 「${t}」が長すぎるか、書き方が違う`);
+    // 一覧を見ただけで設問の答えが分からないように、本文や設問の文にはなく、正解にだけ出てくる言葉は使わない
+    const open = [c.title, ...c.text, ...c.questions.map((q) => q.q)].join('\n');
+    const right = c.questions.map((q) => (q.choices ? q.choices[q.answer] : q.model)).join('\n');
+    const leak = t.split('・').flatMap((w) => [w, ...w.split(/[とのをや]/)]).filter((w) => w.length >= 2 && right.includes(w) && !open.includes(w));
+    assert.equal(leak.join(), '', `${c.id}: 「${t}」に、設問の答えになる言葉がある`);
+  }
+});
+
 test('午後演習: IDの重複がなく、どの分野にも4題以上あり、記述式の解答例は字数内でキーワードを含む', () => {
   const ids = AP.cases.map((c) => c.id);
   assert.equal(new Set(ids).size, ids.length, '午後演習のIDが重複している');

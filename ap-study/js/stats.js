@@ -306,12 +306,12 @@ const Stats = (() => {
         ${history.length ? `
           <div class="history-list">
             ${history.slice(0, 10).map((h) => `
-              <div class="history-item">
+              <${Store.mock(h.at) ? `button data-mock="${h.at}"` : 'div'} class="history-item">
                 <span class="hi-kind">${esc(h.kind)}</span>
                 <span>${esc(h.label)}</span>
                 <span class="hi-score ${h.pass ? 'pass' : 'fail'}">${h.score}/${h.total}</span>
-                <span class="hi-date">${fmtDate(h.at)}</span>
-              </div>`).join('')}
+                <span class="hi-date">${fmtDate(h.at)}${Store.mock(h.at) ? ' 見直す →' : ''}</span>
+              </${Store.mock(h.at) ? 'button' : 'div'}>`).join('')}
           </div>` : '<p class="chart-empty">まだ履歴がありません。</p>'}
       </div>
 
@@ -335,16 +335,12 @@ const Stats = (() => {
     if (weakBtn) {
       weakBtn.addEventListener('click', () => {
         const partId = weakBtn.dataset.part;
-        if (Coach.startWeakDrill(partId, () => App.navigate('stats'))) return;
-        App.goHome();
-        requestAnimationFrame(() => {
-          const el = document.getElementById(`part-${partId}`);
-          if (el) { el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-        });
+        Coach.drillOrStudy(partId, () => App.navigate('stats'));
       });
     }
     const reviewBtn = document.getElementById('review-start');
     if (reviewBtn) reviewBtn.addEventListener('click', () => Quiz.open('wrong'));
+    $view().querySelectorAll('[data-mock]').forEach((b) => b.addEventListener('click', () => MockLog.open(Number(b.dataset.mock))));
     // ユニットごとの見直し: 教材へ / そのユニットの間違えた問題だけを解き直す
     $view().querySelectorAll('[data-wu-lesson]').forEach((b) => b.addEventListener('click', () => Course.openLesson(b.dataset.wuLesson)));
     $view().querySelectorAll('[data-wu-retry]').forEach((b) => b.addEventListener('click', () => Quiz.open('wrong', b.dataset.wuRetry)));
@@ -399,7 +395,8 @@ const Stats = (() => {
   }
 
   // 分野別正答率の横棒(HTML。スマホでも文字が小さくならない)
-  function accuracyBars(answers) {
+  // none: まだ解いていない分野に出す言葉
+  function accuracyBars(answers, none = '未学習') {
     return `<div class="acc-bars" role="list">${AP.parts.map((p) => {
       const a = answers[p.id];
       const pct = a && a.total ? Math.round((a.correct / a.total) * 100) : null;
@@ -408,7 +405,7 @@ const Stats = (() => {
         <div class="acc-row" role="listitem">
           <span class="acc-name">${esc(p.name)}</span>
           <span class="acc-bar"><span class="acc-fill ${cls}" style="width:${pct || 0}%"></span><span class="acc-pass" title="合格ライン60%"></span></span>
-          <span class="acc-val">${pct === null ? '<span class="acc-none">未学習</span>' : `<b>${pct}%</b> <small>${a.correct}/${a.total}</small>`}</span>
+          <span class="acc-val">${pct === null ? `<span class="acc-none">${none}</span>` : `<b>${pct}%</b> <small>${a.correct}/${a.total}</small>`}</span>
         </div>`;
     }).join('')}</div>`;
   }
@@ -462,5 +459,5 @@ const Stats = (() => {
       </div>`;
   }
 
-  return { render };
+  return { render, accuracyBars };
 })();

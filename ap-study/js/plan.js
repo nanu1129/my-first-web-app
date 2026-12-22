@@ -151,14 +151,7 @@ const Plan = (() => {
     const nextPart = AP.parts.find((p) => partUnlocked(p) && !cleared(Store.partExamState(p.id))) || null;
     const cases = AP.cases || [];
     const casesDone = cases.filter((c) => cleared(Store.caseState(c.id))).length;
-    const pmFieldIds = pmChosen().length ? pmTargets().map((f) => f.id) : null;
-    const inMyFields = (c) => !pmFieldIds || pmFieldIds.includes(c.fieldId);
-    // 問題番号の順(問1 セキュリティ → 問2 …)に並べてから選ぶ
-    const fieldNo = (c) => ((AP.pmFields || []).find((f) => f.id === c.fieldId) || { no: 99 }).no;
-    const byNo = cases.slice().sort((x, y) => fieldNo(x) - fieldNo(y));
-    const nextCase = byNo.find((c) => inMyFields(c) && !cleared(Store.caseState(c.id)))
-      || byNo.find((c) => !cleared(Store.caseState(c.id)))
-      || cases.slice().sort((x, y) => ((Store.caseState(x.id) || {}).best || 0) - ((Store.caseState(y.id) || {}).best || 0))[0] || null;
+    const caseToday = nextCase() || lowestCase();
     // 午後の過去問: 最後に記録した日
     const pmRecs = Store.pmExams();
     const pmLast = pmRecs.length ? Math.max(...pmRecs.map((r) => r.at)) : 0;
@@ -334,14 +327,15 @@ const Plan = (() => {
       }
     }
     if (stage === 'B' || (stage === 'A' && phaseIdx === 2)) {
-      if (nextCase) add({ act: 'case', id: nextCase.id, label: `午後演習: ${nextCase.title}`, sub: '長文から根拠を拾い、記述は字数内でまとめる', done: !!acts.case, mins: 30 });
+      if (caseToday) add({ act: 'case', id: caseToday.id, label: `午後演習: ${caseToday.title}`, sub: '長文から根拠を拾い、記述は字数内でまとめる', done: !!acts.case, mins: 30 });
     }
     if (stage === 'B' && udemy && (!Order.watched()[24] || Order.sameDay(Order.watched()[24]))) {
       const w24 = Order.watched()[24];
       add({ act: 'udemy', label: 'Udemy §24「午後問題対策用 小問題」', sub: w24 ? '見終えました' : '記述式の答え方に慣れる。見終えたら講座の進み具合にチェック', done: !!w24, mins: 60 });
     }
     if (stage === 'B') {
-      add({ act: 'trace', label: 'アルゴリズムトレース 1題', sub: '変数の変化を1行ずつ正確に追う', done: !!acts.trace, mins: 10 });
+      const nextTrace = Trace.next();
+      add({ act: 'trace', id: nextTrace.id, label: `アルゴリズムトレース: ${nextTrace.title}`, sub: '変数の変化を1行ずつ正確に追う', done: !!acts.trace, mins: 10 });
     }
     if (cardCount > 0 || acts.cards) {
       add(cardCount > 0
@@ -543,6 +537,23 @@ const Plan = (() => {
     return (AP.pmFields || []).filter((f) => f.required || chosen.includes(f.id));
   }
   const pmKey = (examId, fieldNo) => `${examId}-${fieldNo}`;
+
+  // 次に解く午後演習(このサイトの問題)。まだクリアしていないものを、本番で解く分野(問1 + 選んだ分野)→ ほかの分野の順に選ぶ。
+  // 分野の中では続けて出さず、クリアした題数の少ない分野から出す。どの分野にも早めに触れ、選んだ分野でよいかを確かめられるように
+  function nextCase(exceptId) {
+    const isDone = (c) => cleared(Store.caseState(c.id));
+    const mine = pmChosen().length ? pmTargets().map((f) => f.id) : null;
+    const done = {};
+    AP.cases.filter(isDone).forEach((c) => { done[c.fieldId] = (done[c.fieldId] || 0) + 1; });
+    const no = (c) => ((AP.pmFields || []).find((f) => f.id === c.fieldId) || { no: 99 }).no;
+    const rank = (c) => (mine && !mine.includes(c.fieldId) ? 1000000 : 0) + (done[c.fieldId] || 0) * 1000 + no(c);
+    return AP.cases.filter((c) => c.id !== exceptId && !isDone(c)).sort((x, y) => rank(x) - rank(y))[0] || null;
+  }
+  // すべてクリアしたあとに、もう一度解く演習: いちばん点の低いもの
+  function lowestCase() {
+    const best = (c) => (Store.caseState(c.id) || {}).best || 0;
+    return AP.cases.slice().sort((x, y) => best(x) - best(y))[0] || null;
+  }
   // 新しい試験から順に、1回分(問1 + 選んだ分野)を通して解いていく
   function pmNext() {
     if (!pmChosen().length) return null;
@@ -556,5 +567,5 @@ const Plan = (() => {
   }
 
   return { compute, replan, unitMinutes, examDate, examBDate, setExamDate, setExamBDate, markApplied, DEFAULT_A, IPA_URL, PAST_URL, SCHEDULES,
-    PM_MAX, pmChosen, setPmChosen, pmTargets, pmNext, pmKey, scheduleOf, budgets, setBudget };
+    PM_MAX, pmChosen, setPmChosen, pmTargets, pmNext, pmKey, nextCase, lowestCase, scheduleOf, budgets, setBudget };
 })();
