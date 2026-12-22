@@ -2278,6 +2278,67 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await ctx.close();
   });
 
+  // ---- M. 教材の読みかけ・今日の分の復習・検索 ----
+  await section('M', async () => {
+    const now = Date.now();
+    const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(now), errors, 'read');
+    await page.goto(BASE);
+    await page.waitForSelector('.today-card');
+    const wait = (ms) => page.waitForTimeout(ms || 80);
+    const tab = async (nav) => { await page.click(`#main-nav [data-nav="${nav}"]`); await wait(); };
+    const open = async (id, sec) => { await page.evaluate(([u, s]) => Course.openLesson(u, s === null ? undefined : s), [id, sec === undefined ? null : sec]); await wait(); };
+    const toSec = async (i, ms) => { await page.evaluate((n) => window.scrollTo(0, document.querySelector(`#sec-${n}`).getBoundingClientRect().top + window.scrollY - 80), i); await wait(ms || 1450); };
+    const pos = (id) => page.evaluate((u) => Store.readPos(u), id);
+    const row = () => page.locator('.unit-row[data-unit="database-1"]').textContent(); // たたんだカードの中でも読めるように textContent
+    const box = async () => (await page.locator('.read-box').allInnerTexts()).join('|');
+    const heads = await page.evaluate(() => AP.lessons.flatMap((l) => l.units).find((u) => u.id === 'database-1').sections.map((s) => s.h));
+    await open('database-1');
+    ok(await box() === '' && await page.locator('#read-bar').isVisible(), '読みかけ: はじめて開いた教材では案内なし。上に進み具合の帯が出る', await box());
+    await toSec(1);
+    const w = () => page.evaluate(() => document.querySelector('#read-bar i').getBoundingClientRect().width);
+    ok(await w() > 20 && await w() < 390, '読みかけ: 帯が、読んだところまで伸びる', await w());
+    await tab('home');
+    ok((await row()).includes('読みかけ') && await page.locator('#read-bar').isHidden(), '読みかけ: ホームの学習マップに「読みかけ」が付く', await row());
+    await page.evaluate(() => { document.querySelector('.unit-row[data-unit="database-1"]').click(); });
+    await wait();
+    ok((await box()).includes(`前回は「${heads[1]}」まで読みました`), '読みかけ: 次に開くと、どこまで読んだかを先頭に出す', await box());
+    await page.click('#read-resume');
+    await wait();
+    ok(Math.abs(await page.evaluate(() => document.querySelector('#sec-1').getBoundingClientRect().top) - 80) < 3, '読みかけ: 「続きから読む」で、その節へ移動する');
+    await open('database-1', 3);
+    await wait(1450);
+    await tab('home');
+    ok(await pos('database-1') === 1, '読みかけ: 節を指定して開いた(検索・教材で確認)ときは、位置を変えない', await pos('database-1'));
+    await open('database-1');
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await wait(1450);
+    ok(await page.locator('.lesson-pager button').count() === 2, '教材の最後に、前と次のユニットへのボタンがある');
+    await page.click('.lp-next');
+    await wait();
+    ok(await page.evaluate(() => location.hash) === '#lesson/database-2' && await page.evaluate(() => window.scrollY) === 0, '「次のユニット」で、次の教材の先頭が開く', await page.evaluate(() => location.hash));
+    await tab('home');
+    ok((await row()).includes('読了・テスト前'), '読みかけ: 最後まで読むと「読了・テスト前」になる', await row());
+    await open('database-1');
+    ok((await box()).includes('最後まで読みました'), '読みかけ: 最後まで読んだ教材は、先頭から確認テストへ進める', await box());
+    await page.click('.read-box [data-check]');
+    await wait();
+    ok(await page.locator('#view-quiz .choice').count() > 0 && await pos('database-1') === null, '読みかけ: テストに進むと、読みかけの記録は消える');
+    await answer(page, true);
+    await page.evaluate(() => history.back());
+    await wait();
+    ok((await box()).includes('続き(2問目)'), '読みかけ: テストの途中で戻ると、教材の先頭からも続きへ進める', await box());
+    ok(await overflow(page) <= 0, '読みかけ: 案内と前後のユニットが、横にはみ出さない');
+    await open('network-1');
+    await toSec(2);
+    await page.reload();
+    await wait(200);
+    ok(await pos('network-1') === 2, '読みかけ: 閉じたり読み込み直したりしても、位置が残る', await pos('network-1'));
+    const all = await page.evaluate(() => Order.units().map((u) => u.id));
+    await open(all[0]);
+    ok(await page.locator('.lp-prev').count() === 0 && await page.locator('.lp-next').count() === 1, '最初のユニットには「前のユニット」を出さない');
+    await ctx.close();
+  });
+
   // ---- G. Service Worker: 2回目からはバージョン付きのファイルをキャッシュから読み、オフラインでも開ける ----
   await section('G', async () => {
   {

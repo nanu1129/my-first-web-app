@@ -248,17 +248,20 @@ const Plan = (() => {
       const leftMins = unitMins * Math.max(1, n - unitsClearedToday);
       const sec = udemy ? Order.sectionOf(nextUnit.id) : null;
       const progress = unitsClearedToday ? `(今日 ${unitsClearedToday}/${n})` : '';
+      const at = Store.readPos(nextUnit.id);
+      const next = at === null ? `次: ${nextUnit.title}`
+        : `続き: ${nextUnit.title}(${at < nextUnit.sections.length ? `${at + 1}節目` : '確認テスト'}から)`;
       add(sec
         ? {
           act: 'unit', id: nextUnit.id, done,
           label: `Udemy §${sec.no}「${sec.title}」→ 一問一答 ${n}ユニット`,
-          sub: done ? `今日 ${unitsClearedToday}ユニット 完了` : `次: ${nextUnit.title}${progress}。動画を見てから要点まとめと一問一答へ`,
+          sub: done ? `今日 ${unitsClearedToday}ユニット 完了` : `${next}${progress}。動画を見てから要点まとめと一問一答へ`,
           mins: leftMins,
         }
         : {
           act: 'unit', id: nextUnit.id, done,
           label: phaseIdx === 0 ? `教材を ${n}ユニット 進める` : '残りの教材を進める',
-          sub: done ? `今日 ${unitsClearedToday}ユニット 完了` : `次: ${nextUnit.title}${progress}`,
+          sub: done ? `今日 ${unitsClearedToday}ユニット 完了` : `${next}${progress}`,
           mins: leftMins,
         });
     }
