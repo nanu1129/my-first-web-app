@@ -15,6 +15,10 @@ const Nav = (() => {
   let sameTurn = false;    // 1回の操作の中で、もう履歴を積んだ
 
   const urlOf = (p) => (p ? `#${encodeURI(p)}` : location.pathname + location.search);
+  // 短い間に何度も書き換えると、ブラウザに断られることがある。そのときも画面はそのまま使えるようにする
+  function write(method, url) {
+    try { history[method]({ key, data }, '', url); } catch (e) { /* noop */ }
+  }
   function here() {
     try { return decodeURIComponent(location.hash.replace(/^#/, '')); } catch (e) { return ''; }
   }
@@ -27,8 +31,8 @@ const Nav = (() => {
     if (restoring || (same && nextData === data)) { path = p; data = nextData; swap = false; return; }
     path = p;
     data = nextData;
-    if (same || swap || sameTurn) history.replaceState({ key, data }, '', urlOf(p));
-    else { key = seq += 1; history.pushState({ key, data }, '', urlOf(p)); }
+    if (same || swap || sameTurn) write('replaceState', urlOf(p));
+    else { key = seq += 1; write('pushState', urlOf(p)); }
     if (!same) ys[key] = 0;
     swap = false;
     sameTurn = true;
@@ -45,7 +49,7 @@ const Nav = (() => {
     restoring = true;
     path = null;
     try { open(p, d); } finally { restoring = false; }
-    if (path !== p) history.replaceState({ key, data }, '', urlOf(path)); // その場所を開けず、別の画面になった
+    if (path !== p) write('replaceState', urlOf(path)); // その場所を開けず、別の画面になった
     window.scrollTo(0, path === p ? y : 0);
   }
 
@@ -70,12 +74,12 @@ const Nav = (() => {
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     const st = history.state;
     if (st && Number.isInteger(st.key)) key = st.key;
-    else { key = seq += 1; history.replaceState({ key, data: null }, '', location.href); }
+    else { key = seq += 1; write('replaceState', location.href); }
     seq = Math.max(seq, key);
     window.addEventListener('popstate', (e) => {
       const s = e.state, from = key, p = here();
       if (s && Number.isInteger(s.key)) key = s.key;
-      else { key = seq += 1; history.replaceState({ key, data: null }, '', location.href); } // # を直接書き換えたとき
+      else { key = seq += 1; data = null; write('replaceState', location.href); } // # を直接書き換えたとき
       // クイズを終えて元の画面に入れ替わったあとは、同じ画面が2つ続く。「戻る」で同じ画面を2度見せない
       if (key < from && p === path && p !== 'quiz') { history.back(); return; }
       restore(p, s ? s.data : null);
