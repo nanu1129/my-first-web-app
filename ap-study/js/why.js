@@ -6,12 +6,13 @@ const Why = (() => {
   }
   const norm = (s) => String(s).normalize('NFKC').replace(/[\s・「」]/g, '').toLowerCase();
   // 「一貫性(Consistency)」のような用語は、かっこの前だけでも、かっこの中の別名でも引けるようにする
-  // (1文字だけになるものは除く。「O(1)」が「O」で別の用語に当たるため)
+  // (1文字だけになるものと、数字だけになるものは除く。「O(1)」が「O」で別の用語に、
+  //  「IN (100, 200)」の意味が計算問題の選択肢「200」に当たってしまうため)
   const PAREN = /^([^()]+)\(([^()]+)\)$/;
   const parenOf = (s) => String(s).normalize('NFKC').match(PAREN);
   const keysOf = (term) => {
     const m = parenOf(term);
-    return [norm(term), ...(m ? [m[1], ...m[2].split(/[、,/=]/)].map(norm).filter((k) => k.length > 1) : [])];
+    return [norm(term), ...(m ? [m[1], ...m[2].split(/[、,/=]/)].map(norm).filter((k) => k.length > 1 && !/^[\d.,]+$/.test(k)) : [])];
   };
 
   let maps = null; // [選択肢のために書いた意味, 用語カード]。「分野:用語」と「用語」の両方で引く
