@@ -1167,6 +1167,22 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       return new Set(Array.from({ length: 30 }, () => Quiz.withShuffledChoices(q).choices.join('/'))).size;
     }));
     ok(orders[0] === 1 && orders[1] === 1 && orders[2] > 1, '選択肢の並び: 「円」「回目」などの付いた数値は小さい順のまま、文の選択肢は並べ替える', orders);
+    // 計算問題: 「どこを間違えるとその値になるか」が式つきで付く。狭い画面でも、式は途中で改行しない
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.evaluate(() => Quiz.start({ title: '確認', mode: 'practice', onBack() { App.goHome(); }, questions: [AP.allQuestions.find((q) => q.qid === 'network-256')] }));
+    await answer(page, false);
+    const calc = await page.evaluate(() => ({
+      rows: [...document.querySelectorAll('#view-quiz .choice')].map((b) => b.lastElementChild.innerText.replace(/\n+/g, ' / ')),
+      lines: [...document.querySelectorAll('#view-quiz .note-calc')].map((f) => Math.round(f.getBoundingClientRect().height / parseFloat(getComputedStyle(f).lineHeight))),
+      over: document.documentElement.scrollWidth - window.innerWidth,
+    }));
+    ok(/^16秒 \/ 伝送効率の80%を考えない値/.test(calc.rows[0]) && calc.rows[1] === '20秒' && /^25秒 \/ .*\(24 ÷ 1\.5 ÷ 0\.8 ÷ 0\.8\)$/.test(calc.rows[2]) && /^32秒 \/ .+/.test(calc.rows[3]),
+      '計算問題: 不正解の3つの値に、間違え方の説明が付く', calc);
+    ok(calc.lines.length === 3 && calc.lines.every((n) => n === 1) && calc.over <= 0, '計算問題: 狭いスマホでも、説明の式が途中で改行されない', calc);
+    await page.evaluate(() => Quiz.start({ title: '確認', mode: 'practice', onBack() { App.goHome(); }, questions: [AP.allQuestions.find((q) => q.qid === 'chk-computer-1-1')] }));
+    await page.click('#view-quiz .choice:has-text("15ナノ秒")');
+    ok(/正解/.test(await page.locator('#view-quiz .feedback').innerText()) && !/不正解/.test(await page.locator('#view-quiz .feedback').innerText()), '確認問題: 実効アクセス時間 10 × 0.9 + 60 × 0.1 は、15ナノ秒が正解になる');
+    await page.setViewportSize({ width: 390, height: 844 });
 
     // 本物の過去問の得点(成績の記録欄・Udemyのカード)
     await page.click('#main-nav [data-nav="stats"]');

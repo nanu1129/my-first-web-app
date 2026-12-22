@@ -123,7 +123,7 @@ test('数値だけの選択肢は小さい順に並んでいる(画面では並�
   assert.ok(n >= 30, `数値だけの選択肢の問題が少なすぎる(判定の取り出しに失敗?): ${n}問`);
 });
 
-test('選択肢ごとのひとこと: 科目Aは数値だけの問題を除き、科目Bの演習は全問、すべての不正解の選択肢に説明が付く', () => {
+test('選択肢ごとのひとこと: 科目Aと科目Bの全問で、すべての不正解の選択肢に説明が付く', () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'why.js'), 'utf8'), ctx, { filename: 'js/why.js' });
   const Why = vm.runInContext('Why', ctx);
   let n = 0;
@@ -136,15 +136,17 @@ test('選択肢ごとのひとこと: 科目Aは数値だけの問題を除き�
       const note = Why.note(q, i);
       assert.equal(Why.note(mixed, order.indexOf(i)), note, `${q.src}: 並べ替えると、説明が別の選択肢に付く(${c})`);
       if (i === q.answer) { assert.equal(note, '', `${q.src}: 正解の選択肢に説明が付いている`); return; }
-      // 科目Bの演習は、本文に沿った説明をすべての設問に書いてある
-      if (caseQ.includes(q0)) assert.equal(note, (AP.choiceNotes[q.qid] || [])[i], `${q.src}: 「${c}」の、本文に沿った説明がない(data/case-notes.js に足す)`);
-      else if (isNumeric(q)) return;
+      // 科目Bの演習は本文に沿った説明を、数値の選択肢は「どこを間違えるとその値になるか」を、問題ごとに書いてある。
+      // 用語の意味に頼ると、「200」のような選択肢に別の問題の説明が付くことがある
+      const own = (AP.choiceNotes[q.qid] || [])[i];
+      if (caseQ.includes(q0)) assert.equal(note, own, `${q.src}: 「${c}」の、本文に沿った説明がない(data/case-notes.js に足す)`);
+      else if (isNumeric(q) || /^[\d.,]+$/.test(c)) assert.equal(note, own, `${q.src}: 「${c}」の、計算の間違え方の説明がない(data/choice-notes.js に足す)`);
       n++;
       assert.ok(note, `${q.src}: 「${c}」の説明がない(data/choice-notes.js か choice-gloss.js に足す)`);
       assert.notEqual(note, c, `${q.src}: 「${c}」の説明が選択肢と同じ`);
     });
   }
-  assert.ok(n >= 2800, `説明を付けた選択肢が少なすぎる: ${n}個`);
+  assert.ok(n >= 3100, `説明を付けた選択肢が少なすぎる: ${n}個`);
 });
 
 test('選択肢ごとのひとこと: 問題ごとの説明は、実在する問題の選択肢と数が合い、正解の位置は空', () => {

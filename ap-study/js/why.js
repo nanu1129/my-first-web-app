@@ -6,12 +6,13 @@ const Why = (() => {
   }
   const norm = (s) => String(s).normalize('NFKC').replace(/[\s・「」]/g, '').toLowerCase();
   // 「一貫性(Consistency)」のような用語は、かっこの前だけでも、かっこの中の別名でも引けるようにする
-  // (1文字だけになるものは除く。「O(1)」が「O」で別の用語に当たるため)
+  // (1文字だけになるものと、数字だけになるものは除く。「O(1)」が「O」で別の用語に、
+  //  「IN (100, 200)」の意味が計算問題の選択肢「200」に当たってしまうため)
   const PAREN = /^([^()]+)\(([^()]+)\)$/;
   const parenOf = (s) => String(s).normalize('NFKC').match(PAREN);
   const keysOf = (term) => {
     const m = parenOf(term);
-    return [norm(term), ...(m ? [m[1], ...m[2].split(/[、,/=]/)].map(norm).filter((k) => k.length > 1) : [])];
+    return [norm(term), ...(m ? [m[1], ...m[2].split(/[、,/=]/)].map(norm).filter((k) => k.length > 1 && !/^[\d.,]+$/.test(k)) : [])];
   };
 
   let maps = null; // [選択肢のために書いた意味, 用語カード]。「分野:用語」と「用語」の両方で引く
@@ -46,15 +47,18 @@ const Why = (() => {
     return (own && own[at]) || meaning(q.choices[i], q.partId);
   }
 
+  // 「(24 ÷ 1.5 ÷ 0.8)」のような式は、途中で改行せず、ひとまとまりで次の行へ送る(狭い画面で読みにくいため)
+  const html = (s) => esc(s).replace(/\((?:[^()]|\([^()]*\))*\)。?/g, (m) => (/\d.*[×÷+−]/.test(m) ? `<span class="note-calc">${m}</span>` : m));
+
   // 答え合わせのあと、選択肢の下に添える
   function tag(q, i) {
     const n = note(q, i);
-    return n ? `<span class="choice-note">${esc(n)}</span>` : '';
+    return n ? `<span class="choice-note">${html(n)}</span>` : '';
   }
   // 結果の見直し: 自分が選んだ選択肢が、なぜ違うのか
   function review(q, i) {
     const n = note(q, i);
-    return n ? `<p class="rv-why"><b>選んだ「${esc(q.choices[i])}」は…</b> ${esc(n)}</p>` : '';
+    return n ? `<p class="rv-why"><b>選んだ「${esc(q.choices[i])}」は…</b> ${html(n)}</p>` : '';
   }
 
   return { note, tag, review };
