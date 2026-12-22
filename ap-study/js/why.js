@@ -47,15 +47,18 @@ const Why = (() => {
     return (own && own[at]) || meaning(q.choices[i], q.partId);
   }
 
+  // 「(24 ÷ 1.5 ÷ 0.8)」のような式は、途中で改行せず、ひとまとまりで次の行へ送る(狭い画面で読みにくいため)
+  const html = (s) => esc(s).replace(/\((?:[^()]|\([^()]*\))*\)。?/g, (m) => (/\d.*[×÷+−]/.test(m) ? `<span class="note-calc">${m}</span>` : m));
+
   // 答え合わせのあと、選択肢の下に添える
   function tag(q, i) {
     const n = note(q, i);
-    return n ? `<span class="choice-note">${esc(n)}</span>` : '';
+    return n ? `<span class="choice-note">${html(n)}</span>` : '';
   }
   // 結果の見直し: 自分が選んだ選択肢が、なぜ違うのか
   function review(q, i) {
     const n = note(q, i);
-    return n ? `<p class="rv-why"><b>選んだ「${esc(q.choices[i])}」は…</b> ${esc(n)}</p>` : '';
+    return n ? `<p class="rv-why"><b>選んだ「${esc(q.choices[i])}」は…</b> ${html(n)}</p>` : '';
   }
 
   return { note, tag, review };
