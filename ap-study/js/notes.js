@@ -74,43 +74,159 @@ const Notes = (() => {
         </section>`).join('')}`;
   }
 
+  // ---------- 要点の「隠して思い出す」 ----------
+  // 要点を「見せるところ」と「隠すところ」に分ける: [{ t: 文字, hide: 隠すか }]
+  // 「用語: 説明」「A = B」「A → B」は後ろを隠す(「 / 」や「 → 」で並んでいれば、1つずつ)。かっこの中は区切りとみなさない。
+  // この形でないものは、隠すところを data/point-hides.js で決めておく
+  let marked = null;
+  const SPLIT = / ?\/ /y, STEP = / ?→ /y;
+  const HEADS = [/: /y, / [=≠≒⇔] ?|[=≠≒⇔] /y, / [→↔] ?|[→↔] /y];
+  function find(text, re) {
+    let depth = 0;
+    for (let i = 0; i < text.length; i++) {
+      if ('(「『'.includes(text[i])) depth++;
+      else if (')」』'.includes(text[i])) depth--;
+      if (depth || !i) continue;
+      re.lastIndex = i;
+      const m = re.exec(text);
+      if (m) return [i, i + m[0].length];
+    }
+    return null;
+  }
+  // 区切り re で分ける。区切りの文字も、見せるところとして残す: [文, 区切り, 文, …]
+  function pieces(text, re) {
+    const at = find(text, re);
+    return at ? [text.slice(0, at[0]), text.slice(...at), ...pieces(text.slice(at[1]), re)] : [text];
+  }
+  function cut(text) {
+    if (!marked) marked = new Map(AP.pointHides.map((m) => [m.replace(/[〔〕]/g, ''), m]));
+    const own = marked.get(text);
+    const out = [];
+    const add = (t, hide) => { if (t) out.push({ t, hide }); };
+    if (own) {
+      own.split(/[〔〕]/).forEach((t, i) => add(t, i % 2 === 1));
+      return out;
+    }
+    let asked = false; // 「配列: 参照が速い / 挿入・削除が遅い」のように、続きだけの部分は全体を隠す
+    pieces(text, SPLIT).forEach((seg, i) => {
+      if (i % 2) { add(seg, false); return; }
+      const at = HEADS.reduce((r, re) => r || find(seg, re), null);
+      if (at) { asked = true; add(seg.slice(0, at[1]), false); }
+      pieces(at ? seg.slice(at[1]) : seg, STEP).forEach((t, j) => add(t, asked && j % 2 === 0));
+    });
+    return out;
+  }
+  // 要点の記号。文から作るので、要点が増えたり並びが変わったりしても、印がずれない
+  function pointId(text) {
+    let h = 5381;
+    for (const c of text) h = ((h * 33) ^ c.codePointAt(0)) >>> 0;
+    return h.toString(36);
+  }
+  const HIDDEN = 'role="button" tabindex="0" aria-expanded="false" aria-label="隠れています。押すと見えます"';
+  function pointItem(text, marks, quiz) {
+    const id = pointId(text), on = marks.includes(id);
+    const body = quiz
+      ? cut(text).map((x) => (x.hide ? `<span class="pt-hide" ${HIDDEN}>${esc(x.t)}</span>` : esc(x.t))).join('')
+      : esc(text);
+    const star = quiz || on
+      ? `<button class="pt-star" type="button" aria-pressed="${on}" aria-label="あとで見直す印" title="あとで見直す印">${on ? '★' : '☆'}</button>` : '';
+    return `<li class="${on ? 'is-marked' : ''}" data-pt="${id}"><span>${body}</span>${star}</li>`;
+  }
+  // 1ユニットの要点を、節ごとに並べる。keep: 出す要点を選ぶ(文字と印の記号の並びを渡す)
+  function unitPoints(unit, quiz, keep) {
+    const marks = Store.pointMarks(unit.id);
+    return unit.sections.map((s) => {
+      const pts = (s.points || []).filter((t) => !keep || keep(t, marks));
+      return pts.length ? `<p class="pt-sec">${esc(s.h)}</p><ul class="pt-list ${quiz ? 'is-quiz' : ''}" data-unit-points="${unit.id}">${pts.map((t) => pointItem(t, marks, quiz)).join('')}</ul>` : '';
+    }).join('');
+  }
+  // 隠れているところを押すと見える(もう一度押すと隠れる)。行のどこを押しても、まだ隠れている次の1つが見える
+  function flip(el) {
+    const open = el.classList.toggle('is-open');
+    el.setAttribute('aria-expanded', String(open));
+    if (open) el.removeAttribute('aria-label'); else el.setAttribute('aria-label', '隠れています。押すと見えます');
+    const li = el.closest('li');
+    li.classList.toggle('is-seen', !li.querySelector('.pt-hide:not(.is-open)'));
+  }
+  // root の中の要点を、押して使えるようにする。onMark: 印が変わったとき
+  function bindPoints(root, onMark) {
+    root.addEventListener('click', (e) => {
+      const li = e.target.closest('.pt-list li');
+      if (!li) return;
+      const star = e.target.closest('.pt-star');
+      if (star) {
+        const on = star.getAttribute('aria-pressed') !== 'true';
+        Store.setPointMark(li.parentElement.dataset.unitPoints, li.dataset.pt, on);
+        star.setAttribute('aria-pressed', String(on));
+        star.textContent = on ? '★' : '☆';
+        li.classList.toggle('is-marked', on);
+        if (onMark) onMark();
+        return;
+      }
+      const el = e.target.closest('.pt-hide') || li.querySelector('.pt-hide:not(.is-open)');
+      if (el) flip(el);
+    });
+    root.addEventListener('keydown', (e) => {
+      if ((e.key !== 'Enter' && e.key !== ' ') || !e.target.classList.contains('pt-hide')) return;
+      e.preventDefault();
+      flip(e.target);
+    });
+  }
+
   // 要点まとめ: 全ユニットのPOINTを、学習の順に分野ごとに並べる
   let pointQuery = '';
-  let pointPart = 'all';
+  let pointPart = 'all'; // 'all' | 'marked'(見直しの印を付けたものだけ)| 分野
+  let pointQuiz = false;
   const norm = (s) => String(s || '').normalize('NFKC').toLowerCase();
+  const allUnits = () => Order.parts().flatMap((p) => Order.unitsOfPart(p.id));
+  // いまある要点に付いている印の数(文を直した要点の古い印は、数えない)
+  const markCount = () => allUnits().reduce((n, u) => {
+    const marks = Store.pointMarks(u.id);
+    return marks.length ? n + u.sections.flatMap((s) => s.points || []).filter((t) => marks.includes(pointId(t))).length : n;
+  }, 0);
 
   function pointsHtml() {
     const parts = Order.parts();
     const q = norm(pointQuery).trim();
+    const stars = markCount();
+    if (pointPart === 'marked' && !stars) pointPart = 'all';
     let total = 0;
-    const blocks = parts.filter((p) => pointPart === 'all' || p.id === pointPart).map((p) => {
+    const keep = (t, marks) => {
+      const ok = (!q || norm(t).includes(q)) && (pointPart !== 'marked' || marks.includes(pointId(t)));
+      if (ok) total++;
+      return ok;
+    };
+    const blocks = parts.filter((p) => pointPart === 'all' || pointPart === 'marked' || p.id === pointPart).map((p) => {
       const units = Order.unitsOfPart(p.id).map((u) => {
-        const pts = u.sections.flatMap((s) => s.points || []).filter((t) => !q || norm(t).includes(q));
-        total += pts.length;
-        if (!pts.length) return '';
+        const list = unitPoints(u, pointQuiz, keep);
+        if (!list) return '';
         return `
           <div class="pt-unit">
             <div class="pt-unit-head">
               <span class="pt-unit-title">${Store.isUnitCleared(u.id) ? '<span class="pt-done" title="完了">✓</span>' : ''}${esc(u.title)}</span>
               <button class="btn-mini pt-open" data-unit="${u.id}">教材 →</button>
             </div>
-            <ul>${pts.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+            ${list}
           </div>`;
       }).join('');
       return units ? `<section class="pt-part"><h3 class="fg-title">${esc(p.name)}</h3>${units}</section>` : '';
     }).join('');
     return `
-      <p class="view-lead">全ユニットの「POINT」を1か所にまとめました。試験の直前や、すきま時間の見直しに。印刷して持ち歩くこともできます。</p>
+      <p class="view-lead">${pointQuiz
+        ? '色の付いたところを思い出してから押すと、答えが見えます。思い出せなかったものは ☆ を押しておくと、あとでそれだけを見直せます。'
+        : '全ユニットの「POINT」を1か所にまとめました。読むだけより、「隠して思い出す」で確かめるほうが記憶に残ります。印刷して持ち歩くこともできます。'}</p>
       <div class="pt-tools">
-        <input type="search" id="pt-search" class="search-input" placeholder="要点を絞り込む(例: RAID、SQL、稼働率)" value="${esc(pointQuery)}" aria-label="要点を絞り込む">
+        <button class="btn ${pointQuiz ? 'btn-primary' : 'btn-ghost'} fc-quiz-btn" id="pt-quiz" aria-pressed="${pointQuiz}">${pointQuiz ? '答えをすべて表示' : '隠して思い出す'}</button>
         <button class="btn btn-ghost" id="pt-print">印刷する</button>
+        <input type="search" id="pt-search" class="search-input" placeholder="要点を絞り込む(例: RAID、SQL、稼働率)" value="${esc(pointQuery)}" aria-label="要点を絞り込む">
       </div>
       <div class="chip-row pt-chips">
         <button class="chip ${pointPart === 'all' ? 'is-active' : ''}" data-ppart="all">すべて</button>
+        <button class="chip pt-marked ${pointPart === 'marked' ? 'is-active' : ''}" data-ppart="marked"${stars ? '' : ' hidden'}>★ 見直す(<b>${stars}</b>)</button>
         ${parts.map((p) => `<button class="chip ${pointPart === p.id ? 'is-active' : ''}" data-ppart="${p.id}">${esc(p.name)}</button>`).join('')}
       </div>
       <p class="pt-count">${total}個の要点</p>
-      ${blocks || '<p class="chart-empty">見つかりませんでした。別の言葉で絞り込んでみよう。</p>'}`;
+      <div class="pt-body">${blocks || '<p class="chart-empty">見つかりませんでした。別の言葉で絞り込んでみよう。</p>'}</div>`;
   }
 
   // イベントの割り当て(rerender: 自分の部分を描き直す関数)
@@ -125,6 +241,14 @@ const Notes = (() => {
     root.querySelectorAll('.fc-reveal').forEach((b) => b.addEventListener('click', () => b.closest('.formula-card').classList.add('is-open')));
     const quiz = root.querySelector('#fc-quiz');
     if (quiz) quiz.addEventListener('click', () => { formulaQuiz = !formulaQuiz; rerender(); });
+    const hide = root.querySelector('#pt-quiz');
+    if (hide) hide.addEventListener('click', () => { pointQuiz = !pointQuiz; rerender(); });
+    const body = root.querySelector('.pt-body');
+    if (body) bindPoints(body, () => {
+      const chip = root.querySelector('.pt-marked'), n = markCount();
+      chip.hidden = !n && pointPart !== 'marked';
+      chip.querySelector('b').textContent = n;
+    });
     const search = root.querySelector('#pt-search');
     if (search) {
       let t = null;
@@ -133,9 +257,12 @@ const Notes = (() => {
         t = setTimeout(() => { pointQuery = search.value; rerender(); const s2 = document.getElementById('pt-search'); if (s2) { s2.focus(); s2.setSelectionRange(s2.value.length, s2.value.length); } }, 200);
       });
     }
+    // スマホでは分野のボタンが横に流れるので、選んでいるボタンが見える位置にしておく
+    const chips = root.querySelector('.pt-chips'), on = chips && chips.querySelector('.is-active');
+    if (on) chips.scrollLeft = on.offsetLeft - chips.offsetLeft - 70;
     const pr = root.querySelector('#pt-print');
     if (pr) pr.addEventListener('click', () => window.print());
   }
 
-  return { FORMULAS, formulasHtml, pointsHtml, bind, FORMULAS };
+  return { FORMULAS, formulasHtml, pointsHtml, bind, cut, pointId, unitPoints, bindPoints };
 })();

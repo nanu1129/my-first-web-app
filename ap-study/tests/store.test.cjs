@@ -415,3 +415,18 @@ test('マージ結果に undefined が入らない: 本番レベル演習・午�
   assert.equal(m.units['basics-1'].total, 6);
   assert.ok(!('total' in m.partExams.basics) && !('total' in m.units['basics-2']));
 });
+
+test('要点の見直しの印: ユニットごとに残り、別々の端末で付けた印も、外したことも伝わる', () => {
+  const pc = freshStore().Store, sp = freshStore().Store;
+  pc.setPointMark('basics-1', 'a1', true);
+  sp.setPointMark('security-1', 'b1', true);
+  sp.setPointMark('security-1', 'b2', true);
+  const merged = plain(pc.mergeStates(pc.snapshot(), sp.snapshot()));
+  pc.applyState(plain(merged));
+  sp.applyState(plain(merged));
+  assert.deepEqual([plain(pc.pointMarks('basics-1')), plain(pc.pointMarks('security-1')), plain(pc.pointMarks('dev-1'))], [['a1'], ['b1', 'b2'], []]);
+  const until = Date.now() + 2; // 外した時刻が、付けた時刻よりあとになるまで待つ
+  while (Date.now() < until) { /* 待つ */ }
+  pc.setPointMark('security-1', 'b1', false);
+  assert.deepEqual(plain(sp.mergeStates(sp.snapshot(), pc.snapshot())).prefs['pt:security-1'], ['b2']);
+});

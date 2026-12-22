@@ -821,6 +821,7 @@ const Course = (() => {
     const resume = document.getElementById('read-resume');
     if (resume) resume.addEventListener('click', () => jumpTo(Number(resume.dataset.pos)));
     $lesson().querySelectorAll('.lesson-pager [data-unit]').forEach((b) => b.addEventListener('click', () => openLesson(b.dataset.unit)));
+    bindSummary(unit);
     ArtPlayer.init($lesson());
     Widgets.init($lesson());
     App.show('lesson');
@@ -895,8 +896,21 @@ const Course = (() => {
     return `
       <details class="lesson-summary">
         <summary>このユニットの要点をまとめて見直す(${pts.length}個)</summary>
-        <ul>${pts.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
+        <div class="ls-tools"><button class="btn-mini" id="ls-quiz" aria-pressed="false">隠して思い出す</button><span id="ls-note"></span></div>
+        <div id="ls-points">${Notes.unitPoints(unit)}</div>
       </details>`;
+  }
+  function bindSummary(unit) {
+    const btn = document.getElementById('ls-quiz'), box = document.getElementById('ls-points');
+    if (!btn) return;
+    Notes.bindPoints(box);
+    btn.addEventListener('click', () => {
+      const on = btn.getAttribute('aria-pressed') !== 'true';
+      btn.setAttribute('aria-pressed', String(on));
+      btn.textContent = on ? '答えをすべて表示' : '隠して思い出す';
+      document.getElementById('ls-note').textContent = on ? '思い出してから押すと、答えが見えます。☆ を付けた要点は、暗記タブの「要点まとめ」でまとめて見直せます。' : '';
+      box.innerHTML = Notes.unitPoints(unit, on);
+    });
   }
 
   // 本文の描画。1行が1段落。「・」で始まる行が続くところは箇条書き、①②…で始まる行が続くところは手順の並びにする。

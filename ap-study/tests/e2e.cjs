@@ -800,7 +800,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok((await page.locator('#pm-fields .pm-msg').innerText()).includes('5分野') && await page.locator('.pf-chip.is-on').count() === 5,
       '科目B: 選べるのは5分野(4分野 + 予備)まで');
     await page.click('[data-field="audit"]');
-    ok((await page.locator('.pm-count').innerText()).startsWith('4/4'), '科目B: 選んだ分野を外せる');
+    ok((await page.locator('#pm-fields .pm-count').innerText()).startsWith('4/4'), '科目B: 選んだ分野を外せる');
     await page.evaluate(() => App.goHome());
     const pmLabel = await page.locator('.task-row[data-act="pmpast"] .tr-label').innerText();
     ok(pmLabel.includes('令和7年度 秋期 問1(情報セキュリティ)'), '演習期: 午後の過去問は新しい回の問1から', pmLabel);
@@ -2796,6 +2796,64 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       ok(await cells() === 5, '午後の過去問の表: スマホでは、まず新しい5回分を出す', await cells());
       await page.click('#pp-more');
       ok(await cells() === 10 && await page.locator('#pp-more').count() === 0, '午後の過去問の表: 押すと10回分を出す', await cells());
+    }
+
+    // ---- 要点の「隠して思い出す」 ----
+    {
+      await page.evaluate(() => { Afternoon.leave(); App.navigate('cards'); Cards.open('points'); });
+      const first = page.locator('.pt-list li').first();
+      const plainText = await first.innerText();
+      await page.click('[data-ppart="security"]');
+      const inView = await page.locator('.pt-chips .is-active').evaluate((x) => { const r = x.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; });
+      ok(inView, '要点まとめ: スマホで分野を選んでも、選んだボタンが見えている');
+      ok(await page.locator('.pt-sec').count() > 5 && await page.locator('.pt-hide').count() === 0 && await page.locator('.pt-star').count() === 0, '要点まとめ: ふだんは節ごとに、そのまま読める');
+      const h0 = await page.locator('.pt-body').evaluate((x) => x.offsetHeight);
+      await page.click('#pt-quiz');
+      const row = (text) => page.locator('.pt-list li', { hasText: text }).first();
+      const hidden = () => page.locator('.pt-hide:not(.is-open)').count();
+      const color = (l) => l.evaluate((x) => getComputedStyle(x).color);
+      const n = await hidden();
+      const pk = row('公開鍵:');
+      ok(n > 100 && (await color(pk.locator('.pt-hide').first())).endsWith(', 0)'), '要点まとめ: 「隠して思い出す」で、説明のところが見えなくなる', [n, h0]);
+      ok((await pk.locator('.pt-hide').first().getAttribute('aria-label')).includes('隠れています'), '要点まとめ: 隠れているところは、読み上げでも答えを読まない');
+      const tall = await pk.evaluate((x) => x.offsetHeight);
+      await pk.click({ position: { x: 5, y: 10 } });
+      ok(await hidden() === n - 1 && await pk.locator('.pt-hide').first().evaluate((x) => x.classList.contains('is-open')), '要点まとめ: 行のどこを押しても、次の1つが見える');
+      ok(!(await pk.locator('.pt-star').isVisible()), '要点まとめ: 見終わるまでは、印のボタンを出さない');
+      await pk.click({ position: { x: 5, y: 10 } });
+      await page.waitForTimeout(250);
+      ok(await pk.locator('.pt-star').isVisible() && !(await color(pk.locator('.pt-hide').last())).endsWith(', 0)') && await pk.evaluate((x) => x.offsetHeight) === tall, '要点まとめ: 全部見えると印を付けられる(見えても行の高さは変わらない)');
+      await pk.locator('.pt-hide').first().click();
+      ok(await hidden() === n - 1, '要点まとめ: 見えているところを押すと、また隠れる');
+      await pk.locator('.pt-hide').first().press('Enter');
+      ok(await hidden() === n - 2, '要点まとめ: キーボードでも見られる');
+      // 思い出せなかったものに印を付け、それだけを見直す
+      await pk.locator('.pt-star').click();
+      ok(await hidden() === n - 2 && (await page.locator('.pt-marked').innerText()).includes('見直す(1)'), '要点まとめ: 印を付けると、「見直す」に数が出る');
+      await page.reload();
+      await page.waitForSelector('.pt-marked');
+      await page.click('.pt-marked');
+      ok(await page.locator('.pt-list li').count() === 1 && (await page.locator('.pt-list li').innerText()).includes('公開鍵:') && await page.locator('.pt-star').innerText() === '★', '要点まとめ: 読み込み直しても、印を付けた要点だけを見直せる');
+      await page.emulateMedia({ media: 'print' });
+      await page.evaluate(() => { document.querySelector('.pt-tools').style.setProperty('display', 'flex', 'important'); document.getElementById('pt-quiz').click(); });
+      ok(!(await color(page.locator('.pt-hide').first())).endsWith(', 0)') && !(await page.locator('.pt-star').isVisible()), '要点まとめ: 印刷では、隠さずに全部出す');
+      await page.emulateMedia({ media: 'screen' });
+      await page.locator('.pt-star').click();
+      ok(await page.locator('.pt-list li').count() === 1 && await page.locator('.pt-marked').isVisible(), '要点まとめ: 印を外した要点は、選び直すまでその場に残る(押し間違えても戻せる)');
+      await page.click('[data-ppart="all"]');
+      ok(!(await page.locator('.pt-marked').isVisible()) && (await page.locator('.pt-list li').first().innerText()).startsWith(plainText.slice(0, 5)), '要点まとめ: 印がなくなると、「見直す」は消える');
+      ok(await overflow(page) <= 0, '要点まとめ: 隠した状態でも横はみ出しなし');
+      // 教材の終わりの「まとめて見直す」でも使える
+      await page.evaluate(() => Course.openLesson('database-3'));
+      await page.click('.lesson-summary > summary');
+      ok(await page.locator('#ls-points .pt-list li').count() >= 15 && await page.locator('#ls-points .pt-hide').count() === 0, '教材のまとめ: 開くと、要点が節ごとに並ぶ');
+      await page.click('#ls-quiz');
+      const ls = page.locator('#ls-points .pt-list li').first();
+      const left = await page.locator('#ls-points .pt-hide:not(.is-open)').count();
+      await ls.click({ position: { x: 5, y: 10 } });
+      ok(left > 15 && await page.locator('#ls-points .pt-hide:not(.is-open)').count() === left - 1, '教材のまとめ: 「隠して思い出す」で、1つずつ確かめられる', left);
+      await page.click('#ls-quiz');
+      ok(await page.locator('#ls-points .pt-hide').count() === 0, '教材のまとめ: 答えをすべて表示に戻せる');
     }
     await ctx.close();
   });

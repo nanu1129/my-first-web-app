@@ -671,6 +671,13 @@ const Store = (() => {
       if (pos !== this.readPos(unitId)) this.setPref(`read:${unitId}`, pos);
     },
 
+    // --- 要点の「見直す」印(ユニットごと。端末間でも同期する)。値は、要点の文から作った短い記号の並び ---
+    pointMarks(unitId) { return this.pref(`pt:${unitId}`, null) || []; },
+    setPointMark(unitId, id, on) {
+      const rest = this.pointMarks(unitId).filter((x) => x !== id);
+      this.setPref(`pt:${unitId}`, on ? rest.concat(id) : rest);
+    },
+
     // --- 設定 ---
     pref(key, def) {
       const v = load().prefs[key];
