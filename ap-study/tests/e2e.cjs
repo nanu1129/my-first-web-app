@@ -1028,6 +1028,17 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(JSON.stringify(turn) === JSON.stringify([['詰める', 1, true], ['そのまま', 2, true], ['詰める', 1, true]]), '模試: 横向きにすると選択肢が2列になり、字の大きさも決め直す', turn);
     await page.click('#cbt-next');
     ok((await look(375, 553))[0] === 'そのまま', '模試: 短い問題では、字を詰めない');
+    // 詰めても選択肢の続きが帯の下に残る問題では、目印を出す(読み落としたまま「次へ」を押さないように)
+    await page.evaluate(() => Quiz.start({ title: '模擬試験(80問 / 150分)', mode: 'mock', timeLimitSec: 9000, onBack() { App.navigate('exam'); }, questions: ['chk-security-3-22', 'chk-basics-1-0'].map((id) => AP.allQuestions.find((q) => q.qid === id)) }));
+    const more = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(getComputedStyle(document.querySelector('.cbt-nav'), '::before').content.includes('続きが下に'))))));
+    const cues = [await more()];
+    await page.click('#view-quiz .choice[data-i="0"]');
+    cues.push(await more());
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    cues.push(await more());
+    await page.click('#cbt-next');
+    cues.push(await more());
+    ok(cues.join() === 'true,true,false,false', '模試: 選択肢の続きが帯の下に残るときだけ「続きが下にあります」と出し、下げると消える', cues);
     await ctx.close();
   }
   // 模試の「次へ」: 画面が低くても、スクロールせずに押せる。4つの選択肢も、ボタンの帯の下に隠れない

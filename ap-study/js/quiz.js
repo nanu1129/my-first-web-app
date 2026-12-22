@@ -489,9 +489,19 @@ const Quiz = (() => {
     state.width = page.clientWidth;
     state.tight = end > page.clientHeight - shell.querySelector('.cbt-nav').offsetHeight;
     shell.classList.toggle('is-tight', state.tight);
+    markMore();
   }
+  // 詰めても選択肢の続きが帯の下に残るときは、帯の上に「続きが下にあります」と出す(読み落としたまま「次へ」を押さないように)
+  function markMore() {
+    const shell = $view().querySelector('.cbt');
+    const box = (sel) => shell.querySelector(sel).getBoundingClientRect();
+    shell.classList.toggle('has-more', box('.choices').bottom > box('.cbt-nav').top + 8); // 8pxまでは選択肢の余白だけなので、文字は読める
+  }
+  const inMock = () => document.body.classList.contains('is-mock');
+  window.addEventListener('scroll', () => { if (inMock()) markMore(); }, { passive: true });
   window.addEventListener('resize', () => {
-    if (document.body.classList.contains('is-mock') && state.width !== document.documentElement.clientWidth) fitCbt();
+    if (!inMock()) return;
+    if (state.width !== document.documentElement.clientWidth) fitCbt(); else markMore();
   });
   function toggleFlag() {
     const f = state.flags;
@@ -602,6 +612,7 @@ const Quiz = (() => {
     v.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => { state.panel = null; renderCbt(); }));
     const ov = v.querySelector('.cbt-overlay');
     if (ov) ov.addEventListener('click', (e) => { if (e.target === ov) { state.panel = null; renderCbt(); } });
+    markMore();
     saveMock();
   }
 

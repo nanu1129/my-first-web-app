@@ -1363,7 +1363,7 @@ details.part-card[open] .part-chevron { transform: rotate(-135deg); margin-top: 
 /* 「次へ」は、問題が長くてもスクロールせずに押せるように、いつも画面の下に見せておく */
 .cbt-nav {
   display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 10px; margin-top: 4px; padding: 12px 0;
-  position: sticky; bottom: 0; z-index: 5; background: linear-gradient(to top, var(--bg) 78%, transparent);
+  position: sticky; bottom: 0; z-index: 5; --bar: var(--bg); background: linear-gradient(to top, var(--bar) 78%, transparent);
 }
 .cbt-nav .btn { padding-left: 10px; padding-right: 10px; }
 .cbt-nav .btn:disabled { opacity: .45; cursor: default; }
@@ -1413,6 +1413,8 @@ details.part-card[open] .part-chevron { transform: rotate(-135deg); margin-top: 
   body.is-mock main { padding-top: 0; padding-bottom: 10px; }
   .cbt-bar { position: sticky; top: 0; z-index: 5; margin: 0 -16px 10px; padding: calc(7px + env(safe-area-inset-top)) 16px 0; background: var(--bg); }
   .cbt-bar .quiz-top { margin-bottom: 7px; }
+  .cbt-bar .quiz-top-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .cbt-bar .quiz-top-label, .cbt-bar .quiz-count { white-space: nowrap; }
   .cbt-bar .quiz-progress { height: 3px; margin: 0 -16px; border-radius: 0; }
   .cbt .q-card { padding: 12px 14px 14px; }
   .cbt .q-text { line-height: 1.7; margin-bottom: 12px; }
@@ -1422,7 +1424,7 @@ details.part-card[open] .part-chevron { transform: rotate(-135deg); margin-top: 
   .cbt-nav {
     position: fixed; left: 0; right: 0; grid-template-columns: 1fr 1fr 1.3fr; gap: 8px; margin: 0;
     padding: 8px max(16px, calc(50vw - 340px)) calc(8px + env(safe-area-inset-bottom));
-    background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -2px 12px rgba(0, 0, 0, .06);
+    --bar: var(--surface); background: var(--bar); border-top: 1px solid var(--line); box-shadow: 0 -2px 12px rgba(0, 0, 0, .06);
   }
   .cbt-nav .btn { font-size: 13.5px; }
   .cbt-sub { margin-top: 10px; }
@@ -1437,6 +1439,12 @@ details.part-card[open] .part-chevron { transform: rotate(-135deg); margin-top: 
 .cbt.is-tight .q-text { font-size: 15px; line-height: 1.6; margin-bottom: 10px; }
 .cbt.is-tight .choices { gap: 6px; }
 .cbt.is-tight .choice { padding: 8px 12px; font-size: 13.5px; line-height: 1.55; }
+/* それでも選択肢の続きが帯の下に残るときの目印。下げて全部見えたら消える(quiz.js の markMore) */
+.cbt.has-more .cbt-nav::before {
+  content: '▼ 選択肢の続きが下にあります'; position: absolute; left: 0; right: 0; bottom: 100%; pointer-events: none;
+  padding: 18px 0 3px; text-align: center; font-size: 12px; font-weight: 700; color: var(--accent);
+  background: linear-gradient(to top, var(--bar) 58%, transparent);
+}
 .exam-cbt { font-size: 13px; color: var(--ink-2); line-height: 1.8; margin: -10px 0 18px; }
 
 /* ===== 本物の過去問の得点 ===== */
