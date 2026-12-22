@@ -459,7 +459,10 @@ const Quiz = (() => {
     const result = { score, total, answered, percent, pass, timeUp };
     state.result = result;
     dropPartial(cfg.resume);
-    if (cfg.onFinish) cfg.onFinish(result);
+    if (cfg.onFinish) {
+      const detail = cfg.mode === 'mock' ? { questions: cfg.questions, answers: state.answers, times: state.times, flags: [...state.flags] } : null;
+      state.saved = cfg.onFinish(result, detail); // 模試は、記録の番号(終えた時刻)を返す
+    }
     renderResult(result);
     window.scrollTo(0, 0); // 結果は、点数のある先頭から見せる
   }
@@ -487,30 +490,37 @@ const Quiz = (() => {
 
     const timeBox = cfg.mode === 'mock' ? timeAnalysis() : '';
 
-    // 間違えた問題の見直し
-    const wrong = cfg.questions
-      .map((q, i) => ({ q, a: state.answers[i], i }))
-      .filter((x) => !x.a || !x.a.correct);
+    // 問題の見直し。模試では、間違えた問題・見直しの印を付けた問題・すべて を切り替えられる
+    const isMock = cfg.mode === 'mock';
+    const every = cfg.questions.map((q, i) => ({ q, a: state.answers[i], i }));
+    const wrong = every.filter((x) => !x.a || !x.a.correct);
+    const marked = isMock ? every.filter((x) => state.flags.has(x.i)) : [];
     const lessonBtn = (q) => {
       const rel = typeof Relate !== 'undefined' ? Relate.find(q) : null;
       if (!rel) return '';
       return `<button class="btn-mini rv-lesson" data-unit="${rel.unit.id}" ${rel.sec ? `data-sec="${rel.idx}"` : ''}>教材で確認: ${esc(rel.sec ? rel.sec.h : rel.unit.title)} →</button>`;
     };
-    const review = wrong.length
-      ? `<div class="review-list">
-           <h3 style="font-size:14px;font-weight:900;margin-bottom:10px">見直し(${wrong.length}問)</h3>
-           ${wrong.map(({ q, a, i }) => `
-             <div class="review-item">
-               ${cfg.mode === 'mock' ? `<p class="rv-meta">問${i + 1} ・ 考えた時間 ${fmtTime(Math.round(state.times[i] / 1000))}${state.flags.has(i) ? ' ・ 見直しの印あり' : ''}</p>` : ''}
-               <p class="rv-q">${esc(q.q)}</p>
-               <p><span class="rv-a">正解: ${KEYS[q.answer]} ${esc(q.choices[q.answer])}</span>
-               ${a ? ` / <span class="rv-your">自分の解答: ${KEYS[a.picked]} ${esc(q.choices[a.picked])}</span>` : ' / <span class="rv-your">未回答</span>'}</p>
-               <p class="rv-exp">${esc(q.exp || '')}</p>
-               ${a ? Why.review(q, a.picked) : ''}
-               ${lessonBtn(q)}
-             </div>`).join('')}
-         </div>`
-      : '';
+    const item = ({ q, a, i }) => `
+      <div class="review-item">
+        ${isMock ? `<p class="rv-meta">問${i + 1} ・ ${a ? (a.correct ? '○ 正解' : '× 不正解') : '未回答'} ・ 考えた時間 ${fmtTime(Math.round(state.times[i] / 1000))}${state.flags.has(i) ? ' ・ 見直しの印あり' : ''}</p>` : ''}
+        <p class="rv-q">${esc(q.q)}</p>
+        <p><span class="rv-a">正解: ${KEYS[q.answer]} ${esc(q.choices[q.answer])}</span>
+        ${a ? (a.correct ? '' : ` / <span class="rv-your">自分の解答: ${KEYS[a.picked]} ${esc(q.choices[a.picked])}</span>`) : ' / <span class="rv-your">未回答</span>'}</p>
+        <p class="rv-exp">${esc(q.exp || '')}</p>
+        ${a && !a.correct ? Why.review(q, a.picked) : ''}
+        ${lessonBtn(q)}
+      </div>`;
+    const lists = { wrong, marked, every };
+    const chip = (key, label) => `<button class="chip ${key === state.list ? 'is-active' : ''}" data-list="${key}" aria-pressed="${key === state.list}" ${lists[key].length ? '' : 'disabled'}>${label} ${lists[key].length}</button>`;
+    // 開いたときは間違えた問題を出す。全問正解なら、すべての問題
+    if (isMock && !(state.list && lists[state.list].length)) state.list = wrong.length ? 'wrong' : 'every';
+    const reviewHtml = () => (isMock
+      ? `<h3>問題の見直し</h3>
+         ${cfg.record ? '' : '<p class="rv-kept">この結果は「模試」タブに残ります。あとからでも、同じ画面で見直せます。</p>'}
+         <div class="chip-row rv-filter" role="group" aria-label="見直す問題">${chip('wrong', '間違い')}${chip('marked', '見直しの印')}${chip('every', 'すべて')}</div>
+         ${lists[state.list].map(item).join('')}`
+      : `<h3>見直し(${wrong.length}問)</h3>${wrong.map(item).join('')}`);
+    const review = isMock || wrong.length ? `<div class="review-list" id="review-list">${reviewHtml()}</div>` : '';
     const actions = typeof cfg.nextActions === 'function' ? cfg.nextActions(r) : (cfg.nextActions || []);
     const hasPrimary = actions.some((x) => x.primary);
 
@@ -527,9 +537,10 @@ const Quiz = (() => {
             ${actions.map((x, i) => `<button class="btn ${x.primary ? 'btn-primary' : 'btn-ghost'}" data-action="${i}">${esc(x.label)}</button>`).join('')}
             ${wrong.length && wrong.length < r.total ? `<button class="btn ${hasPrimary ? 'btn-ghost' : 'btn-primary'}" id="result-retry-wrong">間違えた${wrong.length}問だけ解き直す</button>` : ''}
             <button class="btn ${hasPrimary || (wrong.length && wrong.length < r.total) ? 'btn-ghost' : 'btn-primary'}" id="result-back">${esc(cfg.backLabel || '戻る')}</button>
-            <button class="btn btn-ghost" id="result-retry">${cfg.retryLabel || 'もう一度挑戦'}</button>
+            ${cfg.record ? '' : `<button class="btn btn-ghost" id="result-retry">${cfg.retryLabel || 'もう一度挑戦'}</button>`}
           </div>
           ${review}
+          ${cfg.record ? '<p class="rv-remove"><button class="btn-text" id="result-remove">この回の記録を消す</button></p>' : ''}
         </div>
       </div>`;
 
@@ -537,9 +548,18 @@ const Quiz = (() => {
     $view().querySelectorAll('[data-action]').forEach((b) => {
       b.addEventListener('click', () => { const fn = actions[Number(b.dataset.action)].fn; state = null; Nav.replace(); fn(); });
     });
-    $view().querySelectorAll('.rv-lesson').forEach((b) => {
-      b.addEventListener('click', () => Course.openLesson(b.dataset.unit, b.dataset.sec === undefined ? undefined : Number(b.dataset.sec)));
+    const listEl = document.getElementById('review-list');
+    if (listEl) listEl.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.list) {
+        state.list = b.dataset.list;
+        listEl.innerHTML = reviewHtml();
+        listEl.querySelector('.rv-filter .is-active').focus({ preventScroll: true });
+      } else if (b.dataset.unit) Course.openLesson(b.dataset.unit, b.dataset.sec === undefined ? undefined : Number(b.dataset.sec));
     });
+    const remove = document.getElementById('result-remove');
+    if (remove) remove.addEventListener('click', cfg.onRemove);
     const retryWrong = document.getElementById('result-retry-wrong');
     if (retryWrong) retryWrong.addEventListener('click', () => {
       const base = state.cfg;
@@ -557,12 +577,24 @@ const Quiz = (() => {
           : 'まだ間違えた問題があります。解説を読み、教材に戻って確かめよう。'),
       });
     });
-    document.getElementById('result-retry').addEventListener('click', () => {
+    const retry = document.getElementById('result-retry');
+    if (retry) retry.addEventListener('click', () => {
       const cfg2 = state.cfg;
       start(Object.assign({}, cfg2, {
         questions: cfg2.reshuffleOnRetry ? shuffle(cfg2.questions) : cfg2.questions,
       }));
     });
+  }
+
+  // 記録してある模試の結果を、終えたときと同じ画面で開く。直前まで見ていた結果なら、そのまま出す(選択肢の並びや、選んだ一覧を変えない)
+  function showRecord(config, at, detail) {
+    leave(); // 途中の問題があれば、進み具合を保存して片づける
+    if (!state || state.saved !== at) {
+      const { result, answers, times, flags } = detail;
+      state = { cfg: config, answers, times, flags: new Set(flags), result, saved: at, idx: 0 };
+    }
+    App.show('quiz', 'exam');
+    renderResult(state.result);
   }
 
   // ---------- 模試(本番のCBTと同じ操作) ----------
@@ -775,5 +807,5 @@ const Quiz = (() => {
     return state ? state.cfg.questions[state.idx] : null;
   }
 
-  return { start, open, register, partials, resumePartial, dropPartial, reopen, shuffle, withShuffledChoices, settle, current, KEYS, loadMock, discardMock, hasSavedMock, leave };
+  return { start, open, register, partials, resumePartial, dropPartial, reopen, shuffle, withShuffledChoices, settle, current, KEYS, loadMock, discardMock, hasSavedMock, leave, showRecord };
 })();

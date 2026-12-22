@@ -506,6 +506,12 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 .review-item {
   background: var(--surface-2); border-radius: 11px; padding: 14px 16px; margin-bottom: 10px; font-size: 13px;
 }
+.review-list h3 { font-size: 14px; font-weight: 900; margin-bottom: 10px; }
+.review-list .rv-kept { font-size: 12px; color: var(--ink-3); margin: -6px 0 12px; }
+.rv-filter { margin-bottom: 14px; }
+.rv-filter .chip:disabled { opacity: .5; cursor: default; }
+.rv-remove { margin-top: 22px; }
+.rv-remove .btn-text { font-size: 12.5px; color: var(--ink-3); }
 .review-item .rv-q { font-weight: 700; margin-bottom: 6px; white-space: pre-line; }
 .review-item .rv-a { color: var(--ok); font-weight: 700; }
 .review-item .rv-your { color: var(--ng); font-weight: 700; }
@@ -546,6 +552,62 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 .exam-b .exam-b-next { color: var(--ink); background: var(--surface-2); border-radius: 10px; padding: 10px 14px; margin: 12px 0 14px; }
 .exam-b .btn-row { gap: 14px; align-items: center; }
 .exam-b .btn-text { font-size: 13px; }
+
+/* これまでの模試: 点数の推移・分野別の正答率・1回ごとの記録 */
+.mock-log {
+  margin-top: 26px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 20px 18px;
+}
+.mock-log h3 { font-size: 16px; font-weight: 900; }
+.mock-log h4 { font-size: 13.5px; font-weight: 900; margin-bottom: 10px; }
+.mock-log h4 small { margin-left: 10px; font-size: 11.5px; font-weight: 500; color: var(--ink-3); }
+.mock-log .pick-total { margin-top: 8px; }
+.mock-log .pick-total b { color: var(--ink); font-size: 20px; font-weight: 900; }
+.ml-comment { font-size: 13px; color: var(--ink-2); line-height: 1.8; margin-top: 2px; }
+.ml-note { font-size: 11.5px; color: var(--ink-3); line-height: 1.7; margin-top: 8px; }
+.ml-grid { display: grid; gap: 24px; margin: 18px 0 22px; }
+.ml-more { margin-top: 10px; }
+.ml-more summary { font-size: 13px; font-weight: 700; color: var(--accent); cursor: pointer; padding: 8px 0; }
+.pick-row.is-plain:hover { border-color: var(--line); }
+.pick-row.is-plain.is-done:hover { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+/* 点数の推移(折れ線)。左の目盛りの幅と、右端の点数の幅を空けておく */
+.mt { padding: 10px 40px 0 38px; }
+.mt-plot { position: relative; height: 170px; }
+.mt-grid { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--line); }
+.mt-grid i {
+  position: absolute; right: 100%; top: 0; transform: translateY(-50%); margin-right: 8px; white-space: nowrap; text-align: right;
+  font-style: normal; font-size: 11px; line-height: 1.2; color: var(--ink-3); font-variant-numeric: tabular-nums;
+}
+.mt-grid.is-pass {
+  border-top: 0; height: 1.5px; margin-bottom: -.75px;
+  background: repeating-linear-gradient(90deg, var(--ink-2) 0 6px, transparent 6px 10px);
+}
+.mt-grid.is-pass i { color: var(--ink); font-weight: 700; }
+.mt-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.mt-plot polyline { fill: none; stroke: var(--accent); stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; }
+.mt-col { position: absolute; top: -8px; bottom: -8px; outline: none; cursor: default; }
+/* 触れている列の縦線 */
+.mt-col.is-on::before { content: ''; position: absolute; top: 8px; bottom: 8px; left: 50%; width: 1px; background: var(--ink-3); }
+.mt-col:focus-visible { border-radius: 6px; box-shadow: var(--focus-ring); }
+.mt-in { position: absolute; inset: 8px 0; }
+.mt-dot { position: absolute; left: 50%; width: 9px; height: 9px; margin: 0 0 -4.5px -4.5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); }
+.mt-col.is-on .mt-dot { transform: scale(1.35); }
+.mt-tip {
+  display: none; position: absolute; left: 50%; transform: translateX(-50%); z-index: 3; white-space: nowrap; pointer-events: none;
+  font-size: 11.5px; line-height: 1.6; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: var(--shadow-raised); padding: 6px 10px;
+}
+.mt-tip b { font-size: 14px; color: var(--ink); }
+.mt-tip.to-right { left: 0; transform: none; }
+.mt-tip.to-left { left: auto; right: 0; transform: none; }
+.mt-col.is-on .mt-tip { display: block; }
+.mt-last { position: absolute; transform: translateY(50%); font-size: 13px; line-height: 1.3; font-weight: 900; color: var(--ink); background: var(--surface); padding: 0 3px; border-radius: 4px; pointer-events: none; }
+.mt-days { display: flex; margin-top: 12px; }
+.mt-days span { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; white-space: nowrap; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+@media (min-width: 900px) {
+  .ml-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 32px; }
+  .mt-plot { height: 230px; }
+}
 
 /* ---------- 用語カード ---------- */
 .chip-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
@@ -796,6 +858,9 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
   display: flex; align-items: center; gap: 12px; font-size: 13px;
   background: var(--surface-2); border-radius: 10px; padding: 10px 14px;
 }
+button.history-item { width: 100%; text-align: left; }
+button.history-item:hover { box-shadow: 0 0 0 1.5px var(--accent); }
+button.history-item .hi-date { color: var(--accent); font-weight: 700; }
 .history-item .hi-kind { font-weight: 700; flex: none; } /* 長い名前の行でも、種類は途中で折り返さない */
 .history-item .hi-date { color: var(--ink-3); font-size: 11.5px; margin-left: auto; white-space: nowrap; }
 .history-item .hi-score { font-weight: 900; font-variant-numeric: tabular-nums; flex: none; }
@@ -1442,7 +1507,7 @@ details.part-card[open] .part-chevron { transform: rotate(-135deg); margin-top: 
 
 /* ===== 成績: 分野別正答率(HTMLの横棒) ===== */
 .acc-bars { display: grid; gap: 9px; margin: 6px 0 4px; }
-.acc-row { display: grid; grid-template-columns: 8.5em 1fr 6.5em; align-items: center; gap: 10px; }
+.acc-row { display: grid; grid-template-columns: 134px 1fr 6.5em; align-items: center; gap: 10px; }
 .acc-name { font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
 .acc-bar { position: relative; height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .acc-fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--accent); }
@@ -1580,7 +1645,7 @@ details.part-card[open] .part-chevron { transform: rotate(-135deg); margin-top: 
 .cbt-confirm { text-align: center; }
 .cbt-confirm-title { font-size: 16px; font-weight: 900; margin-top: 4px; }
 .time-analysis {
-  text-align: left; background: var(--surface-2); border-radius: 11px; padding: 12px 16px; margin: 14px auto 6px; max-width: 560px;
+  text-align: left; background: var(--surface-2); border-radius: 11px; padding: 12px 16px; margin: 14px auto 18px; max-width: 560px;
 }
 .ta-row { font-size: 13px; line-height: 1.8; color: var(--ink-2); }
 .ta-row b { color: var(--ink); margin-right: 4px; }

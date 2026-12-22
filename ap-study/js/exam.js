@@ -35,7 +35,7 @@ const Exam = (() => {
     $view().innerHTML = `
       <h2 class="view-title">模擬試験</h2>
       <p class="view-lead">科目A(旧午前)の本番は80問・150分です。本番と同じ80問の模試と、短い20問・40問の版を受けられます。本番の分野配分に合わせて、最近解いていない問題から出題します。制限時間つき・採点は最後にまとめて行います(合格ライン60%)。</p>
-      <p class="exam-cbt"><span class="pill pill-accent">本番と同じ操作</span> 前後の問題への移動、「後で見直す」の印、問題一覧、答えの変更ができます。終了後は、1問ごとにかかった時間も分かります。</p>
+      <p class="exam-cbt"><span class="pill pill-accent">本番と同じ操作</span> 前後の問題への移動、「後で見直す」の印、問題一覧、答えの変更ができます。終了後は、1問ごとにかかった時間も分かります。結果はすべて記録され、あとから何度でも見直せます。</p>
       ${resumeBox}
       <div class="exam-options">
         ${PLANS.map((p, i) => `
@@ -46,7 +46,9 @@ const Exam = (() => {
       </div>
       <p class="exam-note">本番はCBT方式で、パソコンの画面で解答します。この模試も画面で解くので、そのまま本番の練習になります。<br>出題するのは、本番レベルの問題と一問一答の計${total}問(科目A・旧午前の頻出テーマをもとに作成した演習問題)です。途中で中断しても、この端末で続きから再開できます(時計は止まります)。
         本物の過去問題は <a href="https://www.ipa.go.jp/shiken/" target="_blank" rel="noopener">IPA 公式サイト</a> で公開されています。仕上げに解いておきましょう。</p>
+      ${MockLog.html()}
       ${pmBox()}`;
+    MockLog.mount();
     const pmOpen = document.getElementById('exam-b-open');
     pmOpen.addEventListener('click', () => {
       App.navigate('practice');
@@ -153,9 +155,14 @@ const Exam = (() => {
       resultNote: (r) => (r.pass
         ? '合格ライン(60%)を突破しました!この調子で仕上げていきましょう。'
         : '合格ラインは60%です。分野別の内訳から弱点を確認しましょう。'),
-      onFinish: (r) => {
+      // 答え・時間・見直しの印を記録し、結果の画面の場所を「この模試の記録」にする(読み込み直しても、あとからでも、同じ結果を開ける)
+      onFinish: (r, detail) => {
+        const at = MockLog.save(r, detail, plan);
         Store.logAct('mock');
-        Store.addHistory({ kind: '模擬試験', label: `${r.total}問`, score: r.score, total: r.total, pass: r.pass });
+        Store.addHistory({ at, kind: '模擬試験', label: `${r.total}問`, score: r.score, total: r.total, pass: r.pass });
+        Nav.replace();
+        Nav.at(`exam/${at}`, '模試の結果');
+        return at;
       },
     };
   }
@@ -173,5 +180,5 @@ const Exam = (() => {
     Quiz.start(config(saved.plan, saved.questions), saved);
   }
 
-  return { render, resume };
+  return { render, resume, config, fmtWhen };
 })();

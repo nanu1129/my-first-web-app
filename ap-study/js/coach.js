@@ -50,6 +50,15 @@ const Coach = (() => {
   }
 
   const startWeakDrill = (partId, onBack) => Quiz.open('weak', partId, onBack ? { backLabel: '戻る', onBack } : null);
+  // 弱点の分野を復習する: 弱点ドリルを始める。まだ何も学んでいない分野なら、ホームの学習マップでその分野を開く
+  function drillOrStudy(partId, onBack) {
+    if (startWeakDrill(partId, onBack)) return;
+    App.goHome();
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`part-${partId}`);
+      if (el) { el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    });
+  }
   Quiz.register('weak', (partId, questions) => {
     const part = partOf(partId);
     return {
@@ -99,5 +108,5 @@ const Coach = (() => {
     return true;
   }
 
-  return { weakestPart, weakQuestions, startWeakDrill, startReview, unitOfQid, studiedQuestions };
+  return { weakestPart, weakQuestions, startWeakDrill, drillOrStudy, startReview, unitOfQid, studiedQuestions };
 })();

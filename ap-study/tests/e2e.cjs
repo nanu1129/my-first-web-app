@@ -1678,9 +1678,9 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   });
 
   // ---- L. 端末間の同期がうまくいかないとき(偽のFirebase)。Fと分けて、同時に実行できるようにしている ----
-  await section('L', async () => {
-  {
-    // 自動でやり直す・つなぎ直す。古い画面や新しい版との食い違いで記録を消さない
+  // ===== L・Q. 同期の失敗と食い違い: 自動でやり直す・つなぎ直す(L)。古い画面や新しい版との食い違いで記録を消さない(Q) =====
+  // 待ち時間の長いテストなので、並べて実行できるように2つの区分に分けている。どちらも、ログイン済みの2台から始める
+  const syncPair = async () => {
     const cloud = fakeCloud();
     const now = Date.now();
     const device = async (tag, vp, st) => {
@@ -1721,11 +1721,25 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const pc = await device('heal-pc', { width: 1100, height: 900 }, seeded(now));
     const sp = await device('heal-sp', { width: 390, height: 844 }, { v: 2, deviceId: 'dheal', counters: {}, prefs: {}, prefsAt: 1 });
     await pc.page.waitForTimeout(2000);
+    const done = async () => {
+      ok(cloud.problems.length === 0, '同期の失敗のテスト: Firestoreに保存できない形がない', cloud.problems.slice(0, 5));
+      await pc.ctx.close();
+      await sp.ctx.close();
+    };
+    return { cloud, now, pc, sp, until, warned, calm, has, panel, notes, dropNotes, done };
+  };
+  await section('L', async () => {
+  {
+    const { cloud, now, pc, sp, until, warned, calm, has, panel, done } = await syncPair();
 
     // 本番レベル演習・午後演習の記録が両方の端末にあっても保存できる(2台の記録をまとめると undefined が入り、保存できなくなっていた)
+    // 模試の記録(1問ごとの答え・時間・印)も、2台で受けた分がまとまる
+    const mock = () => MockLog.save({ total: 2, score: 1, timeUp: false }, { questions: [Quiz.withShuffledChoices(AP.questions[0]), AP.questions[1]], answers: [{ picked: 0 }, undefined], times: [61000, 2000], flags: [1] }, { minutes: 38 });
     await pc.page.evaluate(() => { Store.setPartExamResult('basics', 70, true); Store.setCaseResult('case-algo', 50, false); });
+    const mockAt = [await pc.page.evaluate(mock)];
     await pc.page.waitForTimeout(2500);
     await sp.page.evaluate(() => { Store.setPartExamResult('basics', 65, true); Store.setCaseResult('case-algo', 40, false); });
+    mockAt.push(await sp.page.evaluate(mock));
     await sp.page.waitForTimeout(3000);
     const spErr = await sp.page.evaluate(warned) ? await panel(sp.page) : '';
     const cloudSt = cloud.docs.get('users/u1').data.state;
@@ -1733,6 +1747,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       '同期: 本番レベル演習・午後演習の記録が2台にあっても、まとめて保存できる', spErr.replace(/\s+/g, ' ').slice(0, 160));
     ok(await until(pc.page, () => (Store.partExamState('basics') || {}).best === 70 && !document.getElementById('sync-btn').classList.contains('is-warn')),
       '同期: まとめた演習の記録が、もう一方の端末にも届く');
+    ok(await until(pc.page, (at) => at.every((t) => (Store.mock(t) || {}).p) && Store.mocks().length === at.length, mockAt), '同期: 模試の記録が2台分まとまり、1問ごとの見直しをどちらの端末でも開ける', await pc.page.evaluate(() => Store.mocks()));
 
     cloud.failNext('unavailable');
     await pc.page.evaluate(() => Store.setPastExam('r07a', 50));
@@ -1755,7 +1770,12 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(await until(sp.page, warned) && (await panel(sp.page)).includes('受信が止まりました'), '受信が止まると、雲のアイコンに印が付き、パネルに理由を表示');
     await pc.page.evaluate(() => Store.setPastExam('r06s', 40));
     ok(await until(sp.page, has, 'r06s', 15000) && await until(sp.page, calm), '受信が止まっても、自動でつなぎ直して、ほかの端末の記録が届く');
-
+    await done();
+  }
+  });
+  await section('Q', async () => {
+  {
+    const { cloud, pc, sp, until, warned, calm, has, panel, notes, dropNotes, done } = await syncPair();
     await pc.page.evaluate(() => { [3, 12].forEach((n) => Store.setPastMark('r05a', n, 'w')); });
     await pc.page.waitForTimeout(2500);
     ok(notes() === 2, '(準備)ノートの印がクラウドに届く', notes());
@@ -1789,10 +1809,8 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await pc.page.waitForTimeout(3000);
     ok(cloud.writes() === w6 && cloud.docs.get('users/u1').data.state.futureField, '新しい版の記録があるときは、古い画面から書き込まない(新しい項目を消さない)');
     ok(await pc.page.evaluate(has, 'r04a'), 'そのあいだの学習も、この端末には残っている');
-    ok(cloud.problems.length === 0, '同期の失敗のテスト: Firestoreに保存できない形がない', cloud.problems.slice(0, 5));
     await pc.page.screenshot({ path: path.join(OUT, 'pc-sync-newer.png') });
-    await pc.ctx.close();
-    await sp.ctx.close();
+    await done();
   }
   {
     // 同期の準備に失敗(広告ブロックや通信でFirebaseを読み込めない)→ 理由を表示し、もう一度試せる
@@ -2458,7 +2476,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await ctx.close();
   });
 
-  // ===== O. 計算ドリル・トレース・模試の記録・午後演習の一覧・要点の「隠して思い出す」 =====
+  // ===== O. 計算ドリル・アルゴリズムトレース =====
   await section('O', async () => {
     const now = Date.now();
     const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(now), errors, 'more');
@@ -2652,6 +2670,87 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       ok(bad.length === 0, 'トレース: すべての題材を最後まで解け、質問と実行中の行がいつも見えている', bad.slice(0, 8));
       await page.evaluate(() => { App.navigate('practice'); Trace.renderMenu(); });
       ok((await page.locator('.next-up').innerText()).includes('すべて済み') && await page.locator('.pick-row.is-done').count() === total, 'トレース: すべて済むと、前に解いた題材をもう一度すすめる');
+    }
+    await ctx.close();
+  });
+
+  // ===== P. 模試の記録・午後演習の一覧・要点の「隠して思い出す」 =====
+  await section('P', async () => {
+    const now = Date.now();
+    const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(now), errors, 'more2');
+    await page.goto(BASE);
+    await page.waitForSelector('.today-card');
+    const wait = (ms) => page.waitForTimeout(ms || 80);
+
+    // ---- 模試の記録 ----
+    {
+      const hash = () => page.evaluate(() => location.hash);
+      const lines = async () => (await page.locator('.review-item').allInnerTexts()).map((t) => t.split('\n').filter((l) => /^問\d+ |正解:/.test(l)).join(' '));
+      await page.evaluate(() => { App.navigate('exam'); });
+      ok(await page.locator('#mock-log').count() === 0, '模試の記録: 1回も受けていなければ、欄を出さない');
+      // 記録を残すようになる前に受けた模試(点数だけが履歴にある)
+      await page.evaluate((t) => { [[9, 9], [6, 13]].forEach(([d, score]) => Store.addHistory({ at: t - d * 86400000, kind: '模擬試験', label: '20問', score, total: 20, pass: score >= 12 })); App.navigate('exam'); }, now);
+      ok(await page.locator('#mock-log .pick-row.is-plain').count() === 2 && await page.locator('#mock-log button.pick-row').count() === 0 && await page.locator('.mt-col').count() === 2, '模試の記録: 前に受けた模試は、履歴の点数だけをグラフと一覧に出す');
+      // 20問のうち、4問に1問を間違え、1問は答えない。2問に見直しの印を付ける
+      await page.click('.exam-option[data-plan="0"]');
+      for (let i = 0; i < 20; i++) {
+        if (i !== 5) await answer(page, i % 4 !== 0);
+        if (i === 1 || i === 4) await page.click('#cbt-flag');
+        await page.click(i < 19 ? '#cbt-next' : '#cbt-end');
+      }
+      await page.click('#cbt-submit');
+      await page.waitForSelector('#view-quiz .score-big');
+      const chips = () => page.locator('.rv-filter .chip').allInnerTexts();
+      ok((await page.locator('.score-big').innerText()).startsWith('14') && (await chips()).join() === '間違い 6,見直しの印 2,すべて 20', '模試の記録: 結果の見直しを、間違い・見直しの印・すべて で切り替えられる', await chips());
+      ok(/^#exam\/\d+$/.test(await hash()) && (await page.title()).includes('模試の結果'), '模試の記録: 結果の画面に、その回の場所(URL)が付く', await hash());
+      const place = await hash();
+      const wrong = await lines();
+      ok(wrong.length === 6 && wrong[2].startsWith('問6 ・ 未回答') && wrong[0].startsWith('問1 ・ × 不正解'), '模試の記録: 間違えた問題と、答えていない問題が並ぶ', wrong.map((t) => t.slice(0, 14)));
+      await page.click('.rv-filter [data-list="marked"]');
+      const marked = await lines();
+      ok(marked.length === 2 && marked[0].startsWith('問2 ・ ○ 正解') && !marked[0].includes('自分の解答') && marked[1].startsWith('問5 ・ × 不正解'), '模試の記録: 印を付けた問題は、正解した問題も見直せる', marked);
+      // 教材を見てから「戻る」と、選んでいた一覧のまま戻る
+      await page.locator('.review-item .rv-lesson').first().click();
+      await wait(80);
+      ok((await hash()).startsWith('#lesson/'), '模試の記録: 見直しから教材を開ける', await hash());
+      await page.evaluate(() => history.back());
+      await wait(150);
+      ok(await hash() === place && JSON.stringify(await lines()) === JSON.stringify(marked), '模試の記録: 教材から「戻る」と、見直しの続きに戻る', await hash());
+      // 読み込み直しても、同じ結果が同じ選択肢の記号で出る
+      await page.reload();
+      await page.waitForSelector('#view-quiz .score-big');
+      ok(await hash() === place && JSON.stringify(await lines()) === JSON.stringify(wrong) && (await page.locator('.score-big').innerText()).startsWith('14'), '模試の記録: 読み込み直しても、同じ結果・同じ選択肢の記号で見直せる', (await lines())[0]);
+      ok(await page.locator('#result-retry').count() === 0 && await page.locator('#result-retry-wrong').count() === 1 && await page.locator('#main-nav [data-nav="exam"].is-active').count() === 1, '模試の記録: 記録から、間違えた問題だけを解き直せる');
+      await page.click('#result-back');
+      // 模試タブ: 推移・分野別・一覧
+      ok(await page.locator('.mt-col').count() === 3 && await page.locator('.mt-last').innerText() === '70%', '模試の記録: 点数の推移に、今回の点が加わる', await page.locator('.mt-last').innerText());
+      const partTotal = (await page.locator('#mock-log .acc-val small').allInnerTexts()).reduce((n, t) => n + Number(t.split('/')[1]), 0);
+      ok(partTotal === 20, '模試の記録: 分野別の正答率は、1問ごとの記録から出す', partTotal);
+      await page.locator('.mt-col').nth(1).hover();
+      ok(await page.locator('.mt-tip').nth(1).isVisible() && (await page.locator('.mt-tip').nth(1).innerText()).startsWith('65% 13 / 20問') && !(await page.locator('.mt-tip').nth(0).isVisible()), '模試の記録: グラフに触れると、その回の点数と日時が出る', await page.locator('.mt-tip').nth(1).innerText());
+      const row = page.locator('#mock-log button.pick-row');
+      ok((await row.innerText()).includes('70%(14 / 20問)') && (await row.innerText()).includes('合格ライン以上') && await overflow(page) <= 0, '模試の記録: 1回ごとの記録が一覧に並ぶ(横はみ出しなし)', await row.innerText());
+      await page.click('#main-nav [data-nav="stats"]');
+      await page.locator('button.history-item').click();
+      ok(await hash() === place, '模試の記録: 成績タブの学習履歴からも、その回の見直しを開ける', await hash());
+      // 記録を見る → 新しい模試を始める → 「戻る」: 記録に戻り、始めた模試は中断として残る
+      await page.click('#result-back');
+      await page.locator('#mock-log button.pick-row').click();
+      await wait(60); // 続けざまに開くと、1回の操作とみなされて履歴がまとまるため
+      await page.evaluate(() => { Quiz.start(Exam.config({ count: 20, minutes: 38 }, AP.questions.slice(0, 20))); });
+      await page.click('#view-quiz .choice[data-i="1"]');
+      await page.evaluate(() => history.back());
+      await wait(150);
+      ok(await hash() === place && await page.locator('.score-big').count() === 1 && await page.evaluate(() => (Quiz.loadMock() || {}).answered) === 1, '模試の記録: 途中の模試から「戻る」で記録に戻っても、途中の模試は残る', await hash());
+      await page.evaluate(() => Quiz.discardMock());
+      // 消すと、一覧とグラフから外れる
+      page.once('dialog', (d) => d.accept());
+      await page.click('#result-remove');
+      await wait(80);
+      ok(await hash() === '#exam' && await page.locator('#mock-log button.pick-row').count() === 0 && await page.locator('.mt-col').count() === 2, '模試の記録: 要らない回の記録は消せる');
+      await page.goto(`${BASE}${place}`);
+      await page.waitForSelector('.exam-option');
+      ok(await page.locator('#view-exam').isVisible(), '模試の記録: 消した回の場所を開くと、模試タブが出る');
     }
     await ctx.close();
   });

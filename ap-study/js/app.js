@@ -6,7 +6,8 @@ const App = (() => {
 
   let currentView = 'home';
 
-  function show(view) {
+  // tab: 下のタブで選んでおく項目(ふつうは画面から決まる)
+  function show(view, tab) {
     // クイズや模試の途中で別の画面へ移るときは、時計を止める(模試は進み具合を保存する)
     if (view !== 'quiz') Quiz.leave();
     if (view !== 'practice') Afternoon.leave();
@@ -15,7 +16,7 @@ const App = (() => {
     VIEWS.forEach((v) => {
       document.getElementById(`view-${v}`).hidden = v !== view;
     });
-    const nav = NAV_OF[view];
+    const nav = tab || NAV_OF[view];
     document.querySelectorAll('#main-nav .tab').forEach((t) => {
       const on = !!nav && t.dataset.nav === nav;
       t.classList.toggle('is-active', on);
@@ -52,6 +53,7 @@ const App = (() => {
     }
     if (top === 'cards') { Cards.open(a); show('cards'); return; }
     if (top === 'stats' && a === 'note') { navigate('stats'); PastNote.open(b); return; }
+    if (top === 'exam' && a && MockLog.open(Number(a))) return;
     if (top === 'exam' || top === 'stats') { navigate(top); return; }
     if (top === 'search') { Search.open(place.slice('search/'.length)); return; }
     if (top === 'quiz') {
