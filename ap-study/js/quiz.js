@@ -24,7 +24,7 @@ const Quiz = (() => {
   // 選択肢の並びを出題ごとにシャッフルした問題を返す(正解位置の偏り・位置の暗記を防ぐ)。
   // 数値だけの選択肢は本試験と同じく小さい順のまま残す。
   function isNumericChoices(choices) {
-    return choices.every((c) => /^[−\-]?[\d.,]+\s*(倍|回|通り|秒|ビット|ナノ秒|万円|百万円|台|%|個|日|MIPS)?$/.test(String(c).trim()));
+    return choices.every((c) => /^約?[−\-]?[\d.,]+\s*(倍|回目?|通り|個|台|人日?|人月|(ミリ|マイクロ|ナノ)?秒|分|時間|日|か月|年|(百?万|億)?円|億|%|[kMGT]?(ビット|バイト)|[kMG]?Hz|MIPS)?$/.test(String(c).trim()));
   }
   function withShuffledChoices(q) {
     if (!q.choices || q.fixedOrder || isNumericChoices(q.choices)) return q;
@@ -189,6 +189,9 @@ const Quiz = (() => {
       btn.disabled = true;
       if (bi === q.answer) btn.classList.add('is-correct');
       else if (bi === i && !correct) btn.classList.add('is-wrong');
+      // 不正解の選択肢には、それが何か・なぜ違うかを添える(1問で4つの選択肢から学べるように)
+      const why = Why.note(q, bi);
+      if (why) btn.lastElementChild.insertAdjacentHTML('beforeend', `<span class="choice-note">${esc(why)}</span>`);
     });
     const last = idx + 1 >= cfg.questions.length;
     const reasons = !correct
@@ -233,9 +236,22 @@ const Quiz = (() => {
     });
     const nextWrap = $view().querySelector('.quiz-next');
     nextWrap.innerHTML = `<button class="btn btn-primary" id="quiz-next-btn">${last ? '結果を見る' : '次の問題へ'}</button>`;
+    nextWrap.classList.add('is-next'); // 解説が長くても、いつでも進めるように画面の下に固定する
     const btn = document.getElementById('quiz-next-btn');
     btn.addEventListener('click', next);
-    btn.focus();
+    settle($view().querySelector('.choices'), document.getElementById('quiz-feedback'), btn);
+  }
+
+  // 答え合わせのあと、「次へ」にフォーカスを移す(Enterキーで進める)。
+  // ふつうに focus() すると画面がボタンまで飛び、正誤と選択肢の説明が画面の外に出てしまう。
+  // 解説の終わり(end)が隠れているときだけ、読み始める場所(top)が画面の上に来るところまで動かす
+  function settle(top, end, btn) {
+    btn.focus({ preventScroll: true });
+    const hidden = end.getBoundingClientRect().bottom + 12 - Math.min(btn.getBoundingClientRect().top, window.innerHeight);
+    const by = Math.min(hidden, top.getBoundingClientRect().top - 76);
+    if (by <= 0) return;
+    const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollBy({ top: by, behavior: calm ? 'auto' : 'smooth' });
   }
 
   function next() {
@@ -374,6 +390,7 @@ const Quiz = (() => {
                <p><span class="rv-a">正解: ${KEYS[q.answer]} ${esc(q.choices[q.answer])}</span>
                ${a ? ` / <span class="rv-your">自分の解答: ${KEYS[a.picked]} ${esc(q.choices[a.picked])}</span>` : ' / <span class="rv-your">未回答</span>'}</p>
                <p class="rv-exp">${esc(q.exp || '')}</p>
+               ${a && Why.note(q, a.picked) ? `<p class="rv-why"><b>選んだ「${esc(q.choices[a.picked])}」は…</b> ${esc(Why.note(q, a.picked))}</p>` : ''}
                ${lessonBtn(q)}
              </div>`).join('')}
          </div>`
@@ -613,5 +630,5 @@ const Quiz = (() => {
     return state ? state.cfg.questions[state.idx] : null;
   }
 
-  return { start, shuffle, withShuffledChoices, current, KEYS, loadMock, discardMock, hasSavedMock, leave };
+  return { start, shuffle, withShuffledChoices, settle, current, KEYS, loadMock, discardMock, hasSavedMock, leave };
 })();

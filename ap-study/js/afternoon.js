@@ -349,7 +349,7 @@ const Afternoon = (() => {
         <p class="q-text">${esc(q.q)}</p>
         ${isWrite ? writeBody(q, done) : choiceBody(q, done)}
         <div id="case-feedback">${feedback || ''}</div>
-        ${done ? `<div class="quiz-next"><button class="btn btn-primary" id="case-next">
+        ${done ? `<div class="quiz-next is-next"><button class="btn btn-primary" id="case-next">
           ${qIdx + 1 >= cs.questions.length ? '結果を見る' : '次の設問へ'}</button></div>` : ''}
       </div>
       </div>`;
@@ -369,7 +369,8 @@ const Afternoon = (() => {
           if (top < 0 || top > window.innerHeight * 0.6) window.scrollTo(0, window.scrollY + top - 90);
         }
       });
-      btn.focus();
+      const fb = document.getElementById('case-feedback');
+      Quiz.settle($view().querySelector('.case-q .choices') || fb, fb, btn);
       return;
     }
     if (isWrite) bindWrite(q);
