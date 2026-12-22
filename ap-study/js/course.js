@@ -567,7 +567,7 @@ const Course = (() => {
     if (act === 'part') return startPartExam(id);
     if (act === 'weak') return Coach.startWeakDrill(id);
     if (act === 'drill') { App.navigate('practice'); return Drill.render(); }
-    if (act === 'trace') { App.navigate('practice'); return Trace.renderMenu(); }
+    if (act === 'trace') { App.navigate('practice'); return Trace.start(id) || Trace.renderMenu(); }
     if (act === 'mock') return App.navigate('exam');
     if (act === 'pastredo') return PastNote.open(id, { focus: 'redo' });
     if (act === 'case') { App.navigate('practice'); return id ? Afternoon.start(id) : Afternoon.renderMenu(); }
@@ -799,7 +799,7 @@ const Course = (() => {
           <p class="toc-label">このユニットで学ぶこと</p>
           <ol>${unit.sections.map((sec, i) => `<li><button data-sec="${i}">${esc(sec.h)}</button></li>`).join('')}</ol>
         </nav>
-        ${unit.sections.map(renderSection).join('')}
+        ${unit.sections.map((sec, i) => renderSection(sec, i, unit.id)).join('')}
         ${renderSummary(unit)}
         <div class="lesson-cta">
           <p>読み終えたら、一問一答で理解をチェックしましょう。<br>${Math.ceil(unit.checks.length * (AP.PASS_RATE))}問以上の正解でユニット完了です。</p>
@@ -817,6 +817,7 @@ const Course = (() => {
       });
     });
     $lesson().querySelectorAll('[data-check]').forEach((b) => b.addEventListener('click', () => startCheck(unit)));
+    $lesson().querySelectorAll('[data-trace]').forEach((b) => b.addEventListener('click', () => { App.navigate('practice'); Trace.start(b.dataset.trace); window.scrollTo(0, 0); }));
     const resume = document.getElementById('read-resume');
     if (resume) resume.addEventListener('click', () => jumpTo(Number(resume.dataset.pos)));
     $lesson().querySelectorAll('.lesson-pager [data-unit]').forEach((b) => b.addEventListener('click', () => openLesson(b.dataset.unit)));
@@ -923,7 +924,7 @@ const Course = (() => {
     return html;
   }
 
-  function renderSection(sec, i) {
+  function renderSection(sec, i, unitId) {
     const paras = renderBody(sec.body);
     const code = sec.code ? `<pre class="lesson-code">${esc(sec.code)}</pre>` : '';
     const tables = (sec.tables || (sec.table ? [sec.table] : [])).map(renderTable).join('');
@@ -934,7 +935,7 @@ const Course = (() => {
       : '';
     const art = [].concat(sec.art || []).map((id) => ArtPlayer.figureHtml(id)).join(''); // 図は1つの節に複数でもよい
     const widget = sec.widget ? Widgets.html(sec.widget) : '';
-    return `<section class="lesson-section" id="sec-${i}"><h3>${esc(sec.h)}</h3>${paras}${code}${art}${widget}${tables}${example}${points}</section>`;
+    return `<section class="lesson-section" id="sec-${i}"><h3>${esc(sec.h)}</h3>${paras}${code}${art}${widget}${Trace.linksFor(unitId, i)}${tables}${example}${points}</section>`;
   }
 
   // ---------- ユニット確認テスト ----------

@@ -783,6 +783,9 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok((await page.locator('.plan-phase').innerText()).includes('科目B 対策'), '科目Aのあとは「科目B 対策」の期間');
     const acts = await page.locator('.task-row').evaluateAll((r) => r.map((x) => x.dataset.act));
     ok(acts.includes('case') && acts.includes('trace') && !acts.includes('unit'), '科目B期のメニューは午後演習とトレース', acts);
+    const label = await page.locator('.task-row[data-act="trace"] .tr-label').innerText();
+    await page.click('.task-row[data-act="trace"]');
+    ok(label === 'アルゴリズムトレース: 値の入れ替え' && await page.locator('.trace-code').count() === 1 && await page.evaluate(() => location.hash) === '#practice/trace/swap', '科目B期のメニュー: 次に解くトレースの題名が出て、押すとすぐ始まる', label);
     await ctx.close();
   }
   {
@@ -2552,6 +2555,103 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       }
       ok(over.length === 0, '計算ドリル: 狭いスマホでも、はみ出さない・種類の行が2段にならない', over);
       await page.setViewportSize({ width: 390, height: 844 });
+    }
+
+    // ---- アルゴリズムトレース ----
+    {
+      const hash = () => page.evaluate(() => location.hash);
+      const answerOf = () => page.evaluate(() => Trace.answer());
+      const step = async () => Number((await page.locator('.trace-card .q-source').innerText()).match(/ステップ (\d+)/)[1]);
+      // 次の質問まで進む
+      const toAsk = async () => { while (await page.locator('#trace-next').count()) await page.click('#trace-next'); };
+      const reply = async (v) => { await page.fill('#trace-input', String(v)); await page.click('#trace-check'); };
+      // 最後まで解く。wrong: 間違える問題の数
+      const play = async (wrong) => {
+        for (let i = 0; i < 60; i++) {
+          await toAsk();
+          if (await page.locator('#trace-done').count()) { await page.click('#trace-done'); return; }
+          await reply(wrong > 0 ? 999 : await answerOf());
+          wrong -= 1;
+        }
+      };
+      await page.evaluate(() => { App.navigate('home'); });
+      await page.click('#main-nav [data-nav="practice"]');
+      const total = await page.evaluate(() => Trace.total);
+      ok(total >= 18 && (await page.locator('[data-go="trace"]').innerText()).includes(`済み 0 / ${total} 題`), 'トレース: 実践タブに、済みの題数が出る', await page.locator('[data-go="trace"]').innerText());
+      await page.click('[data-go="trace"]');
+      ok(await page.locator('.pick-row').count() === total && (await page.locator('.next-up').innerText()).includes('値の入れ替え'), 'トレース: 一覧の先頭で、次に解く1題を案内する', await page.locator('.next-up').innerText());
+      await page.click('.trace-legend > summary');
+      ok((await page.locator('.trace-legend dl').innerText()).includes('変数 x に 5 を入れる'), 'トレース: 擬似言語の読み方を開ける');
+      // 1題を解く
+      await page.click('.next-up');
+      ok(await hash() === '#practice/trace/swap' && await page.locator('#trace-input').count() === 0 && await page.locator('p.trace-desc').isVisible(), 'トレース: 最初の歩は、説明とコードを読むだけ');
+      await toAsk();
+      ok(await step() === 3 && (await page.locator('.trace-var.is-ask').innerText()).includes('?') && await page.locator('.trace-note').count() === 0, 'トレース: 聞いている変数の値は、答えるまで見えない', await page.locator('.trace-vars').innerText());
+      await page.fill('#trace-input', '３');
+      await page.keyboard.press('Enter');
+      await wait(60);
+      ok(await step() === 3 && await page.locator('.feedback.ok').count() === 1, 'トレース: Enterで答えても、解説を飛ばさない(全角の数字でもよい)');
+      ok((await page.locator('.trace-var.is-new').innerText()).includes('tmp'), 'トレース: 値が変わった変数に色が付く');
+      await page.keyboard.press('Enter');
+      await wait(40);
+      ok(await step() === 4, 'トレース: もう一度Enterを押すと、次の歩へ進む');
+      await reply(5);
+      ok((await page.locator('.feedback.ng').innerText()).includes('a = 8'), 'トレース: 間違えると、正しい値と理由が出る', await page.locator('.feedback').innerText());
+      await page.click('#trace-prev');
+      ok(await step() === 3 && await page.locator('.feedback.ok').count() === 1 && await page.locator('#trace-input').count() === 0, 'トレース: 「前へ」で前の歩を見直せる(答え直しにはならない)');
+      await page.click('#trace-next');
+      ok(await page.locator('.feedback.ng').count() === 1, 'トレース: 戻ってから進んでも、答えはそのまま');
+      await play(0);
+      const verdict = await page.locator('.quiz-result').innerText();
+      ok(verdict.includes('もう一歩') && verdict.includes('あなたの答え 5') && await page.locator('#trace-other').count() === 0, 'トレース: 8割に届かないと「もう一度」になり、間違えたところが並ぶ', verdict);
+      const rec = (id) => page.evaluate((x) => (JSON.parse(localStorage.getItem('ap-study-v1')).cases || {})[`trace-${x}`], id);
+      ok(!(await rec('swap')).cleared && (await rec('swap')).best === 67, 'トレース: 途中までの出来も記録に残る', await rec('swap'));
+      await page.click('#trace-retry');
+      await play(0);
+      ok((await rec('swap')).cleared && (await page.locator('#trace-other').innerText()).includes('合計を求めるループ'), 'トレース: 全問正解で「済み」になり、次の題材へ進める', await page.locator('#trace-other').innerText());
+      await page.click('#trace-other');
+      ok(await hash() === '#practice/trace/sum', 'トレース: 次の題材が始まる');
+      await page.click('[data-back]');
+      ok((await page.locator('.pick-row.is-done').innerText()).includes('✓ 済み') && (await page.locator('.next-up').innerText()).includes('合計を求めるループ') && (await page.locator('.pick-total').innerText()).includes(`1 / ${total}題`), 'トレース: 一覧に「済み」の印が付き、次の1題が変わる');
+      await page.evaluate(() => { App.navigate('practice'); });
+      ok((await page.locator('[data-go="trace"]').innerText()).includes(`済み 1 / ${total} 題`), 'トレース: 済みの数が増える');
+      // 教材の節から、その内容のトレースへ。「戻る」と教材に戻る
+      await page.evaluate(() => { App.navigate('home'); Course.openLesson('basics-3'); });
+      ok(await page.locator('#sec-2 [data-trace]').count() === 3 && await page.locator('#sec-3 [data-trace="bfs"]').count() === 1, 'トレース: 教材の整列・木の節に、関係するトレースへの入口がある');
+      await page.click('#sec-2 [data-trace="selsort"]');
+      await wait(60);
+      ok(await hash() === '#practice/trace/selsort' && (await page.locator('.trace-code').innerText()).includes('k ← i'), 'トレース: 教材から開ける');
+      await toAsk();
+      const at = await step();
+      await page.evaluate(() => { Course.openLesson('basics-3', 2); });
+      await wait(60);
+      await page.evaluate(() => history.back());
+      await wait(150);
+      ok(await step() === at, 'トレース: 途中で教材を見てから「戻る」と、同じ歩から続けられる', [at, await step()]);
+      await page.evaluate(() => history.back());
+      await wait(150);
+      ok(await hash() === '#lesson/basics-3', 'トレース: さらに「戻る」と、開く前の教材に戻る', await hash());
+      // すべての題材を最後まで解ける・質問と実行中の行がどちらも見えている・はみ出さない
+      const bad = [];
+      await page.evaluate(() => { App.navigate('practice'); });
+      for (const id of await page.evaluate(() => TraceSet.LIST.map((e) => e.id))) {
+        await page.evaluate((x) => { Trace.start(x); window.scrollTo(0, 0); }, id);
+        for (let i = 0; i < 60; i++) {
+          const m = await page.evaluate(() => {
+            const box = (q) => document.querySelector(q).getBoundingClientRect();
+            return { ask: Trace.answer(), input: !!document.getElementById('trace-input'), line: box('.trace-line.is-current').top >= box('.header-inner').bottom, talk: box('#trace-feedback').bottom <= box('#main-nav').top, over: document.documentElement.scrollWidth > window.innerWidth };
+          });
+          if (i && (!m.line || !m.talk)) bad.push([id, i + 1, m.line, m.talk]);
+          if (m.over) bad.push([id, 'はみ出し']);
+          if (m.input) { await reply(m.ask); continue; }
+          if (await page.locator('#trace-next').count()) await page.click('#trace-next');
+          else { await page.click('#trace-done'); break; }
+        }
+        if (!(await rec(id)).cleared) bad.push([id, '済みにならない']);
+      }
+      ok(bad.length === 0, 'トレース: すべての題材を最後まで解け、質問と実行中の行がいつも見えている', bad.slice(0, 8));
+      await page.evaluate(() => { App.navigate('practice'); Trace.renderMenu(); });
+      ok((await page.locator('.next-up').innerText()).includes('すべて済み') && await page.locator('.pick-row.is-done').count() === total, 'トレース: すべて済むと、前に解いた題材をもう一度すすめる');
     }
     await ctx.close();
   });

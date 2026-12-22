@@ -341,7 +341,8 @@ const Plan = (() => {
       add({ act: 'udemy', label: 'Udemy §24「午後問題対策用 小問題」', sub: w24 ? '見終えました' : '記述式の答え方に慣れる。見終えたら講座の進み具合にチェック', done: !!w24, mins: 60 });
     }
     if (stage === 'B') {
-      add({ act: 'trace', label: 'アルゴリズムトレース 1題', sub: '変数の変化を1行ずつ正確に追う', done: !!acts.trace, mins: 10 });
+      const nextTrace = Trace.next();
+      add({ act: 'trace', id: nextTrace.id, label: `アルゴリズムトレース: ${nextTrace.title}`, sub: '変数の変化を1行ずつ正確に追う', done: !!acts.trace, mins: 10 });
     }
     if (cardCount > 0 || acts.cards) {
       add(cardCount > 0

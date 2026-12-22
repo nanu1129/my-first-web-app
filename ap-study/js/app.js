@@ -45,7 +45,7 @@ const App = (() => {
     if (top === 'practice') {
       navigate('practice');
       if (a === 'drill') Drill.reopen(b);
-      else if (a === 'trace') { if (!b || !Trace.start(b)) Trace.renderMenu(); }
+      else if (a === 'trace') { if (!b || !Trace.reopen(b)) Trace.renderMenu(); }
       else if (a === 'case' && AP.cases.some((c) => c.id === b)) Afternoon.start(b);
       else if (a === 'case' || a === 'cases') Afternoon.renderMenu();
       return;
@@ -158,7 +158,7 @@ const App = (() => {
       }
       // ボタンにフォーカスがあるときはブラウザ標準の Enter 動作に任せる(二重実行防止)
       if (e.key === 'Enter' && tag !== 'BUTTON' && tag !== 'A') {
-        const btn = view.querySelector('#recall-reveal, #quiz-next-btn, #cbt-next, #case-next, #drill-next, #trace-next');
+        const btn = view.querySelector('#recall-reveal, #quiz-next-btn, #cbt-next, #case-next, #drill-next, #trace-next, #trace-done');
         if (btn) { e.preventDefault(); btn.click(); }
       }
     });

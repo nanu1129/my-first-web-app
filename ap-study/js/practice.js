@@ -24,8 +24,8 @@ const Practice = (() => {
         </button>
         <button class="practice-card" data-go="trace">
           <span class="pc-title">アルゴリズムトレース</span>
-          <span class="pc-desc">擬似言語のコードを1行ずつ実行し、変数の値を予測しながら追いかける。科目Bのアルゴリズム問題の基礎体力に。</span>
-          <span class="pc-cta">挑戦する →</span>
+          <span class="pc-desc">擬似言語のコードを1行ずつ実行し、変数の値を予測しながら追いかける。整列・探索・再帰・動的計画法など${Trace.total}題。科目Bのアルゴリズム問題の基礎体力に。</span>
+          <span class="pc-cta">済み ${Trace.doneCount()} / ${Trace.total} 題 →</span>
         </button>
         <button class="practice-card" data-go="afternoon">
           <span class="pc-title">午後演習(科目B形式)</span>
