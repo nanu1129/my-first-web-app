@@ -63,7 +63,7 @@ const Quiz = (() => {
     App.show('quiz');
     if (config.timeLimitSec) startTimer();
     renderQuestion();
-    if (config.mode !== 'mock') toQuestion();
+    if (config.mode === 'mock') fitCbt(); else toQuestion();
   }
 
   function startTimer() {
@@ -273,7 +273,7 @@ const Quiz = (() => {
     if (by > 0) window.scrollBy(0, by);
   }
 
-  // 模試の解答中だけ body に印を付ける(スマホでは下のタブを隠し、押し間違いで画面が切り替わらないようにする)
+  // 模試の解答中だけ body に印を付ける(スマホでは見出しと下のタブを隠し、問題を広く見せる。押し間違いで画面が切り替わるのも防ぐ)
   const mockUi = (on) => document.body.classList.toggle('is-mock', !!on);
 
   function quit() {
@@ -476,7 +476,23 @@ const Quiz = (() => {
     state.panel = null;
     renderCbt();
     window.scrollTo(0, 0);
+    fitCbt();
   }
+  // 4つの選択肢が「次へ」の帯の下に隠れる問題だけ、字と余白を少し詰める。
+  // 決めるのは、問題を開いたときと画面の幅が変わったとき(スマホの向きを変えたとき)だけ。
+  // 答えを選んだときや、アドレスバーの出入りで高さだけが変わったときは決め直さない(読んでいる途中で字の大きさを変えないため)
+  function fitCbt() {
+    const shell = $view().querySelector('.cbt');
+    const page = document.documentElement;
+    shell.classList.remove('is-tight');
+    const end = shell.querySelector('.choices').getBoundingClientRect().bottom + window.scrollY;
+    state.width = page.clientWidth;
+    state.tight = end > page.clientHeight - shell.querySelector('.cbt-nav').offsetHeight;
+    shell.classList.toggle('is-tight', state.tight);
+  }
+  window.addEventListener('resize', () => {
+    if (document.body.classList.contains('is-mock') && state.width !== document.documentElement.clientWidth) fitCbt();
+  });
   function toggleFlag() {
     const f = state.flags;
     if (f.has(state.idx)) f.delete(state.idx); else f.add(state.idx);
@@ -526,19 +542,20 @@ const Quiz = (() => {
       </div>` : '';
 
     $view().innerHTML = `
-      <div class="quiz-shell cbt">
-        <div class="quiz-top">
-          <span class="quiz-top-label">${esc(cfg.title)}</span>
-          <span class="quiz-timer ${state.remainSec <= 60 ? 'is-warn' : ''}" id="quiz-timer">${fmtTime(state.remainSec)}</span>
-          <span class="quiz-count">解答 ${answered} / ${total}</span>
+      <div class="quiz-shell cbt ${state.tight ? 'is-tight' : ''}">
+        <div class="cbt-bar">
+          <div class="quiz-top">
+            <span class="quiz-top-label">${esc(cfg.title)}</span>
+            <span class="quiz-timer ${state.remainSec <= 60 ? 'is-warn' : ''}" id="quiz-timer">${fmtTime(state.remainSec)}</span>
+            <span class="quiz-count">解答 ${answered} / ${total}</span>
+          </div>
+          <div class="quiz-progress"><div class="quiz-progress-fill" style="width:${(answered / total) * 100}%"></div></div>
         </div>
-        <div class="quiz-progress"><div class="quiz-progress-fill" style="width:${(answered / total) * 100}%"></div></div>
         <div class="q-card">
           <div class="q-card-top">
             <span class="cbt-no">問${idx + 1}<small> / ${total}</small></span>
             <button class="cbt-flag ${flags.has(idx) ? 'on' : ''}" id="cbt-flag" aria-pressed="${flags.has(idx)}">${flags.has(idx) ? '見直しの印あり' : '後で見直す'}</button>
           </div>
-          ${q.source ? `<span class="q-source">${esc(q.source)}</span>` : ''}
           <p class="q-text">${esc(q.q)}</p>
           <div class="choices">
             ${q.choices.map((c, i) => `
@@ -546,6 +563,7 @@ const Quiz = (() => {
                 <span class="choice-key">${KEYS[i]}</span><span>${esc(c)}</span>
               </button>`).join('')}
           </div>
+          ${q.source ? `<p class="q-source">${esc(q.source)}</p>` : ''}
         </div>
         <div class="cbt-nav">
           <button class="btn btn-ghost" id="cbt-prev" ${idx === 0 ? 'disabled' : ''}>◀ 前へ</button>

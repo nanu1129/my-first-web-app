@@ -1350,7 +1350,7 @@ details.part-card[open] .part-chevron { transform: rotate(-135deg); margin-top: 
 .cbt .q-card-top { align-items: center; }
 .cbt-no { font-family: var(--font-display); font-size: 18px; font-weight: 700; color: var(--accent); }
 .cbt-no small { font-size: 12px; color: var(--ink-3); font-weight: 700; }
-.cbt .q-source { display: block; margin: 2px 0 6px; }
+.cbt .q-source { margin: 14px 0 -6px; } /* 出典は、問題を読む邪魔にならないように選択肢の下に置く */
 .cbt-flag {
   font-size: 12px; font-weight: 700; padding: 5px 12px; border-radius: 999px; border: 1.5px solid var(--line);
   color: var(--ink-2); background: var(--surface);
@@ -1360,10 +1360,15 @@ details.part-card[open] .part-chevron { transform: rotate(-135deg); margin-top: 
 .cbt-flag.on::before { content: '★ '; }
 .choice.is-picked { background: var(--accent-soft); border-color: var(--accent); }
 .choice.is-picked .choice-key { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.cbt-nav { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 10px; margin-top: 16px; }
+/* 「次へ」は、問題が長くてもスクロールせずに押せるように、いつも画面の下に見せておく */
+.cbt-nav {
+  display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 10px; margin-top: 4px; padding: 12px 0;
+  position: sticky; bottom: 0; z-index: 5; background: linear-gradient(to top, var(--bg) 78%, transparent);
+}
 .cbt-nav .btn { padding-left: 10px; padding-right: 10px; }
 .cbt-nav .btn:disabled { opacity: .45; cursor: default; }
-.cbt-sub { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.cbt-sub { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cbt .choice, .cbt-sub .btn-text { scroll-margin: 64px 0 76px; } /* Tabキーで移ったときに、上下の帯の下に隠れないように */
 .cbt-sub-actions { margin-left: auto; display: flex; gap: 16px; }
 .btn-text { font-size: 12.5px; font-weight: 700; color: var(--ink-3); text-decoration: underline; text-underline-offset: 3px; padding: 4px 0; }
 .btn-text:hover { color: var(--ink); }
@@ -1400,10 +1405,38 @@ details.part-card[open] .part-chevron { transform: rotate(-135deg); margin-top: 
 .ta-row b { color: var(--ink); margin-right: 4px; }
 .ta-note { font-size: 11.5px; color: var(--ink-3); }
 .rv-meta { font-size: 11.5px; font-weight: 700; color: var(--ink-3); margin-bottom: 4px; }
-@media (max-width: 560px) {
-  .cbt-nav { grid-template-columns: 1fr 1fr 1.3fr; gap: 8px; }
+/* スマホ: 見出しとフッタを隠して、残り時間の帯を上に、「次へ」の帯を下に固定し、4つの選択肢までできるだけ一目で見えるようにする。
+   やめるときは、問題の下の「中断する」から */
+@media (max-width: 560px), (max-height: 500px) {
+  body.is-mock .site-header, body.is-mock .site-footer { display: none; }
+  body.is-mock { padding-bottom: calc(61px + env(safe-area-inset-bottom)); }
+  body.is-mock main { padding-top: 0; padding-bottom: 10px; }
+  .cbt-bar { position: sticky; top: 0; z-index: 5; margin: 0 -16px 10px; padding: calc(7px + env(safe-area-inset-top)) 16px 0; background: var(--bg); }
+  .cbt-bar .quiz-top { margin-bottom: 7px; }
+  .cbt-bar .quiz-progress { height: 3px; margin: 0 -16px; border-radius: 0; }
+  .cbt .q-card { padding: 12px 14px 14px; }
+  .cbt .q-text { line-height: 1.7; margin-bottom: 12px; }
+  .cbt .choices { gap: 8px; }
+  .cbt .choice { padding: 10px 12px; }
+  .cbt .q-source { margin: 10px 0 -4px; }
+  .cbt-nav {
+    position: fixed; left: 0; right: 0; grid-template-columns: 1fr 1fr 1.3fr; gap: 8px; margin: 0;
+    padding: 8px max(16px, calc(50vw - 340px)) calc(8px + env(safe-area-inset-bottom));
+    background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -2px 12px rgba(0, 0, 0, .06);
+  }
   .cbt-nav .btn { font-size: 13.5px; }
+  .cbt-sub { margin-top: 10px; }
 }
+/* 横向きのスマホ: 高さが足りないので、選択肢を2列にする */
+@media (max-height: 500px) and (min-width: 561px) {
+  .cbt { max-width: none; }
+  .cbt .choices { grid-template-columns: 1fr 1fr; }
+}
+/* 選択肢が「次へ」の帯の下に隠れる問題では、字と余白を少し詰める(quiz.js の fitCbt が問題ごとに決める) */
+.cbt.is-tight .q-card { padding-top: 10px; padding-bottom: 12px; }
+.cbt.is-tight .q-text { font-size: 15px; line-height: 1.6; margin-bottom: 10px; }
+.cbt.is-tight .choices { gap: 6px; }
+.cbt.is-tight .choice { padding: 8px 12px; font-size: 13.5px; line-height: 1.55; }
 .exam-cbt { font-size: 13px; color: var(--ink-2); line-height: 1.8; margin: -10px 0 18px; }
 
 /* ===== 本物の過去問の得点 ===== */
@@ -1497,7 +1530,7 @@ details.part-card[open] .part-chevron { transform: rotate(-135deg); margin-top: 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .01ms !important; animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important; scroll-behavior: auto !important;
+    transition: none !important; scroll-behavior: auto !important; /* 0.01msにすると、大きさを測った直後に古い値が返ることがある */
   }
 }
 
@@ -1604,10 +1637,6 @@ button.pf-chip:hover { border-color: var(--accent); }
   #main-nav .tab.is-active { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
   body { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
   .quiz-next.is-next { bottom: calc(50px + env(safe-area-inset-bottom)); padding-bottom: 22px; }
-  /* 模試の解答中は下のタブを隠す(「次へ」のすぐ下にあり、押し間違えると画面が切り替わってしまうため)。
-     やめるときは、画面内の「中断する」か、左上のロゴから */
-  body.is-mock #main-nav.tabs { display: none; }
-  body.is-mock { padding-bottom: env(safe-area-inset-bottom); }
 }
 
 /* 学習計画: カレンダーに登録 */
