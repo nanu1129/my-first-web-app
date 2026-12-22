@@ -189,6 +189,9 @@ const Quiz = (() => {
       btn.disabled = true;
       if (bi === q.answer) btn.classList.add('is-correct');
       else if (bi === i && !correct) btn.classList.add('is-wrong');
+      // 不正解の選択肢には、それが何か・なぜ違うかを添える(1問で4つの選択肢から学べるように)
+      const why = Why.note(q, bi);
+      if (why) btn.lastElementChild.insertAdjacentHTML('beforeend', `<span class="choice-note">${esc(why)}</span>`);
     });
     const last = idx + 1 >= cfg.questions.length;
     const reasons = !correct
@@ -374,6 +377,7 @@ const Quiz = (() => {
                <p><span class="rv-a">正解: ${KEYS[q.answer]} ${esc(q.choices[q.answer])}</span>
                ${a ? ` / <span class="rv-your">自分の解答: ${KEYS[a.picked]} ${esc(q.choices[a.picked])}</span>` : ' / <span class="rv-your">未回答</span>'}</p>
                <p class="rv-exp">${esc(q.exp || '')}</p>
+               ${a && Why.note(q, a.picked) ? `<p class="rv-why"><b>選んだ「${esc(q.choices[a.picked])}」は…</b> ${esc(Why.note(q, a.picked))}</p>` : ''}
                ${lessonBtn(q)}
              </div>`).join('')}
          </div>`
