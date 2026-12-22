@@ -254,7 +254,9 @@ const Drill = (() => {
   }
 
   function render(type) {
-    if (type && GENS.some((g) => g.id === type)) filterId = type; // 公式集などから種類を指定して開く
+    const known = !!type && GENS.some((g) => g.id === type);
+    if (known) filterId = type; // 公式集などから種類を指定して開く
+    Nav.at(known ? `practice/drill/${type}` : 'practice/drill', '計算ドリル');
     session = { asked: 0, correct: 0, streak: 0 };
     next();
   }

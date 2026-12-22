@@ -47,9 +47,16 @@ const Cards = (() => {
     doneInSession = 0;
   }
 
+  // 場所の名前。公式集・要点まとめを見ていたら、読み込み直してもそこへ戻る
+  const place = () => (section === 'cards' ? 'cards' : `cards/${section}`);
   function render() {
+    Nav.at(place(), '暗記');
     buildDeck();
     paint();
+  }
+  function open(sec) {
+    section = ['formulas', 'points'].includes(sec) ? sec : 'cards';
+    render();
   }
 
   function statusOf(t) {
@@ -69,6 +76,8 @@ const Cards = (() => {
   function bindTabs() {
     $view().querySelectorAll('[data-section]').forEach((b) => b.addEventListener('click', () => {
       section = b.dataset.section;
+      Nav.replace(); // 同じタブの中の切り替えなので、戻る先は増やさない
+      Nav.at(place(), '暗記');
       paint();
       window.scrollTo(0, 0);
     }));
@@ -216,5 +225,5 @@ const Cards = (() => {
     if (e.key === ' ') { e.preventDefault(); flip(); } else if (e.key === 'ArrowLeft') mark(false); else if (e.key === 'ArrowRight') mark(true);
   });
 
-  return { render, todayCount, maskDef };
+  return { render, open, todayCount, maskDef };
 })();

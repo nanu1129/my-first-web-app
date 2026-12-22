@@ -145,7 +145,28 @@ const Stats = (() => {
     return div.innerHTML;
   }
 
+  // 間違えたままの問題を解き直す。unitId を渡すと、そのユニットの一問一答だけ
+  Quiz.register('wrong', (unitId, questions) => {
+    const wrong = new Set(Store.wrongIds());
+    const unit = unitId && AP.lessons.flatMap((l) => l.units).find((u) => u.id === unitId);
+    const pool = unit ? unit.checks : (AP.allQuestions || AP.questions);
+    return {
+      title: unit ? `解き直し: ${unit.title}` : '復習: 間違えた問題',
+      questions: questions || Quiz.shuffle(pool.filter((q) => wrong.has(q.qid))),
+      resume: { kind: 'wrong', arg: unitId },
+      mode: 'practice',
+      passRate: 0.6,
+      backLabel: '成績へ戻る',
+      onBack: () => App.navigate('stats'),
+      resultNote: (r) => (r.pass
+        ? '正解できた問題は復習リストから消えました。'
+        : unit ? '教材の該当する節を読み直してから、もう一度解いてみましょう。' : 'まだ苦手が残っています。解説を読んでもう一周しましょう。'),
+      onFinish: (r) => Store.addHistory({ kind: '復習', label: unit ? `${unit.title} ${r.total}問` : `間違えた問題 ${r.total}問`, score: r.score, total: r.total, pass: r.pass }),
+    };
+  });
+
   function render() {
+    Nav.at('stats', '成績');
     const answers = Store.answerStats();
     const totals = Object.values(answers).reduce(
       (acc, a) => ({ c: acc.c + a.correct, t: acc.t + a.total }), { c: 0, t: 0 });
@@ -323,40 +344,10 @@ const Stats = (() => {
       });
     }
     const reviewBtn = document.getElementById('review-start');
-    if (reviewBtn) {
-      reviewBtn.addEventListener('click', () => {
-        Quiz.start({
-          title: '復習: 間違えた問題',
-          questions: Quiz.shuffle(wrongQs),
-          mode: 'practice',
-          passRate: 0.6,
-          backLabel: '成績へ戻る',
-          onBack: () => App.navigate('stats'),
-          resultNote: (r) => (r.pass
-            ? '正解できた問題は復習リストから消えました。'
-            : 'まだ苦手が残っています。解説を読んでもう一周しましょう。'),
-          onFinish: (r) => {
-            Store.addHistory({ kind: '復習', label: `間違えた問題 ${r.total}問`, score: r.score, total: r.total, pass: r.pass });
-          },
-        });
-      });
-    }
+    if (reviewBtn) reviewBtn.addEventListener('click', () => Quiz.open('wrong'));
     // ユニットごとの見直し: 教材へ / そのユニットの間違えた問題だけを解き直す
     $view().querySelectorAll('[data-wu-lesson]').forEach((b) => b.addEventListener('click', () => Course.openLesson(b.dataset.wuLesson)));
-    $view().querySelectorAll('[data-wu-retry]').forEach((b) => b.addEventListener('click', () => {
-      const x = weakUnits.find((v) => v.u.id === b.dataset.wuRetry);
-      if (!x) return;
-      Quiz.start({
-        title: `解き直し: ${x.u.title}`,
-        questions: Quiz.shuffle(x.w),
-        mode: 'practice',
-        passRate: 0.6,
-        backLabel: '成績へ戻る',
-        onBack: () => App.navigate('stats'),
-        resultNote: (r) => (r.pass ? '正解できた問題は復習リストから消えました。' : '教材の該当する節を読み直してから、もう一度解いてみましょう。'),
-        onFinish: (r) => Store.addHistory({ kind: '復習', label: `${x.u.title} ${r.total}問`, score: r.score, total: r.total, pass: r.pass }),
-      });
-    }));
+    $view().querySelectorAll('[data-wu-retry]').forEach((b) => b.addEventListener('click', () => Quiz.open('wrong', b.dataset.wuRetry)));
     const pmOpen = document.getElementById('pm-open');
     if (pmOpen) pmOpen.addEventListener('click', () => {
       App.navigate('practice');
@@ -392,7 +383,10 @@ const Stats = (() => {
         ? '学習の進捗・成績・カードの記録をすべて削除します。\n同期中なので、クラウドと、同期しているほかの端末の記録も消えます。元に戻せません。よろしいですか?'
         : '学習の進捗・成績・カードの記録をすべて削除します。元に戻せません。よろしいですか?';
       if (!confirm(msg)) return;
-      Quiz.discardMock(); // 中断した模試(この端末だけに保存)も消す
+      // 中断した模試と、途中でやめた問題(この端末だけに保存)も消す
+      Quiz.discardMock();
+      Quiz.partials().forEach((x) => Quiz.dropPartial(x.id));
+      Afternoon.partials().forEach((x) => Afternoon.drop(x.id));
       if (synced) Sync.resetEverywhere().then(() => { if (!$view().hidden) render(); });
       else Store.resetAll();
       render();

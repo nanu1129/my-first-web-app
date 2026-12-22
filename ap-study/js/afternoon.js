@@ -11,6 +11,7 @@ const Afternoon = (() => {
 
   let cs = null, qIdx = 0, answers = [];
   let draft = '', revealed = false; // 記述式の入力途中の状態
+  let resumed = false;              // 途中から再開したところ(はじめの1問だけ知らせる)
 
   // ---------- 経過時間(アプリを離れて画面が隠れている間は止める) ----------
   let clock = null; // { ms: それまでの合計, since: 計り直した時刻(止めているときは null), running }
@@ -24,8 +25,8 @@ const Afternoon = (() => {
   function pauseClock() {
     if (clock && clock.since) { clock.ms += Date.now() - clock.since; clock.since = null; }
   }
-  function startClock() {
-    clock = { ms: 0, since: document.hidden ? null : Date.now(), running: true };
+  function startClock(ms) {
+    clock = { ms: ms || 0, since: document.hidden ? null : Date.now(), running: true };
     if (!tick) tick = setInterval(showClock, 1000);
   }
   function stopClock() {
@@ -38,11 +39,55 @@ const Afternoon = (() => {
     if (!el) { stopClock(); return; } // 一覧などへ移った(演習をやめた)
     el.textContent = `経過 ${fmtClock(elapsedMs())}`;
   }
+  // 演習の途中で別の画面へ移ったとき: 続きを保存して、時計を止める
+  function leave() {
+    save();
+    stopClock();
+  }
+  window.addEventListener('pagehide', () => save());
   document.addEventListener('visibilitychange', () => {
     if (!clock || !clock.running) return;
     if (document.hidden) pauseClock();
     else if (!clock.since) clock.since = Date.now();
   });
+
+  // ---------- 途中経過(この端末にだけ保存する) ----------
+  // 答えるたび・記述を入力するたびに保存し、途中で離れても、書きかけの解答ごと続きから始められるようにする
+  const SAVE_KEY = 'ap-case-progress';
+  const SAVE_MAX = 5, SAVE_DAYS = 30;
+  const stamp = (c) => c.questions.map((q) => q.q).join('|').split('').reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 0);
+  function readSaved() {
+    try { return JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function writeSaved(all) {
+    const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, SAVE_MAX);
+    try {
+      if (keep.length) localStorage.setItem(SAVE_KEY, JSON.stringify(Object.fromEntries(keep)));
+      else localStorage.removeItem(SAVE_KEY);
+    } catch (e) { /* 保存できない環境では、途中からの再開はできない */ }
+  }
+  function save() {
+    if (!cs || !(clock && clock.running) || !(answers.length || draft.trim())) return;
+    const all = readSaved();
+    all[cs.id] = { at: Date.now(), h: stamp(cs), qIdx, answers, draft, revealed, ms: elapsedMs(), orders: cs.questions.map((q) => (q._order ? q._order.join('') : '')) };
+    writeSaved(all);
+  }
+  function drop(id) {
+    const all = readSaved();
+    delete all[id];
+    writeSaved(all);
+  }
+  // 途中になっている演習 { c, at, qIdx, … }。設問が変わったもの・古いものは使わない
+  function savedOf(id) {
+    const c = AP.cases.find((x) => x.id === id), s = readSaved()[id];
+    if (!c || !s || Date.now() - s.at > SAVE_DAYS * 86400000 || s.h !== stamp(c)) return null;
+    const okOrder = (q, o) => !q.choices || o === '' || o.split('').sort().join('') === q.choices.map((_, i) => i).join('');
+    if (!Array.isArray(s.answers) || !Array.isArray(s.orders) || !(s.qIdx >= 0 && s.qIdx < c.questions.length)
+      || !c.questions.every((q, i) => okOrder(q, s.orders[i]))) return null;
+    return Object.assign({ id, c }, s);
+  }
+  // 途中になっている演習の一覧(新しい順)
+  const partials = () => Object.keys(readSaved()).map(savedOf).filter(Boolean).sort((a, b) => b.at - a.at);
 
   function esc(s) {
     const div = document.createElement('div');
@@ -167,6 +212,8 @@ const Afternoon = (() => {
       const f = m && fields().find((x) => x.no === Number(m[2]));
       if (f) pmSel = { exam: m[1], field: f.id };
     }
+    leave();
+    Nav.at('practice/cases', '午後演習');
     paintMenu();
     if (o.focus) {
       const el = document.getElementById(o.focus);
@@ -292,20 +339,36 @@ const Afternoon = (() => {
     });
   }
 
-  function start(id) {
+  // 途中で離れていたら、続きの設問から始める(fresh を渡すと、はじめから)
+  function start(id, fresh) {
     const src = AP.cases.find((c) => c.id === id);
+    if (fresh) drop(id);
+    const saved = savedOf(id);
+    Nav.at(`practice/case/${id}`, src.title);
     // 選択式の設問は出題ごとに選択肢をシャッフルする。qid は、選択肢ごとの説明(AP.choiceNotes)を引くための番号
     cs = Object.assign({}, src, {
-      questions: src.questions.map((q, i) => (q.choices
-        ? Quiz.withShuffledChoices(Object.assign({ qid: `${src.id}-${i}`, partId: src.partId }, q)) : q)),
+      questions: src.questions.map((q, i) => {
+        if (!q.choices) return q;
+        const x = Object.assign({ qid: `${src.id}-${i}`, partId: src.partId }, q);
+        const o = saved && saved.orders[i] ? saved.orders[i].split('').map(Number) : null;
+        return o ? Object.assign(x, { choices: o.map((k) => q.choices[k]), answer: o.indexOf(q.answer), _order: o }) : saved ? x : Quiz.withShuffledChoices(x);
+      }),
     });
-    qIdx = 0;
-    answers = [];
-    draft = '';
-    revealed = false;
-    startClock();
+    qIdx = saved ? saved.qIdx : 0;
+    answers = saved ? saved.answers : [];
+    draft = saved ? saved.draft : '';
+    revealed = !!(saved && saved.revealed);
+    // 答えたあと「次の設問へ」を押す前に離れていたら、次の設問から始める
+    if (answers[qIdx] !== undefined && qIdx + 1 < cs.questions.length) { qIdx += 1; draft = ''; revealed = false; }
+    resumed = !!saved;
+    startClock(saved ? saved.ms : 0);
     paint();
     window.scrollTo(0, 0);
+    if (resumed) {
+      // スマホでは本文のあとに設問が続くので、続きの設問が見えるところまで移動する
+      const top = document.querySelector('.case-q').getBoundingClientRect().top;
+      if (top > window.innerHeight * 0.6) window.scrollTo(0, top + window.scrollY - 90);
+    }
   }
 
   // 次に解く演習: 一覧と同じ並び(必須のセキュリティ → 選んだ分野 → そのほか)で、まだクリアしていないもの
@@ -329,7 +392,7 @@ const Afternoon = (() => {
     return `<p class="case-text">${p.split('\n').map(esc).join('<br>').replace(/__(.+?)__/g, '<u>$1</u>')}</p>`;
   }
 
-  function paint(feedback) {
+  function paint() {
     const q = cs.questions[qIdx];
     const isWrite = q.type === 'write';
     const done = answers[qIdx] !== undefined;
@@ -347,9 +410,10 @@ const Afternoon = (() => {
       </div>
       <div class="q-card case-q">
         <p class="q-source">設問 ${qIdx + 1} / ${cs.questions.length}${isWrite ? ' ・ <span class="pill pill-accent">記述式</span>' : ''}<span class="case-timer" id="case-timer" title="この演習にかかっている時間(アプリを離れている間は止まります)">経過 ${fmtClock(elapsedMs())}</span></p>
+        ${resumed ? `<p class="quiz-resumed" role="status">前回の続き(設問${qIdx + 1})から始めています。<button class="btn-text" id="case-restart">はじめから解く</button></p>` : ''}
         <p class="q-text">${esc(q.q)}</p>
         ${isWrite ? writeBody(q, done) : choiceBody(q, done)}
-        <div id="case-feedback">${feedback || ''}</div>
+        <div id="case-feedback">${done ? feedbackOf(q, answers[qIdx]) : ''}</div>
         ${done ? `<div class="quiz-next is-next"><button class="btn btn-primary" id="case-next">
           ${qIdx + 1 >= cs.questions.length ? '結果を見る' : '次の設問へ'}</button></div>` : ''}
       </div>
@@ -357,12 +421,16 @@ const Afternoon = (() => {
     $view().querySelector('.case-paper').scrollTop = paperScroll;
 
     $view().querySelector('[data-back]').addEventListener('click', () => renderMenu());
+    const restart = document.getElementById('case-restart');
+    if (restart) restart.addEventListener('click', () => start(cs.id, true));
+    save();
     if (done) {
       const btn = document.getElementById('case-next');
       btn.addEventListener('click', () => {
         qIdx += 1;
         draft = '';
         revealed = false;
+        resumed = false;
         if (qIdx >= cs.questions.length) finish();
         else {
           paint();
@@ -400,11 +468,23 @@ const Afternoon = (() => {
     answers[qIdx] = i;
     Store.recordAnswer(cs.partId, ok);
     Store.studyTick();
-    paint(`
+    paint();
+  }
+
+  // 答え合わせの言葉(途中から再開して、答えた設問に戻ったときも同じものを出す)
+  function feedbackOf(q, a) {
+    if (q.type === 'write') {
+      const v = a.self;
+      return `<div class="feedback ${v === 1 ? 'ok' : (v === 0 ? 'ng' : 'mid')}">
+        <p class="feedback-head">${v === 1 ? 'よくできました!' : (v === 0 ? '解答例の言い回しを真似して、もう一度書いてみよう' : 'おしい!足りなかったキーワードを意識しよう')}</p>
+      </div>`;
+    }
+    const ok = a === q.answer;
+    return `
       <div class="feedback ${ok ? 'ok' : 'ng'}">
         <p class="feedback-head">${ok ? '正解!この調子!' : `残念、不正解… 正解は「${KEYS[q.answer]}」。本文に根拠があるので探してみよう`}</p>
         <p class="feedback-exp">${esc(q.exp)}</p>
-      </div>`);
+      </div>`;
   }
 
   // ---------- 記述式 ----------
@@ -442,6 +522,7 @@ const Afternoon = (() => {
     if (input && !revealed) {
       input.addEventListener('input', () => {
         draft = input.value;
+        save();
         const n = len(draft);
         const el = document.getElementById('write-count');
         if (el && q.limit) {
@@ -459,9 +540,7 @@ const Afternoon = (() => {
         answers[qIdx] = { self: v, text: draft.trim() }; // 書いた解答は、結果の見直しで解答例と並べる
         Store.recordAnswer(cs.partId, v === 1);
         Store.studyTick();
-        paint(`<div class="feedback ${v === 1 ? 'ok' : (v === 0 ? 'ng' : 'mid')}">
-          <p class="feedback-head">${v === 1 ? 'よくできました!' : (v === 0 ? '解答例の言い回しを真似して、もう一度書いてみよう' : 'おしい!足りなかったキーワードを意識しよう')}</p>
-        </div>`);
+        paint();
       });
     });
   }
@@ -475,6 +554,7 @@ const Afternoon = (() => {
 
   function finish() {
     stopClock();
+    drop(cs.id);
     const spent = elapsedMs();
     const total = cs.questions.length;
     const pts = cs.questions.map((q, i) => pointOf(q, answers[i]));
@@ -528,11 +608,11 @@ const Afternoon = (() => {
         ${review}
       </div></div>`;
     document.getElementById('case-menu').addEventListener('click', () => renderMenu());
-    document.getElementById('case-retry').addEventListener('click', () => start(cs.id));
+    document.getElementById('case-retry').addEventListener('click', () => start(cs.id, true));
     const goNext = document.getElementById('case-next-case');
     if (goNext) goNext.addEventListener('click', () => start(goNext.dataset.next));
     window.scrollTo(0, 0);
   }
 
-  return { renderMenu, start };
+  return { renderMenu, start, partials, drop, leave };
 })();

@@ -55,6 +55,7 @@ const Course = (() => {
       ${isNew ? renderIntro() : ''}
       <div class="home-grid">
       <div class="home-main">
+      ${renderResume()}
       ${renderToday(p)}
       ${renderDailyStrip()}
       </div>
@@ -78,6 +79,16 @@ const Course = (() => {
       </div>`;
 
     // イベント
+    $home().querySelectorAll('[data-resume]').forEach((b) => b.addEventListener('click', () => {
+      const id = b.dataset.resume;
+      if (b.dataset.kind === 'quiz') { if (!Quiz.resumePartial(id)) renderHome(); return; }
+      App.navigate('practice');
+      Afternoon.start(id);
+    }));
+    $home().querySelectorAll('[data-resume-drop]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.kind === 'quiz') Quiz.dropPartial(b.dataset.resumeDrop); else Afternoon.drop(b.dataset.resumeDrop);
+      renderHome();
+    }));
     $home().querySelectorAll('.uc-unit').forEach((b) => {
       b.addEventListener('click', () => openLesson(b.dataset.unit));
     });
@@ -178,6 +189,25 @@ const Course = (() => {
     $home().querySelectorAll('.task-row').forEach((row) => {
       row.addEventListener('click', () => runTask(row.dataset.act, row.dataset.id));
     });
+  }
+
+  // 途中でやめた問題(一問一答・演習・午後演習)。1問でも答えて離れると、ここから続きを始められる
+  function renderResume() {
+    const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    const items = Quiz.partials().map((x) => ({ kind: 'quiz', id: x.id, at: x.at, title: x.title, sub: `${x.total}問中 ${x.answered}問まで解答` }))
+      .concat(Afternoon.partials().map((x) => ({ kind: 'case', id: x.id, at: x.at, title: `午後演習: ${x.c.title}`, sub: `設問${x.qIdx + 1} / ${x.c.questions.length}` })))
+      .sort((a, b) => b.at - a.at).slice(0, 3);
+    if (!items.length) return '';
+    return `
+      <section class="resume-box" id="resume-box">
+        <h2 class="resume-title">途中でやめた問題</h2>
+        ${items.map((x) => `
+          <div class="resume-row">
+            <span class="resume-main"><b>${esc(x.title)}</b><small>${x.sub} ・ ${when(x.at)}</small></span>
+            <button class="btn-mini" data-resume="${esc(x.id)}" data-kind="${x.kind}">続きから</button>
+            <button class="resume-drop" data-resume-drop="${esc(x.id)}" data-kind="${x.kind}" aria-label="${esc(x.title)}を一覧から消す">×</button>
+          </div>`).join('')}
+      </section>`;
   }
 
   // はじめての人向けの使い方(学習を始めると表示しない)
@@ -747,6 +777,8 @@ const Course = (() => {
     }
     const { unit, part } = found;
     const cleared = Store.isUnitCleared(unit.id);
+    const half = Quiz.partials().find((x) => x.id === `check:${unit.id}` && x.answered < x.total); // 途中の確認テスト
+    Nav.at(`lesson/${unit.id}`, unit.title);
 
     // 広い画面(PC)では、左に目次(読んでいる節に印が付く)、右に本文を並べる。狭い画面では目次は本文の中にだけ出す
     $lesson().innerHTML = `
@@ -756,7 +788,7 @@ const Course = (() => {
         <p class="ls-part">${esc(part.name)}</p>
         <p class="ls-title">${esc(unit.title)}</p>
         <ol class="ls-toc">${unit.sections.map((sec, i) => `<li><button data-sec="${i}">${esc(sec.h)}</button></li>`).join('')}</ol>
-        <button class="btn btn-primary ls-check" data-check>確認テストへ →</button>
+        <button class="btn btn-primary ls-check" data-check>${half ? `テストの続き(${half.answered + 1}問目)へ →` : '確認テストへ →'}</button>
         <p class="ls-meta">読了目安 約${unit.minutes}分 ・ ${unit.checks.length}問</p>
       </aside>
       <article class="lesson-paper">
@@ -777,7 +809,7 @@ const Course = (() => {
         ${renderSummary(unit)}
         <div class="lesson-cta">
           <p>読み終えたら、一問一答で理解をチェックしましょう。<br>${Math.ceil(unit.checks.length * (AP.PASS_RATE))}問以上の正解でユニット完了です。</p>
-          <button class="btn btn-primary" id="lesson-to-check">確認テストへ →</button>
+          <button class="btn btn-primary" id="lesson-to-check">${half ? `確認テストの続き(${half.answered + 1}問目)へ →` : '確認テストへ →'}</button>
         </div>
       </article>
       </div>`;
@@ -789,8 +821,8 @@ const Course = (() => {
         if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 80, behavior: 'smooth' });
       });
     });
-    document.getElementById('lesson-to-check').addEventListener('click', () => startCheck(unit, part));
-    $lesson().querySelector('.lesson-side [data-check]').addEventListener('click', () => startCheck(unit, part));
+    document.getElementById('lesson-to-check').addEventListener('click', () => startCheck(unit));
+    $lesson().querySelector('.lesson-side [data-check]').addEventListener('click', () => startCheck(unit));
     ArtPlayer.init($lesson());
     Widgets.init($lesson());
     App.show('lesson');
@@ -899,10 +931,14 @@ const Course = (() => {
   }
 
   // ---------- ユニット確認テスト ----------
-  function startCheck(unit, part) {
-    Quiz.start({
+  // 途中で離れていたら、続きの問題から始める
+  const startCheck = (unit) => Quiz.open('check', unit.id);
+  Quiz.register('check', (unitId, questions) => {
+    const { unit, part } = findUnit(unitId);
+    return {
       title: `一問一答: ${unit.title}`,
-      questions: unit.checks.map((c) => Object.assign({ partId: part.id }, c)),
+      questions: questions || unit.checks.map((c) => Object.assign({ partId: part.id }, c)),
+      resume: { kind: 'check', arg: unit.id },
       mode: 'check',
       passRate: AP.PASS_RATE,
       backLabel: '学習マップへ',
@@ -927,19 +963,20 @@ const Course = (() => {
         Store.setUnitResult(unit.id, r.score, r.total, r.pass);
         Store.addHistory({ kind: '一問一答', label: unit.title, score: r.score, total: r.total, pass: r.pass });
       },
-    });
-  }
+    };
+  });
 
   // ---------- パート別 本番レベル演習 ----------
   // 本番レベル演習: 最近解いていない問題から最大20問(何度挑戦しても、同じ問題ばかりにならない)
   const PART_EXAM_MAX = 20;
-  function startPartExam(partId) {
+  const startPartExam = (partId) => Quiz.open('part', partId);
+  Quiz.register('part', (partId, questions) => {
     const part = partOf(partId);
     const pool = Quiz.shuffle(questionsOf(partId)).sort((a, b) => Store.lastSeen(a.qid) - Store.lastSeen(b.qid));
-    const qs = Quiz.shuffle(pool.slice(0, PART_EXAM_MAX));
-    Quiz.start({
+    return {
       title: `本番レベル演習: ${part.name}`,
-      questions: qs,
+      questions: questions || Quiz.shuffle(pool.slice(0, PART_EXAM_MAX)),
+      resume: { kind: 'part', arg: partId },
       mode: 'practice',
       passRate: 0.6,
       reshuffleOnRetry: true,
@@ -953,8 +990,8 @@ const Course = (() => {
         Store.logAct('part');
         Store.addHistory({ kind: '本番レベル演習', label: part.name, score: r.score, total: r.total, pass: r.pass });
       },
-    });
-  }
+    };
+  });
 
-  return { renderHome, openLesson };
+  return { renderHome, openLesson, has: (unitId) => !!findUnit(unitId) };
 })();

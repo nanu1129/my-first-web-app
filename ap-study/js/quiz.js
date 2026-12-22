@@ -38,11 +38,13 @@ const Quiz = (() => {
   }
 
   // config: { title, questions, mode: 'check'|'practice'|'mock',
-  //           passRate, timeLimitSec, backLabel, onBack, onFinish }
-  // restore: 中断した模試を再開するときの進み具合(loadMock の結果)
+  //           passRate, timeLimitSec, backLabel, onBack, onFinish, onAnswer,
+  //           resume: { kind, arg }(途中で離れたとき、続きから始められるようにする。register を参照) }
+  // restore: 途中から再開するときの進み具合(loadMock・partials の結果)
   function start(config, restore) {
     stopTimer();
-    config = Object.assign({}, config, { questions: config.questions.map(withShuffledChoices) });
+    // 再開するときは、離れたときと同じ選択肢の並びのまま使う
+    config = Object.assign({}, config, { questions: restore ? config.questions : config.questions.map(withShuffledChoices) });
     state = {
       cfg: config,
       idx: 0,
@@ -51,7 +53,10 @@ const Quiz = (() => {
       remainSec: config.timeLimitSec || 0,
       recall: Store.pref('recall', false),
       revealed: false,
+      // 履歴(戻る・再読み込み)から、このクイズを見分けるための名前
+      place: (restore && restore.place) || `${config.mode === 'mock' ? 'mock' : 'quiz'}-${Date.now()}`,
     };
+    Nav.at('quiz', config.title, state.place);
     if (config.mode === 'mock') {
       // 本番のCBTと同じく、答えはいつでも変えられ、前後の問題へ自由に移動できる
       const n = config.questions.length;
@@ -59,8 +64,13 @@ const Quiz = (() => {
       if (restore) {
         Object.assign(state, { picks: restore.picks.slice(), flags: new Set(restore.flags), times: restore.times.slice(), idx: restore.idx, remainSec: restore.remainSec });
       }
+    } else if (restore) {
+      state.answers = restore.picks.map((p, i) => ({ picked: p, correct: p === config.questions[i].answer }));
+      state.idx = state.answers.length;
+      state.resumed = true;
     }
     App.show('quiz');
+    if (state.idx >= config.questions.length) { finish(false); return; } // 最後の問題に答えたところで離れていた
     if (config.timeLimitSec) startTimer();
     renderQuestion();
     if (config.mode === 'mock') fitCbt(); else toQuestion();
@@ -121,6 +131,7 @@ const Quiz = (() => {
     $view().innerHTML = `
       <div class="quiz-shell">
         ${header()}
+        ${state.resumed ? `<p class="quiz-resumed" role="status">前回の続き(${idx + 1}問目)から始めています。<button class="btn-text" id="quiz-restart">はじめから解く</button></p>` : ''}
         <div class="q-card">
           <div class="q-card-top">${q.source ? `<span class="q-source">${esc(q.source)}</span>` : '<span></span>'}${toggle}</div>
           <p class="q-text">${esc(q.q)}</p>
@@ -155,6 +166,12 @@ const Quiz = (() => {
       renderQuestion();
     });
     document.getElementById('quiz-quit').addEventListener('click', quit);
+    const restart = document.getElementById('quiz-restart');
+    if (restart) restart.addEventListener('click', () => {
+      const { kind, arg } = cfg.resume;
+      dropPartial(cfg.resume);
+      start(Object.assign(makers[kind](arg), { onBack: cfg.onBack, backLabel: cfg.backLabel }));
+    });
   }
 
   // 間違えた問題に関係する教材の節。その場で要点だけ開いて確認できる(教材そのものは、結果の見直しから開ける)
@@ -184,6 +201,8 @@ const Quiz = (() => {
       Store.srsReview(q.qid, correct);  // 間隔反復スケジュール更新
     }
     Store.studyTick();                  // 学習ストリーク・今日の学習数
+    if (cfg.onAnswer) cfg.onAnswer(correct);
+    savePartial();
 
     // 即時フィードバック(一問一答・本番レベル演習)
     $view().querySelectorAll('.choice').forEach((btn, bi) => {
@@ -257,6 +276,7 @@ const Quiz = (() => {
   function next() {
     state.idx += 1;
     state.revealed = false;
+    state.resumed = false;
     if (state.idx >= state.cfg.questions.length) { finish(false); return; }
     renderQuestion();
     toQuestion();
@@ -281,7 +301,81 @@ const Quiz = (() => {
     mockUi(false);
     const cb = state.cfg.onBack;
     state = null;
+    Nav.replace(); // 終えたクイズの画面は、戻る先に残さない
     if (cb) cb();
+  }
+
+  // ---------- 一問一答・演習の途中経過(この端末にだけ保存する) ----------
+  // 1問答えるたびに保存し、途中で別の画面へ移っても・閉じても、続きの問題から始められるようにする。
+  // 答えた問題の記録(正答率・復習)は、その場で学習記録に入っているので、再開しても二重には数えない
+  const PARTIAL_KEY = 'ap-quiz-progress';
+  const PARTIAL_MAX = 5, PARTIAL_DAYS = 14;
+  const makers = {}; // 種類 → 設定を作る関数 (arg, questions) => config。questions がなければ新しく選ぶ
+  const register = (kind, make) => { makers[kind] = make; };
+  const partialId = (r) => `${r.kind}:${r.arg || ''}`;
+  const pack = (qs) => qs.map((q) => ({ id: q.qid, h: hash(q.q), o: q._order || null, src: q.source || null }));
+  function readPartials() {
+    try {
+      const list = JSON.parse(localStorage.getItem(PARTIAL_KEY) || '[]');
+      return Array.isArray(list) ? list.filter((x) => x && x.id && Array.isArray(x.picks) && Array.isArray(x.qs)) : [];
+    } catch (e) { return []; }
+  }
+  function writePartials(list) {
+    try {
+      if (list.length) localStorage.setItem(PARTIAL_KEY, JSON.stringify(list.slice(0, PARTIAL_MAX)));
+      else localStorage.removeItem(PARTIAL_KEY);
+    } catch (e) { /* 保存できない環境では、途中からの再開はできない */ }
+  }
+  function savePartial() {
+    const { cfg, answers, place } = state;
+    if (!cfg.resume) return;
+    const id = partialId(cfg.resume);
+    const item = { id, kind: cfg.resume.kind, arg: cfg.resume.arg, place, title: cfg.title, at: Date.now(), picks: answers.map((a) => a.picked), qs: pack(cfg.questions) };
+    writePartials([item].concat(readPartials().filter((x) => x.id !== id)));
+  }
+  // r: { kind, arg } か、一覧の id
+  function dropPartial(r) {
+    if (r) writePartials(readPartials().filter((x) => x.id !== (typeof r === 'string' ? r : partialId(r))));
+  }
+  // 途中になっているクイズの一覧(新しい順)。問題が変わって続けられなくなったもの・古いもの・別の端末で終えたユニットは片づける
+  function partials() {
+    const list = readPartials();
+    const live = list.map((x) => {
+      if (Date.now() - x.at > PARTIAL_DAYS * 86400000 || !makers[x.kind]) return null;
+      const st = x.kind === 'check' ? Store.unitState(x.arg) : null;
+      if (st && st.clearedAt > x.at) return null;
+      const questions = unpack(x.qs);
+      if (!questions || !x.picks.length || x.picks.length > questions.length) return null;
+      if (!x.picks.every((p, i) => Number.isInteger(p) && p >= 0 && p < questions[i].choices.length)) return null;
+      return Object.assign({}, x, { questions, answered: x.picks.length, total: questions.length });
+    });
+    if (live.includes(null)) writePartials(list.filter((_, i) => live[i]));
+    return live.filter(Boolean);
+  }
+  function resumePartial(id, extra) {
+    const p = partials().find((x) => x.id === id);
+    const cfg = p && makers[p.kind](p.arg, p.questions);
+    if (!cfg) return false;
+    start(Object.assign(cfg, extra), p);
+    return true;
+  }
+  // 種類を指定して始める。途中のものがあれば続きから、なければ新しく。出す問題がなければ false
+  function open(kind, arg, extra) {
+    if (resumePartial(partialId({ kind, arg }), extra)) return true;
+    const cfg = makers[kind](arg);
+    if (!cfg || !cfg.questions.length) return false;
+    start(Object.assign(cfg, extra));
+    return true;
+  }
+  // 履歴から戻ってきたとき: 結果の画面が残っていればそのまま見せ、途中で離れたクイズなら続きから始める
+  function reopen(place) {
+    if (state && state.result && state.place === place) {
+      App.show('quiz');
+      Nav.at('quiz', state.cfg.title, place);
+      return true;
+    }
+    const p = place && partials().find((x) => x.place === place);
+    return !!p && resumePartial(p.id);
   }
 
   // ---------- 模試の中断と再開(この端末にだけ保存する。端末間の同期はしない) ----------
@@ -295,7 +389,7 @@ const Quiz = (() => {
     const data = {
       v: 1, plan: state.cfg.plan, savedAt: Date.now(), idx: state.idx, remainSec: state.remainSec,
       picks: state.picks, flags: [...state.flags], times,
-      qs: state.cfg.questions.map((q) => ({ id: q.qid, h: hash(q.q), o: q._order || null, src: q.source || null })),
+      qs: pack(state.cfg.questions),
     };
     try { localStorage.setItem(MOCK_KEY, JSON.stringify(data)); } catch (e) { /* 保存できない環境では、中断しても再開できない */ }
   }
@@ -306,6 +400,21 @@ const Quiz = (() => {
   function hasSavedMock() {
     try { return !!localStorage.getItem(MOCK_KEY); } catch (e) { return false; }
   }
+  // 保存した問題(pack)を、離れたときと同じ選択肢の並びで組み立てる。教材の更新で問題が変わっていたら null
+  function unpack(qs) {
+    const byId = new Map((AP.allQuestions || []).map((q) => [q.qid, q]));
+    const out = [];
+    for (const sv of qs) {
+      const base = byId.get(sv.id);
+      if (!base || hash(base.q) !== sv.h) return null;
+      const o = sv.o;
+      if (o && (o.length !== base.choices.length || o.slice().sort().join() !== base.choices.map((_, i) => i).join())) return null;
+      out.push(Object.assign({}, base,
+        o ? { choices: o.map((i) => base.choices[i]), answer: o.indexOf(base.answer), _order: o } : {},
+        sv.src ? { source: sv.src } : {}));
+    }
+    return out;
+  }
   // 保存してある模試を読み、問題を中断したときと同じ並びで組み立てる。
   // 教材の更新などで問題が合わなくなっていたら使わない(null)
   function loadMock() {
@@ -315,17 +424,8 @@ const Quiz = (() => {
     const n = d.qs.length;
     const okList = (a) => Array.isArray(a) && a.length === n;
     if (!okList(d.picks) || !okList(d.times) || !Array.isArray(d.flags) || !(d.remainSec > 0) || !(d.idx >= 0 && d.idx < n)) return null;
-    const byId = new Map((AP.allQuestions || []).map((q) => [q.qid, q]));
-    const questions = [];
-    for (const sv of d.qs) {
-      const base = byId.get(sv.id);
-      if (!base || hash(base.q) !== sv.h) return null;
-      const o = sv.o;
-      if (o && (o.length !== base.choices.length || o.slice().sort().join() !== base.choices.map((_, i) => i).join())) return null;
-      questions.push(Object.assign({}, base,
-        o ? { choices: o.map((i) => base.choices[i]), answer: o.indexOf(base.answer), _order: o } : {},
-        { fixedOrder: true }, sv.src ? { source: sv.src } : {}));
-    }
+    const questions = unpack(d.qs);
+    if (!questions) return null;
     const picks = d.picks.map((p, i) => (Number.isInteger(p) && p >= 0 && p < questions[i].choices.length ? p : null));
     return {
       plan: d.plan, questions, picks, idx: d.idx, remainSec: Math.round(d.remainSec), savedAt: d.savedAt || 0,
@@ -334,10 +434,11 @@ const Quiz = (() => {
       total: n, answered: picks.filter((p) => p !== null).length,
     };
   }
-  // 模試やクイズの途中で別の画面へ移ったとき: 時計を止める。模試は進み具合を保存する(続きは模試タブから)
+  // 模試やクイズの途中で別の画面へ移ったとき: 時計を止める。模試は進み具合を保存する(続きは模試タブから)。
+  // 結果の画面は残しておく(「教材で確認」で教材を見てから、「戻る」で見直しの続きに戻れるように)
   function leave() {
     mockUi(false);
-    if (!state) return;
+    if (!state || state.result) return;
     saveMock();
     stopTimer();
     state = null;
@@ -356,6 +457,8 @@ const Quiz = (() => {
     const percent = Math.round((score / total) * 100);
     const pass = (score / total) >= (cfg.passRate || 0.6);
     const result = { score, total, answered, percent, pass, timeUp };
+    state.result = result;
+    dropPartial(cfg.resume);
     if (cfg.onFinish) cfg.onFinish(result);
     renderResult(result);
     window.scrollTo(0, 0); // 結果は、点数のある先頭から見せる
@@ -432,10 +535,10 @@ const Quiz = (() => {
 
     document.getElementById('result-back').addEventListener('click', quit);
     $view().querySelectorAll('[data-action]').forEach((b) => {
-      b.addEventListener('click', () => { const fn = actions[Number(b.dataset.action)].fn; state = null; fn(); });
+      b.addEventListener('click', () => { const fn = actions[Number(b.dataset.action)].fn; state = null; Nav.replace(); fn(); });
     });
     $view().querySelectorAll('.rv-lesson').forEach((b) => {
-      b.addEventListener('click', () => { state = null; Course.openLesson(b.dataset.unit, b.dataset.sec === undefined ? undefined : Number(b.dataset.sec)); });
+      b.addEventListener('click', () => Course.openLesson(b.dataset.unit, b.dataset.sec === undefined ? undefined : Number(b.dataset.sec)));
     });
     const retryWrong = document.getElementById('result-retry-wrong');
     if (retryWrong) retryWrong.addEventListener('click', () => {
@@ -672,5 +775,5 @@ const Quiz = (() => {
     return state ? state.cfg.questions[state.idx] : null;
   }
 
-  return { start, shuffle, withShuffledChoices, settle, current, KEYS, loadMock, discardMock, hasSavedMock, leave };
+  return { start, open, register, partials, resumePartial, dropPartial, reopen, shuffle, withShuffledChoices, settle, current, KEYS, loadMock, discardMock, hasSavedMock, leave };
 })();

@@ -220,7 +220,12 @@ const PastNote = (() => {
       const el = document.getElementById('past-panel');
       if (el) el.scrollIntoView({ block: 'start' });
     });
-    v.querySelector('#pn-exam').addEventListener('change', (e) => { current = e.target.value; render(); });
+    v.querySelector('#pn-exam').addEventListener('change', (e) => {
+      current = e.target.value;
+      Nav.replace();
+      Nav.at(`stats/note/${current}`, '過去問の間違い直しノート');
+      render();
+    });
     // 印: なし → 間違い → なし。解き直し済みの問題は「間違い」に戻す
     v.querySelectorAll('.pn-cell').forEach((b) => b.addEventListener('click', () => {
       const no = Number(b.dataset.no);
@@ -263,6 +268,7 @@ const PastNote = (() => {
   function open(id, opts) {
     current = id && exams().some((e) => e.id === id) ? id : defaultExam();
     if (!current) return;
+    Nav.at(`stats/note/${current}`, '過去問の間違い直しノート');
     render();
     App.show('stats');
     if (opts && opts.focus === 'redo') {

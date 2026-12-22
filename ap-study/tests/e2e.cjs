@@ -1936,6 +1936,9 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await page.waitForTimeout(2200);
     ok((await saved()).remainSec === sv.remainSec, '再開: 中断しているあいだ、時計は止まっている');
     await page.reload();
+    await page.waitForSelector('#exam-resume');
+    ok(await page.locator('#view-exam').isVisible(), '再開: 読み込み直しても、模試の画面のまま');
+    await page.click('#main-nav [data-nav="home"]');
     await page.waitForSelector('.today-card');
     const task = page.locator('.task-row[data-act="mock"]');
     ok(await task.count() === 1 && (await task.innerText()).includes('模擬試験の続き'), '再開: 今日のメニューに「模擬試験の続き」が出る', await task.allInnerTexts());
@@ -2123,6 +2126,155 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const views = [];
     for (const v of ['practice', 'exam', 'cards']) { await page.evaluate((x) => App.navigate(x), v); views.push(await shown()); }
     ok(views.join(',') === 'practice,exam,cards', 'wide: 実践・模試・用語カードも、それぞれ1つの画面だけが表示される', views);
+    await ctx.close();
+  });
+
+  // ---- N. 画面の履歴(戻る・進む・再読み込み)と、途中でやめた問題の再開 ----
+  await section('N', async () => {
+    const now = Date.now();
+    const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(now), errors, 'nav');
+    await page.goto(BASE);
+    await page.waitForSelector('.today-card');
+    const wait = (ms) => page.waitForTimeout(ms || 80);
+    const hash = () => page.evaluate(() => location.hash);
+    const view = () => page.evaluate(() => document.querySelector('main .view:not([hidden])').id.replace('view-', ''));
+    const y = () => page.evaluate(() => Math.round(window.scrollY));
+    const run = (fn, arg) => page.evaluate(fn, arg).then(() => wait());
+    const back = () => run(() => history.back());
+    const fwd = () => run(() => history.forward());
+    const tab = async (nav) => { await page.click(`#main-nav [data-nav="${nav}"]`); await wait(); };
+    // 戻る・進む・再読み込みで、同じ画面の同じ位置へ
+    await run(() => window.scrollTo(0, 700));
+    const y0 = await y();
+    await run(() => Course.openLesson('database-1'));
+    ok(await hash() === '#lesson/database-1' && (await page.title()).endsWith('| マナビット') && await y() === 0, '履歴: 教材を開くと、URLとタイトルが変わる', [await hash(), await page.title()]);
+    ok(await page.locator('#main-nav .tab[aria-current="page"]').count() === 1, '履歴: いまのタブが読み上げで分かる');
+    await run(() => window.scrollTo(0, 2600));
+    await back();
+    ok(await view() === 'home' && await y() === y0 && await hash() === '', '履歴: 「戻る」でサイトを離れず、ホームの元の位置に戻る', [await view(), await y(), y0]);
+    await fwd();
+    ok(await view() === 'lesson' && await y() === 2600, '履歴: 「進む」で教材の読んでいた位置に戻る', [await view(), await y()]);
+    await page.reload();
+    await wait(250);
+    await page.evaluate(() => document.fonts.ready); await wait(300);
+    ok(await view() === 'lesson' && await y() === 2600, '履歴: 読み込み直しても、同じ教材の同じ位置のまま', [await view(), await y()]);
+    // どの画面も、読み込み直して同じ画面に戻れる
+    const caseId = await page.evaluate(() => AP.cases[0].id);
+    for (const [name, place, open, sel] of [
+      ['計算ドリル(種類を指定)', 'practice/drill/avail', () => { App.navigate('practice'); Drill.render('avail'); }, '#drill-input'],
+      ['トレース', 'practice/trace/bsearch', () => { App.navigate('practice'); Trace.start('bsearch'); }, '.trace-code, .trace-grid, #trace-next'],
+      ['午後演習の一覧', 'practice/cases', () => { App.navigate('practice'); Afternoon.renderMenu(); }, '[data-case]'],
+      ['午後演習', `practice/case/${caseId}`, () => { App.navigate('practice'); Afternoon.start(AP.cases[0].id); }, '.case-q'],
+      ['公式集', 'cards/formulas', () => { App.navigate('cards'); document.querySelector('[data-section="formulas"]').click(); }, '.formula-card'],
+      ['間違い直しノート', 'stats/note', () => PastNote.open(), '.pn-cell'],
+    ]) {
+      await tab('home');
+      await run(open);
+      const at = await hash();
+      await page.reload();
+      await wait(200);
+      ok(at.startsWith(`#${place}`) && await hash() === at && await page.locator(sel).first().isVisible(), `履歴: ${name}で読み込み直しても、同じ画面`, [at, await hash(), await view()]);
+      await back();
+      ok(await view() === 'home', `履歴: ホームから開いた${name}は、1回の「戻る」でホームへ`, await view());
+    }
+    await page.goto(`${BASE}#lesson/no-such-unit`);
+    await wait(150);
+    ok(await view() === 'home' && await hash() === '', '履歴: 無い場所のURLなら、ホームを出す', await hash());
+
+    // 確認テストの途中で離れる → 続きから
+    await run(() => Course.openLesson('computer-5'));
+    await page.click('#lesson-to-check');
+    await wait();
+    const ans = async (right) => { await answer(page, right); await page.click('#quiz-next-btn'); };
+    const total = await page.evaluate(() => Course && AP.lessons.flatMap((l) => l.units).find((u) => u.id === 'computer-5').checks.length);
+    await ans(false); await ans(false); await ans(true);
+    const choices = await page.evaluate(() => Quiz.current().choices.join('|'));
+    const count = async () => (await page.textContent('.quiz-count')).trim();
+    await back();
+    ok(await view() === 'lesson' && (await page.textContent('#lesson-to-check')).includes('続き(4問目)'), '再開: 確認テストの途中で「戻る」と、教材のボタンが「続き(4問目)」になる', await page.textContent('#lesson-to-check'));
+    await fwd();
+    ok(await count() === `4 / ${total} 問` && await page.evaluate(() => Quiz.current().choices.join('|')) === choices, '再開: 「進む」で4問目から、選択肢の並びも同じ', await count());
+    await page.reload();
+    await wait(200);
+    ok(await view() === 'quiz' && await count() === `4 / ${total} 問`, '再開: 読み込み直しても4問目から', await view());
+    await tab('cards');
+    await tab('home');
+    ok((await page.locator('#resume-box').innerText()).includes(`${total}問中 3問まで解答`), '再開: ホームに「途中でやめた問題」が出る', await page.locator('#resume-box').allInnerTexts());
+    ok(await overflow(page) <= 0, '再開: ホームの「途中でやめた問題」が横にはみ出さない');
+    await page.locator('#resume-box').screenshot({ path: path.join(OUT, 'sp-resume.png') });
+    const answered = () => page.evaluate(() => Store.answerStats().computer.total);
+    const n0 = await answered();
+    await page.click('[data-resume]');
+    await wait();
+    ok((await page.textContent('.quiz-resumed')).includes('4問目'), '再開: 続きから始めたことを知らせる');
+    for (let i = 3; i < total; i++) await ans(true);
+    ok((await page.textContent('.score-big')).startsWith(`${total - 2} / ${total}`) && await answered() === n0 + total - 3, '再開: 前の答えも合わせて採点し、記録は二重に数えない', [await page.textContent('.score-big'), await answered(), n0]);
+    // 結果の見直し → 教材 → 戻る
+    await page.locator('.rv-lesson').first().click();
+    await wait(150);
+    ok(await view() === 'lesson', '履歴: 結果の「教材で確認」で教材へ');
+    await back();
+    ok(await view() === 'quiz' && await page.locator('.review-item').count() === 2, '履歴: 「戻る」で、結果の見直しの続きに戻れる', await view());
+    await page.click('#result-back');
+    await wait();
+    const after = await hash();
+    await back();
+    ok(after === '' && await view() !== 'quiz' && await hash() !== after, '履歴: 終えたテストの画面や、いま見ていた画面に「戻る」で戻らない', [after, await hash()]);
+    await tab('home');
+    ok(await page.locator('#resume-box').count() === 0, '再開: 終えると「途中でやめた問題」から消える');
+    // はじめから解く / 一覧から消す
+    const startPart = () => run(() => Quiz.open('part', 'basics'));
+    await startPart();
+    await ans(true); await ans(true);
+    await tab('home');
+    await startPart();
+    ok((await count()).startsWith('3 /'), '再開: 同じ演習をもう一度開くと、続きから始まる', await count());
+    await page.click('#quiz-restart');
+    await wait();
+    ok((await count()).startsWith('1 /') && await page.locator('.quiz-resumed').count() === 0, '再開: 「はじめから解く」で1問目から', await count());
+    await ans(true);
+    await tab('home');
+    await page.click('[data-resume-drop]');
+    ok(await page.locator('#resume-box').count() === 0, '再開: ×で一覧から消せる');
+    // 午後演習: 書きかけの記述も残る
+    await run(() => { App.navigate('practice'); Afternoon.start(AP.cases.find((c) => c.questions[0].type !== 'write' && c.questions.some((q) => q.type === 'write')).id); });
+    for (let i = 0; i < 12 && !(await page.locator('#write-input').count()); i++) {
+      const c = page.locator('.case-q .choice:not([disabled])');
+      if (await c.count()) await c.first().click();
+      const n = page.locator('#case-next');
+      if (await n.count()) await n.click();
+    }
+    await page.fill('#write-input', '書きかけの解答');
+    const qno = async () => (await page.locator('.case-q .q-source').innerText()).split('\n')[0]; // 2行目は経過時間
+    const src = await qno();
+    await tab('stats');
+    await page.reload();
+    await wait(200);
+    ok(await view() === 'stats', '履歴: 成績で読み込み直しても、成績のまま', await view());
+    await tab('home');
+    await page.click('[data-resume][data-kind="case"]');
+    await wait(120);
+    ok(await page.inputValue('#write-input') === '書きかけの解答' && await qno() === src, '再開: 午後演習は、設問の位置も書きかけの記述も残る', [await qno(), src]);
+    ok(await page.locator('.case-q').evaluate((e) => e.getBoundingClientRect().top < window.innerHeight * 0.6), '再開: 続きの設問が画面に見える位置から始まる');
+    await page.click('#case-restart');
+    await wait();
+    ok(await page.locator('.quiz-resumed').count() === 0 && (await qno()).startsWith('設問 1 /'), '再開: 午後演習も「はじめから解く」ができる', await qno());
+    // 模試: 途中で戻ると中断になり、「進む」で勝手に始まらない
+    await tab('exam');
+    await page.locator('.exam-option').first().click();
+    await page.locator('.cbt .choice').first().click();
+    await back();
+    ok(await view() === 'exam' && await page.locator('#exam-resume').count() === 1 && await page.evaluate(() => !document.body.classList.contains('is-mock')), '履歴: 模試の途中で「戻る」と中断になり、模試の画面から再開できる', await view());
+    await fwd();
+    ok(await view() === 'exam', '履歴: 「進む」を押しても、中断した模試は勝手に始まらない', await view());
+    // すべてリセットで、途中経過も消える
+    await startPart();
+    await ans(true);
+    await tab('stats');
+    page.once('dialog', (d) => d.accept());
+    await page.click('#reset-all');
+    await wait();
+    ok(await page.evaluate(() => ['ap-quiz-progress', 'ap-case-progress', 'ap-mock-progress'].every((k) => !localStorage.getItem(k))), '再開: 「すべてリセット」で、途中経過も消える');
     await ctx.close();
   });
 

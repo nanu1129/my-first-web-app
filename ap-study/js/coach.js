@@ -49,17 +49,17 @@ const Coach = (() => {
     return Quiz.shuffle(pool.slice(0, n || 10));
   }
 
-  function startWeakDrill(partId, onBack) {
+  const startWeakDrill = (partId, onBack) => Quiz.open('weak', partId, onBack ? { backLabel: '戻る', onBack } : null);
+  Quiz.register('weak', (partId, questions) => {
     const part = partOf(partId);
-    const qs = weakQuestions(partId, 10);
-    if (!qs.length) return false;
-    Quiz.start({
+    return {
       title: `弱点ドリル: ${part.name}`,
-      questions: qs,
+      questions: questions || weakQuestions(partId, 10),
+      resume: { kind: 'weak', arg: partId },
       mode: 'practice',
       passRate: 0.8,
-      backLabel: onBack ? '戻る' : '学習マップへ',
-      onBack: onBack || App.goHome,
+      backLabel: '学習マップへ',
+      onBack: App.goHome,
       resultNote: (r) => (r.pass
         ? '弱点が少しずつ得意に変わっています。間違えた問題は間隔反復で自動的に出題されます。'
         : '間違えた問題は解説を読み、必要なら教材に戻りましょう。「間違えた問題だけ解き直す」も効果的です。'),
@@ -67,9 +67,8 @@ const Coach = (() => {
         Store.logAct('weak');
         Store.addHistory({ kind: '弱点ドリル', label: part.name, score: r.score, total: r.total, pass: r.pass });
       },
-    });
-    return true;
-  }
+    };
+  });
 
   // 今日の復習: 忘れかけている順に最大 Plan.REVIEW_LIMIT 問を選び、分野を混ぜて出題する
   function startReview(onBack) {
