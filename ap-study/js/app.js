@@ -1,8 +1,8 @@
 // 画面遷移と初期化
 const App = (() => {
-  const VIEWS = ['home', 'lesson', 'quiz', 'practice', 'exam', 'cards', 'stats'];
+  const VIEWS = ['home', 'lesson', 'quiz', 'practice', 'exam', 'cards', 'stats', 'search'];
   // ナビタブに対応する画面(lesson/quiz は home 配下の扱い)
-  const NAV_OF = { home: 'home', lesson: 'home', quiz: null, practice: 'practice', exam: 'exam', cards: 'cards', stats: 'stats' };
+  const NAV_OF = { home: 'home', lesson: 'home', quiz: null, practice: 'practice', exam: 'exam', cards: 'cards', stats: 'stats', search: null };
 
   let currentView = 'home';
 
@@ -53,6 +53,7 @@ const App = (() => {
     if (top === 'cards') { Cards.open(a); show('cards'); return; }
     if (top === 'stats' && a === 'note') { navigate('stats'); PastNote.open(b); return; }
     if (top === 'exam' || top === 'stats') { navigate(top); return; }
+    if (top === 'search') { Search.open(place.slice('search/'.length)); return; }
     if (top === 'quiz') {
       if (Quiz.reopen(data)) return;
       if (/^mock/.test(data || '')) { navigate('exam'); return; } // 中断した模試は、模試の画面から再開する
@@ -69,7 +70,12 @@ const App = (() => {
       const t = document.documentElement.dataset.theme;
       return t ? t === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
     };
-    const paint = () => { btn.innerHTML = isDark() ? SUN : MOON; };
+    const paint = () => {
+      btn.innerHTML = isDark() ? SUN : MOON;
+      // スマホの画面の上端(時刻が出る帯)の色も、画面の色に合わせる
+      document.querySelector('meta[name="theme-color"]').content = isDark() ? '#1F1E25' : '#FAF9F6';
+    };
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint);
     const saved = localStorage.getItem('ap-theme');
     if (saved) document.documentElement.dataset.theme = saved;
     btn.addEventListener('click', () => {
@@ -109,6 +115,7 @@ const App = (() => {
       goHome();
     });
     // 端末間同期(未設定なら何もしない)
+    document.getElementById('search-btn').addEventListener('click', () => Search.open('', true));
     const syncBtn = document.getElementById('sync-btn');
     if (syncBtn) {
       syncBtn.addEventListener('click', (e) => { e.stopPropagation(); Sync.togglePanel(); });

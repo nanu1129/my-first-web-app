@@ -141,6 +141,9 @@ h1, h2, h3, .logo-text { font-family: var(--font-display); }
 .theme-btn:hover { color: var(--ink); background: var(--hover-tint); }
 .theme-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
+/* 幅の狭いスマホ: ヘッダが2段にならないように、サイト名の下の説明を省く */
+@media (max-width: 350px) { .logo-text small { display: none; } }
+
 /* ---------- 端末間同期 ---------- */
 .header-tools { display: flex; align-items: center; gap: 8px; }
 .sync-wrap { position: relative; }
@@ -411,10 +414,10 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 .read-tag { display: inline-block; font-size: 10.5px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 8px; margin-left: 4px; }
 /* 前後のユニットへ */
 .lesson-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 22px; }
-.lesson-pager button { text-align: left; border: 1px solid var(--line); border-radius: 11px; padding: 10px 14px; font-size: 13px; font-weight: 700; line-height: 1.6; }
+.lesson-pager button { display: flex; flex-direction: column; text-align: left; border: 1px solid var(--line); border-radius: 11px; padding: 10px 14px; font-size: 13px; font-weight: 700; line-height: 1.6; }
 .lesson-pager button:hover { border-color: var(--accent); background: var(--hover-tint); }
 .lesson-pager small { display: block; font-size: 11px; font-weight: 500; color: var(--ink-3); }
-.lesson-pager .lp-next { text-align: right; }
+.lesson-pager .lp-next { align-items: flex-end; text-align: right; }
 
 /* ---------- クイズ ---------- */
 .quiz-shell { max-width: 680px; margin: 0 auto; }
@@ -887,22 +890,40 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
   padding: 11px 18px; box-shadow: var(--shadow);
 }
 .search-input:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
-.search-results {
-  margin-top: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow-raised); padding: 8px; max-height: 60vh; overflow-y: auto;
-}
-.search-head { font-size: 11px; font-weight: 700; color: var(--ink-3); letter-spacing: .06em; margin: 6px 8px 4px; }
+.search-open { display: flex; align-items: center; gap: 9px; text-align: left; color: var(--ink-3); }
+.search-open:hover { border-color: var(--accent); }
+.search-open .ic { flex: none; font-size: 16px; }
+#view-search > * { max-width: 820px; margin-left: auto; margin-right: auto; }
+.sr-start { font-size: 13px; color: var(--ink-2); line-height: 1.8; }
+.sr-start .chip-row { margin-top: 12px; }
+.sr-count { font-size: 12px; color: var(--ink-3); margin: 0 4px 10px; line-height: 1.7; }
+.sr-group { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; margin-bottom: 12px; }
+.sr-group.is-exact { background: var(--accent-soft); border-color: transparent; }
+.sr-group > :first-child, .search-head + .search-term { border-top: 0; }
+.sr-quiz { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px 12px 18px; }
+.sr-quiz-main { font-size: 13.5px; line-height: 1.6; }
+.sr-quiz-main small { display: block; font-size: 11.5px; color: var(--ink-3); }
+.sr-quiz .btn-mini { margin-left: 0; flex: none; padding: 8px 14px; }
+.sr-more { display: block; width: 100%; padding: 9px; font-size: 12.5px; font-weight: 700; color: var(--accent); border-radius: 9px; }
+.sr-more:hover { background: var(--hover-tint); }
+.sr-formula pre { margin: 4px 0; font-family: var(--font-mono); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.search-term.sr-formula b { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sr-formula .btn-mini { margin-left: 0; flex: none; }
+.sr-formula .sr-ex { display: block; }
+.search-head { font-size: 11.5px; font-weight: 700; color: var(--ink-3); letter-spacing: .06em; margin: 6px 10px 4px; }
+.search-head span { margin-left: 6px; font-weight: 500; }
 .search-hit {
   display: block; width: 100%; text-align: left; padding: 9px 10px; border-radius: 9px;
 }
 .search-hit:hover { background: var(--hover-tint); }
-.sh-where { display: block; font-size: 11.5px; font-weight: 700; color: var(--accent); }
+.sh-where { display: block; font-size: 11px; color: var(--ink-3); }
+.sh-head { display: block; font-size: 13.5px; font-weight: 700; line-height: 1.6; color: var(--accent); }
 .sh-text { display: block; font-size: 12.5px; color: var(--ink-2); line-height: 1.7; }
 .search-term { padding: 8px 10px; font-size: 12.5px; line-height: 1.7; border-top: 1px dashed var(--line); }
 .search-term b { display: block; font-size: 13px; }
 .search-term span { color: var(--ink-2); }
 .search-empty { padding: 10px; font-size: 12.5px; color: var(--ink-3); }
-.search-results mark { background: var(--gold-soft); color: inherit; border-radius: 3px; padding: 0 1px; }
+#search-results mark { background: color-mix(in srgb, var(--gold) 26%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
 .lesson-section.is-found { animation: found 2.4s ease-out; border-radius: 10px; }
 @keyframes found { 0%, 40% { background: var(--gold-soft); } 100% { background: transparent; } }
 

@@ -2386,6 +2386,72 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       ok(JSON.stringify(limits) === JSON.stringify(['基礎固め30', '演習期30', '科目A 仕上げ50', '科目B 対策10']), '復習: 1日の上限は、仕上げの時期に50問へ増え、科目Aのあとは10問になる', limits);
       await c2.close();
     }
+    // ---- 検索 ----
+    {
+      const { ctx: c3, page: p3 } = await newPage(browser, { width: 390, height: 844 }, seeded(now), errors, 'search');
+      await p3.goto(BASE);
+      await p3.waitForSelector('.today-card');
+      const wait3 = (ms) => p3.waitForTimeout(ms || 80);
+      const go = async (q) => { await p3.fill('#search-input', q); await wait3(240); return p3.locator('.sr-count, .search-empty').innerText(); };
+      const heads = () => p3.locator('.sh-head').allInnerTexts();
+      await p3.click('#search-btn');
+      ok(await p3.evaluate(() => document.activeElement.id) === 'search-input', '検索: ヘッダのボタンから開き、すぐ入力できる');
+      const r1 = await go('稼働率');
+      ok(['教材', '用語', '公式', '午後演習', '問題'].every((x) => r1.includes(x)), '検索: 教材・用語・公式・午後演習・問題をまとめて探せる', r1);
+      // 色を付けた文字は、探した言葉そのもの(前は「…」のあとで2文字ずれていた)
+      const drift = [];
+      for (const q of ['稼働率', '暗号', 'キャッシュ', 'サーバ', '3']) {
+        await go(q);
+        for (let i = 0; i < 5; i++) await p3.evaluate(() => document.querySelectorAll('.sr-more').forEach((b) => b.click()));
+        drift.push(...await p3.evaluate((k) => [...document.querySelectorAll('.search-hit, .search-term')].flatMap((x) => {
+          const ms = [...x.querySelectorAll('mark')].map((m) => m.textContent.normalize('NFKC').toLowerCase());
+          return ms.length ? ms.filter((t) => t.split(k.toLowerCase()).join('') !== '') : [`${k}: 色なし`];
+        }), q));
+      }
+      ok(drift.length === 0, '検索: 色を付ける場所がずれない', drift.slice(0, 5));
+      const all = (await heads()).length;
+      ok(all > 6, '検索: 「ほか○件も見る」で、残りの結果も見られる', all);
+      const two = await go('稼働率 直列');
+      ok(/教材 [12]件/.test(two), '検索: 空白で区切ると、両方を含むものにしぼれる', two);
+      ok((await go('サーバー')).includes('教材') && (await go('らうんどろびん')).includes('教材'), '検索: 「サーバー」「らうんどろびん」のような書き方でも見つかる');
+      await go('ai');
+      ok(!(await p3.locator('#search-results').innerText()).toLowerCase().includes('mail') || await p3.evaluate(() => ![...document.querySelectorAll('mark')].some((m) => /[a-z]$/i.test(m.previousSibling ? m.previousSibling.textContent : '') && /^[a-z]/i.test(m.nextSibling ? m.nextSibling.textContent : ''))), '検索: 短い英字は、ほかの単語の途中(mail の ai など)を拾わない');
+      await go('デッドロック');
+      ok((await p3.locator('.sr-group.is-exact').innerText()).startsWith('デッドロック'), '検索: 用語の名前とぴったり同じなら、その意味をいちばん上に出す');
+      ok((await go('ぬぬぬ')).includes('見つかりませんでした'), '検索: 見つからないときは、そう伝える');
+      // 結果 → 教材 → 戻る
+      await go('暗号');
+      await p3.evaluate(() => window.scrollTo(0, 500));
+      await wait3();
+      await p3.evaluate(() => document.querySelectorAll('.search-hit[data-unit]')[1].click());
+      await wait3(150);
+      ok(await p3.locator('#view-lesson').isVisible() && await p3.evaluate(() => window.scrollY) > 0, '検索: 結果を押すと、教材のその節が開く');
+      await p3.evaluate(() => history.back());
+      await wait3(150);
+      ok(await p3.inputValue('#search-input') === '暗号' && await p3.evaluate(() => Math.round(window.scrollY)) === 500, '検索: 「戻る」で、結果の元の位置に戻る', [await p3.inputValue('#search-input'), await p3.evaluate(() => window.scrollY)]);
+      await p3.reload();
+      await wait3(200);
+      ok(await p3.inputValue('#search-input') === '暗号', '検索: 読み込み直しても、結果が残る');
+      // この言葉の問題を解く
+      await p3.click('#sr-quiz-go');
+      await wait3();
+      const kw = await p3.evaluate(() => { const q = Quiz.current(); return (q.q + q.choices[q.answer]).includes('暗号'); });
+      ok((await p3.locator('.quiz-count').innerText()).trim() === '1 / 10 問' && kw, '検索: その言葉が出てくる問題を、10問解ける', await p3.locator('.quiz-count').innerText());
+      await answer(p3, true);
+      await p3.click('#main-nav [data-nav="home"]');
+      await wait3();
+      ok((await p3.locator('#resume-box').innerText()).includes('「暗号」の問題'), '検索: その演習も、途中から再開できる', await p3.locator('#resume-box').innerText());
+      await p3.click('#home-search');
+      ok(await p3.inputValue('#search-input') === '' && await p3.evaluate(() => document.activeElement.id) === 'search-input', '検索: ホームの検索欄からも開ける');
+      const one = [];
+      for (const width of [320, 344, 360, 390]) { await p3.setViewportSize({ width, height: 700 }); one.push(await p3.evaluate(() => document.querySelector('.site-header').offsetHeight < 70 && document.documentElement.scrollWidth <= document.documentElement.clientWidth)); }
+      ok(one.every(Boolean), '検索のボタンを足しても、狭いスマホでヘッダが2段にならない', one);
+      const bar = () => p3.evaluate(() => document.querySelector('meta[name="theme-color"]').content);
+      const light = await bar();
+      await p3.click('#theme-toggle');
+      ok(light === '#FAF9F6' && await bar() === '#1F1E25', 'ダーク表示にすると、スマホの上端の帯の色も暗くなる', [light, await bar()]);
+      await c3.close();
+    }
     await ctx.close();
   });
 

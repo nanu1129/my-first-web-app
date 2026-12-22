@@ -14,7 +14,7 @@ const Nav = (() => {
   let swap = false;        // 次に開く画面は、いまの履歴と入れ替える
   let sameTurn = false;    // 1回の操作の中で、もう履歴を積んだ
 
-  const urlOf = (p) => (p ? `#${p}` : location.pathname + location.search);
+  const urlOf = (p) => (p ? `#${encodeURI(p)}` : location.pathname + location.search);
   function here() {
     try { return decodeURIComponent(location.hash.replace(/^#/, '')); } catch (e) { return ''; }
   }

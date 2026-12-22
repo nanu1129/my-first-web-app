@@ -7,6 +7,7 @@ const Course = (() => {
   const IC = {
     check: '<svg class="ic" viewBox="0 0 24 24"><path d="M5 13l4 4 10-11"/></svg>',
     lock: '<svg class="ic" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+    search: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
   };
 
   function esc(s) {
@@ -62,9 +63,7 @@ const Course = (() => {
       </div>
       <div class="home-side">
       <div class="search-box">
-        <input type="search" id="home-search" class="search-input" placeholder="教材・用語を検索(例: RAID、クリティカルパス、正規化)"
-          aria-label="教材と用語を検索" autocomplete="off">
-        <div id="search-results" class="search-results" hidden></div>
+        <button class="search-input search-open" id="home-search">${IC.search}<span>教材・用語・公式・問題を検索</span></button>
       </div>
       <div class="map-head">
         <h2 class="map-title">学習マップ</h2>
@@ -181,12 +180,7 @@ const Course = (() => {
     if (studyTime) studyTime.addEventListener('change', () => { Cal.setStudyTime(studyTime.value); renderHome(); });
     const startBtn = document.getElementById('today-start');
     if (startBtn) startBtn.addEventListener('click', () => runTask(startBtn.dataset.act, startBtn.dataset.id));
-    const search = document.getElementById('home-search');
-    if (search) {
-      let t = null;
-      search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => renderSearch(search.value), 120); });
-      search.addEventListener('keydown', (e) => { if (e.key === 'Escape') { search.value = ''; renderSearch(''); } });
-    }
+    document.getElementById('home-search').addEventListener('click', () => Search.open('', true));
     $home().querySelectorAll('.task-row').forEach((row) => {
       row.addEventListener('click', () => runTask(row.dataset.act, row.dataset.id));
     });
@@ -560,67 +554,6 @@ const Course = (() => {
           <p class="pcal-links">Googleカレンダーに追加: ${Cal.googleLinks().map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join(' ・ ')}</p>
         </div>
       </details>`;
-  }
-
-  // ---------- 検索(教材の節と用語) ----------
-  const norm = (s) => String(s || '').normalize('NFKC').toLowerCase();
-
-  function snippet(text, q) {
-    const t = String(text).replace(/\n+/g, ' ');
-    const i = norm(t).indexOf(q);
-    const from = Math.max(0, i - 24);
-    const part = t.slice(from, from + 90);
-    return (from > 0 ? '…' : '') + part + (from + 90 < t.length ? '…' : '');
-  }
-  function mark(text, q) {
-    const s = esc(text);
-    const i = norm(text).indexOf(q);
-    if (i < 0 || !q) return s;
-    // NFKC で長さが変わらない範囲(通常の日本語・英数字)でハイライトする
-    const raw = String(text);
-    return esc(raw.slice(0, i)) + '<mark>' + esc(raw.slice(i, i + q.length)) + '</mark>' + esc(raw.slice(i + q.length));
-  }
-
-  function renderSearch(value) {
-    const box = document.getElementById('search-results');
-    if (!box) return;
-    const q = norm(value).trim();
-    if (!q) { box.hidden = true; box.innerHTML = ''; return; }
-    const lessonHits = [];
-    AP.lessons.forEach((l) => l.units.forEach((u) => u.sections.forEach((sec) => {
-      const pts = (sec.points || []).join(' / ');
-      const inH = norm(sec.h).includes(q), inBody = norm(sec.body).includes(q), inPts = norm(pts).includes(q);
-      if (inH || inBody || inPts) {
-        // 見出しは場所の表示に出すので、抜粋は本文 → POINT の順で一致箇所の周辺を使う
-        const src = inBody ? sec.body : (inPts ? pts : sec.body);
-        lessonHits.push({ u, sec, part: partOf(l.partId), text: snippet(src, q), score: (inH ? 2 : 0) + (inBody ? 1 : 0) });
-      }
-    })));
-    lessonHits.sort((a, b) => b.score - a.score); // 見出しに含む節を先に
-    const termHits = AP.terms.filter((t) => norm(t.term).includes(q) || norm(t.def).includes(q))
-      .sort((a, b) => (norm(b.term).includes(q)) - (norm(a.term).includes(q)));
-    if (!lessonHits.length && !termHits.length) {
-      box.hidden = false;
-      box.innerHTML = '<p class="search-empty">見つかりませんでした。別の言葉で探してみよう。</p>';
-      return;
-    }
-    box.hidden = false;
-    box.innerHTML = `
-      ${lessonHits.length ? `<p class="search-head">教材(${lessonHits.length}件)</p>
-        ${lessonHits.slice(0, 8).map((h, i) => `
-          <button class="search-hit" data-hit="${i}">
-            <span class="sh-where">${esc(h.part.name)} › ${esc(h.u.title)} › ${mark(h.sec.h, q)}</span>
-            <span class="sh-text">${mark(h.text, q)}</span>
-          </button>`).join('')}` : ''}
-      ${termHits.length ? `<p class="search-head">用語(${termHits.length}件)</p>
-        ${termHits.slice(0, 6).map((t) => `
-          <div class="search-term"><b>${mark(t.term, q)}</b><span>${mark(t.def, q)}</span></div>`).join('')}` : ''}`;
-    box.querySelectorAll('[data-hit]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const h = lessonHits[Number(b.dataset.hit)];
-        openLesson(h.u.id, h.u.sections.indexOf(h.sec));
-      });
-    });
   }
 
   // 目標セレクタ(10/20/30/50)のうち推奨値に最も近いもの
