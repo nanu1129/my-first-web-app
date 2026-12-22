@@ -22,9 +22,16 @@ const widgetIds = [...fs.readFileSync(path.join(ROOT, 'js', 'widgets.js'), 'utf8
 
 const units = AP.lessons.flatMap((l) => l.units.map((u) => Object.assign({ partId: l.partId }, u)));
 const allQ = [
-  ...units.flatMap((u) => u.checks.map((c, i) => Object.assign({ src: `chk-${u.id}-${i}` }, c))),
+  ...units.flatMap((u) => u.checks.map((c, i) => Object.assign({ src: `chk-${u.id}-${i}`, partId: u.partId }, c))),
   ...AP.questions.map((q, i) => Object.assign({ src: `${q.partId}-${i}` }, q)),
 ];
+
+// 画面(quiz.js)と同じ判定: 数値だけの選択肢の問題
+const isNumeric = (() => {
+  const src = fs.readFileSync(path.join(ROOT, 'js', 'quiz.js'), 'utf8');
+  const re = vm.runInNewContext(src.match(/function isNumericChoices[\s\S]*?(\/\^[\s\S]*?\$\/)\.test/)[1]);
+  return (q) => q.choices.every((c) => re.test(String(c).trim()));
+})();
 
 test('教材の追記・書き直し(lessons-plus / deep / edit)がすべて適用されている', () => {
   const errs = AP.lessonPatchErrors || [];
@@ -91,9 +98,6 @@ test('問題文の重複がない', () => {
 });
 
 test('数値だけの選択肢は小さい順に並んでいる(画面では並べ替えないので、正解の位置が偏らないように)', () => {
-  // 画面(quiz.js)と同じ判定を使う
-  const src = fs.readFileSync(path.join(ROOT, 'js', 'quiz.js'), 'utf8');
-  const NUM = vm.runInNewContext(src.match(/function isNumericChoices[\s\S]*?(\/\^[\s\S]*?\$\/)\.test/)[1]);
   const key = (c) => String(c).trim().replace(/[^\d.,−-]/g, '').replace('−', '-').replace(/,/g, '');
   // IPアドレスのように「.」が2つ以上あるものは、区切りごとに比べる
   const cmp = (a, b) => {
@@ -109,13 +113,55 @@ test('数値だけの選択肢は小さい順に並んでいる(画面では並�
   const caseQ = AP.cases.flatMap((cs) => cs.questions.map((q, i) => Object.assign({ src: `${cs.id}-${i}` }, q)).filter((q) => q.choices));
   let n = 0;
   for (const q of [...allQ, ...caseQ]) {
-    if (!q.choices.every((c) => NUM.test(String(c).trim()))) continue;
+    if (!isNumeric(q)) continue;
     n++;
     for (let i = 1; i < q.choices.length; i++) {
       assert.ok(cmp(q.choices[i - 1], q.choices[i]) < 0, `${q.src}: 数値の選択肢が小さい順でない(${q.choices.join(' / ')})`);
     }
   }
   assert.ok(n >= 30, `数値だけの選択肢の問題が少なすぎる(判定の取り出しに失敗?): ${n}問`);
+});
+
+test('選択肢ごとのひとこと: 数値だけの問題を除き、すべての不正解の選択肢に説明が付く', () => {
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'why.js'), 'utf8'), ctx, { filename: 'js/why.js' });
+  const Why = vm.runInContext('Why', ctx);
+  let n = 0;
+  for (const q0 of allQ) {
+    const q = Object.assign({ qid: q0.src }, q0);
+    // 画面では選択肢を並べ替えるので、並べ替えても同じ選択肢に同じ説明が付くことも確かめる
+    const order = [2, 0, 3, 1];
+    const mixed = Object.assign({}, q, { choices: order.map((i) => q.choices[i]), answer: order.indexOf(q.answer), _order: order });
+    q.choices.forEach((c, i) => {
+      const note = Why.note(q, i);
+      assert.equal(Why.note(mixed, order.indexOf(i)), note, `${q.src}: 並べ替えると、説明が別の選択肢に付く(${c})`);
+      if (i === q.answer) { assert.equal(note, '', `${q.src}: 正解の選択肢に説明が付いている`); return; }
+      if (isNumeric(q)) return;
+      n++;
+      assert.ok(note, `${q.src}: 「${c}」の説明がない(data/choice-notes.js か choice-gloss.js に足す)`);
+      assert.notEqual(note, c, `${q.src}: 「${c}」の説明が選択肢と同じ`);
+    });
+  }
+  assert.ok(n >= 2000, `説明を付けた選択肢が少なすぎる: ${n}個`);
+});
+
+test('選択肢ごとのひとこと: 問題ごとの説明は、実在する問題の選択肢と数が合い、正解の位置は空', () => {
+  const byId = new Map(allQ.map((q) => [q.src, q]));
+  for (const [id, notes] of Object.entries(AP.choiceNotes)) {
+    const q = byId.get(id);
+    assert.ok(q, `${id}: この番号の問題がない`);
+    assert.equal(notes.length, q.choices.length, `${id}: 説明の数が選択肢の数と違う`);
+    assert.equal(notes[q.answer], '', `${id}: 正解の位置に説明がある(選択肢の順番がずれていないか)`);
+    assert.ok(notes.some(Boolean), `${id}: 説明が1つもない`);
+  }
+  for (const text of [...Object.values(AP.choiceGloss), ...Object.values(AP.choiceNotes).flat().filter(Boolean)]) {
+    assert.ok(!text.endsWith('。') && text.length <= 62, `ひとことの形がそろっていない: ${text}`);
+  }
+});
+
+test('解説は、選択肢の位置(2番目は…)で説明しない(画面では並べ替えるので、順番が合わなくなる)', () => {
+  for (const q of allQ) {
+    assert.ok(!/[1-4](番目|つめ|つ目)(は|と[1-4]番目|\()|選択肢は、順に|選択肢[ア-エ1-4]/.test(q.exp), `${q.src}: ${q.exp}`);
+  }
 });
 
 test('例題には問題文と答えがあり、表は見出しと行の列数がそろっている', () => {
