@@ -329,7 +329,28 @@ test('マージは、この版が知らない項目(新しい版で増えた項�
   assert.deepEqual(m.onlyLocal, [1, 2]);
   // 何度まとめても変わらない
   assert.deepEqual(plain(Store.mergeStates(m, local)), m);
-  assert.ok(Number.isInteger(Store.DATA_VERSION) && Store.DATA_VERSION >= 3);
+  assert.ok(Number.isInteger(Store.DATA_VERSION) && Store.DATA_VERSION >= 4);
+});
+
+test('計算ドリルの種類ごとの結果: 直近5問を残し、マージでは種類ごとに、あとから解いた端末の方を採用する', () => {
+  const { Store } = freshStore();
+  assert.equal(Store.drillState('avail'), null);
+  [true, false, true, true, true, true].forEach((ok) => Store.drillResult('avail', ok));
+  assert.equal(Store.drillState('avail').r, '01111');
+  assert.equal(Store.drillState('avail').n, 6);
+  const a = plain(Store.snapshot());
+  const b = plain(a);
+  b.drills = { avail: { r: '00', n: 2, at: a.drills.avail.at - 1000 }, evm: { r: '1', n: 1, at: 5 } };
+  const m = plain(Store.mergeStates(a, b));
+  assert.deepEqual(m.drills, { avail: a.drills.avail, evm: { r: '1', n: 1, at: 5 } });
+  assert.deepEqual(plain(Store.mergeStates(b, a)).drills, m.drills); // どちらを先にしても同じ
+  assert.deepEqual(plain(Store.mergeStates(m, b)).drills, m.drills); // 何度まとめても同じ
+  // 前の版の記録(drills がない)とまとめても壊れない
+  const old = plain(a);
+  delete old.drills;
+  assert.deepEqual(plain(Store.mergeStates(old, a)).drills, a.drills);
+  Store.applyState(old);
+  assert.equal(Store.drillState('avail'), null);
 });
 
 test('マージ結果に undefined が入らない: 本番レベル演習・午後演習の記録が両方の端末にあっても(Firestore は undefined を受け付けない)', () => {

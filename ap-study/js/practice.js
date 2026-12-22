@@ -19,8 +19,8 @@ const Practice = (() => {
       <div class="practice-menu">
         <button class="practice-card" data-go="drill">
           <span class="pc-title">計算ドリル</span>
-          <span class="pc-desc">サブネット・稼働率・EVM・損益分岐点などを毎回数値が変わる問題で反復練習。答えは自分で計算して入力。</span>
-          <span class="pc-cta">挑戦する →</span>
+          <span class="pc-desc">稼働率・サブネット・EVM・損益分岐点など${DrillGens.GENS.length}種類。出すたびに数値が変わるので、公式を「使える」まで練習できます。</span>
+          <span class="pc-cta">できる ${Drill.masteredCount()} / ${DrillGens.GENS.length} 種類 →</span>
         </button>
         <button class="practice-card" data-go="trace">
           <span class="pc-title">アルゴリズムトレース</span>

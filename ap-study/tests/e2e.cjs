@@ -1294,7 +1294,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await page.locator('.fc-reveal').first().click();
     ok(await page.locator('.fc-formula').first().isVisible() && !(await page.locator('.fc-formula').nth(1).isVisible()), '公式集: タップしたカードだけ公式が見える');
     await page.click('[data-drill="cache"]');
-    ok((await page.locator('#view-practice .chip.is-active').innerText()).includes('実効アクセス時間'), '公式集: 「ドリルで練習」で同じ公式の計算ドリルが開く');
+    ok((await page.locator('.drill-card .q-source').innerText()) === '実効アクセス時間' && (await page.locator('.drill-kinds > summary').innerText()).includes('実効アクセス時間'), '公式集: 「ドリルで練習」で同じ公式の計算ドリルが開く');
     await page.click('#main-nav [data-nav="cards"]');
     await page.click('[data-section="points"]');
     const total = parseInt(await page.locator('.pt-count').innerText(), 10);
@@ -2451,6 +2451,107 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       await p3.click('#theme-toggle');
       ok(light === '#FAF9F6' && await bar() === '#1F1E25', 'ダーク表示にすると、スマホの上端の帯の色も暗くなる', [light, await bar()]);
       await c3.close();
+    }
+    await ctx.close();
+  });
+
+  // ===== O. 計算ドリル・トレース・模試の記録・午後演習の一覧・要点の「隠して思い出す」 =====
+  await section('O', async () => {
+    const now = Date.now();
+    const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(now), errors, 'more');
+    await page.goto(BASE);
+    await page.waitForSelector('.today-card');
+    const wait = (ms) => page.waitForTimeout(ms || 80);
+
+    // ---- 計算ドリル ----
+    {
+      const drills = () => page.evaluate(() => JSON.parse(localStorage.getItem('ap-study-v1')).drills || {});
+      const answerOf = () => page.evaluate(() => Drill.answer());
+      const kindOf = () => page.locator('.q-source').innerText();
+      // 正しい答え・間違った答えを入力して答え合わせをする
+      const solve = async (right) => {
+        await page.fill('#drill-input', right ? await answerOf() : '987654');
+        await page.click('#drill-check');
+        await wait(40);
+      };
+      await page.click('#main-nav [data-nav="practice"]');
+      const kinds = await page.evaluate(() => DrillGens.GENS.length);
+      ok((await page.locator('[data-go="drill"]').innerText()).includes(`できる 0 / ${kinds} 種類`), '計算ドリル: 実践タブに、できるようになった種類の数が出る', await page.locator('[data-go="drill"]').innerText());
+      await page.click('[data-go="drill"]');
+      ok(await page.locator('.drill-kinds').evaluate((x) => !x.open) && (await page.locator('.drill-kinds > summary').innerText()).includes('おまかせ'), '計算ドリル: スマホでは種類の一覧をたたみ、「おまかせ」で始まる');
+      await page.click('.drill-kinds > summary');
+      ok(await page.locator('.dk-chip').count() === kinds + 2, '計算ドリル: 一覧から種類を選べる', await page.locator('.dk-chip').count());
+      await page.click('[data-f="transfer"]');
+      ok(await page.evaluate(() => location.hash) === '#practice/drill/transfer' && await kindOf() === '伝送時間', '計算ドリル: 選んだ種類の問題が出る');
+      ok(!(await page.locator('.drill-hint .fc-formula').isVisible()), '計算ドリル: 公式は、開くまで見えない');
+      await page.click('.drill-hint > summary');
+      ok((await page.locator('.drill-hint .fc-formula').innerText()).includes('データ量'), '計算ドリル: 答える前に、公式をヒントとして見られる');
+      // 惜しい間違いは、見直すところを伝える
+      const wrong = String(Number(await answerOf()) / 8);
+      await page.fill('#drill-input', wrong);
+      await page.keyboard.press('Enter');
+      await wait(40);
+      ok((await page.locator('.feedback.ng').innerText()).includes('ビットとバイト') && (await page.locator('.drill-formula').innerText()).includes('データ量'), '計算ドリル: 8倍ずれた答えには、ビットとバイトの換算を案内し、公式も出す', await page.locator('.feedback').innerText());
+      // 教材で確認 → 戻る
+      await page.click('#drill-lesson');
+      await wait(250);
+      ok(await page.evaluate(() => location.hash) === '#lesson/network-4', '計算ドリル: 「教材で確認」で、その公式の節が開く', await page.evaluate(() => location.hash));
+      await page.evaluate(() => history.back());
+      await wait(200);
+      ok(await page.locator('.feedback.ng').count() === 1 && await page.inputValue('#drill-input') === wrong, '計算ドリル: 「戻る」と、さっきの問題と解説に戻る');
+      // 数字の書き方のゆれ
+      const forms = await page.evaluate(() => ['１，２３４', '1,234円', ' 1234 ', '−５', 'ー5', '172.16.5.64', '72％'].map(Drill.normalize));
+      ok(JSON.stringify(forms) === JSON.stringify(['1234', '1234', '1234', '-5', '-5', '172.16.5.64', '72']), '計算ドリル: 全角の数字・カンマ・単位・マイナスの書き方のゆれを受け付ける', forms);
+      // 割合の答え方
+      await page.evaluate(() => { do Drill.render('avail'); while (!/MTBFが/.test(document.querySelector('.q-text').textContent)); });
+      await page.fill('#drill-input', String(Number(await answerOf()) / 100));
+      await page.click('#drill-check');
+      ok((await page.locator('.feedback.ok').innerText()).includes('単位は%なので'), '計算ドリル: 96%を 0.96 と答えても正解にして、書き方を伝える', await page.locator('.feedback').innerText());
+      // 負の数
+      await page.evaluate(() => Drill.render('evm'));
+      ok(await page.locator('#drill-sign').count() === 1, '計算ドリル: 答えが負になりうる種類には「±」のボタンが出る(スマホの数字キーボードに「−」がないことがあるため)');
+      await page.fill('#drill-input', '12');
+      await page.click('#drill-sign');
+      ok(await page.inputValue('#drill-input') === '−12', '計算ドリル: 「±」で符号が変わる');
+      await page.evaluate(() => Drill.render('raid'));
+      ok(await page.locator('#drill-sign').count() === 0, '計算ドリル: 負にならない種類には「±」を出さない');
+      // 続けて3問正解すると「できる」
+      for (let i = 0; i < 3; i++) { await solve(true); await page.click('#drill-next'); await wait(20); }
+      await page.click('.drill-kinds > summary');
+      ok((await page.locator('[data-f="raid"]').innerText()).includes('できる') && (await page.locator('.dk-sum').innerText()).includes('できる 1 /'), '計算ドリル: 続けて3問正解した種類は「できる」になる', await page.locator('[data-f="raid"]').innerText());
+      ok((await drills()).raid.r === '111' && (await drills()).raid.n === 3, '計算ドリル: 種類ごとの結果が記録に残る', await drills());
+      await solve(false);
+      ok((await drills()).raid.r === '1110', '計算ドリル: 間違いも記録に残る');
+      // おまかせ: 間違えた種類は、2問はさんで、もう一度出る
+      await page.click('#main-nav [data-nav="practice"]');
+      await page.click('[data-go="drill"]');
+      const seq = [await kindOf()];
+      await solve(false);
+      for (let i = 0; i < 3; i++) { await page.click('#drill-next'); await wait(20); seq.push(await kindOf()); await solve(true); }
+      ok(seq[3] === seq[0] && seq[1] !== seq[0] && seq[2] !== seq[0], '計算ドリル: おまかせでは、間違えた種類が2問あとにもう一度出る', seq);
+      const pool = await page.evaluate(() => {
+        const names = new Set();
+        for (let i = 0; i < 120; i++) { Drill.render(); names.add(document.querySelector('.q-source').textContent); }
+        const done = DrillGens.GENS.filter((g) => Store.isUnitCleared(g.unit)).map((g) => g.name);
+        return { out: [...names].filter((x) => !done.includes(x)), seen: names.size, done: done.length };
+      });
+      ok(pool.out.length === 0 && pool.seen > 5, '計算ドリル: おまかせは、教材を終えたユニットの種類だけから出す', pool);
+      ok(await page.evaluate(() => { const names = new Set(); for (let i = 0; i < 200; i++) { Drill.render('all'); names.add(document.querySelector('.q-source').textContent); } return names.size; }) > 25, '計算ドリル: 「すべての種類」では、まだ学んでいない種類も出る');
+      // 公式集のすべての公式から練習できる
+      await page.click('#main-nav [data-nav="cards"]');
+      await page.click('[data-section="formulas"]');
+      const cards = [await page.locator('.formula-card').count(), await page.locator('.formula-card [data-drill]').count()];
+      ok(cards[0] === cards[1] && cards[0] >= 30, '公式集: すべての公式に「ドリルで練習」がある', cards);
+      const over = [];
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 700 });
+        for (const id of await page.evaluate(() => DrillGens.GENS.map((g) => g.id))) {
+          await page.evaluate((k) => Drill.render(k), id);
+          if ((await overflow(page)) > 0 || await page.evaluate(() => document.querySelector('.drill-kinds > summary').offsetHeight > 52)) over.push([width, id]);
+        }
+      }
+      ok(over.length === 0, '計算ドリル: 狭いスマホでも、はみ出さない・種類の行が2段にならない', over);
+      await page.setViewportSize({ width: 390, height: 844 });
     }
     await ctx.close();
   });

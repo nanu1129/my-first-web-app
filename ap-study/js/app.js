@@ -44,7 +44,7 @@ const App = (() => {
     if (top === 'lesson' && Course.has(a)) { Course.openLesson(a); return; }
     if (top === 'practice') {
       navigate('practice');
-      if (a === 'drill') Drill.render(b);
+      if (a === 'drill') Drill.reopen(b);
       else if (a === 'trace') { if (!b || !Trace.start(b)) Trace.renderMenu(); }
       else if (a === 'case' && AP.cases.some((c) => c.id === b)) Afternoon.start(b);
       else if (a === 'case' || a === 'cases') Afternoon.renderMenu();
