@@ -63,6 +63,7 @@ const Quiz = (() => {
     App.show('quiz');
     if (config.timeLimitSec) startTimer();
     renderQuestion();
+    if (config.mode !== 'mock') toQuestion();
   }
 
   function startTimer() {
@@ -146,7 +147,7 @@ const Quiz = (() => {
       btn.addEventListener('click', () => pick(Number(btn.dataset.i)));
     });
     const reveal = document.getElementById('recall-reveal');
-    if (reveal) reveal.addEventListener('click', () => { state.revealed = true; renderQuestion(); });
+    if (reveal) reveal.addEventListener('click', () => { state.revealed = true; renderQuestion(); toQuestion(); });
     const tg = document.getElementById('recall-toggle');
     if (tg) tg.addEventListener('click', () => {
       state.recall = !state.recall;
@@ -190,8 +191,7 @@ const Quiz = (() => {
       if (bi === q.answer) btn.classList.add('is-correct');
       else if (bi === i && !correct) btn.classList.add('is-wrong');
       // 不正解の選択肢には、それが何か・なぜ違うかを添える(1問で4つの選択肢から学べるように)
-      const why = Why.note(q, bi);
-      if (why) btn.lastElementChild.insertAdjacentHTML('beforeend', `<span class="choice-note">${esc(why)}</span>`);
+      btn.lastElementChild.insertAdjacentHTML('beforeend', Why.tag(q, bi));
     });
     const last = idx + 1 >= cfg.questions.length;
     const reasons = !correct
@@ -257,8 +257,20 @@ const Quiz = (() => {
   function next() {
     state.idx += 1;
     state.revealed = false;
-    if (state.idx >= state.cfg.questions.length) finish(false);
-    else renderQuestion();
+    if (state.idx >= state.cfg.questions.length) { finish(false); return; }
+    renderQuestion();
+    toQuestion();
+  }
+
+  // 問題を読み始める位置に合わせる(前の問題で下げた位置のままだと、次の問題文が上に隠れる)。
+  // ページの先頭から見せて、選択肢が最後まで収まらないときだけ、カードの上端を隠さない範囲で下げる
+  function toQuestion() {
+    window.scrollTo(0, 0);
+    const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+    const card = box('#view-quiz .q-card'), tabs = box('#main-nav');
+    const bottom = tabs.top > window.innerHeight / 2 ? tabs.top : window.innerHeight; // スマホは下のタブの手前まで
+    const by = Math.min(card.bottom - bottom, card.top - box('.site-header').bottom - 8);
+    if (by > 0) window.scrollBy(0, by);
   }
 
   // 模試の解答中だけ body に印を付ける(スマホでは下のタブを隠し、押し間違いで画面が切り替わらないようにする)
@@ -346,6 +358,7 @@ const Quiz = (() => {
     const result = { score, total, answered, percent, pass, timeUp };
     if (cfg.onFinish) cfg.onFinish(result);
     renderResult(result);
+    window.scrollTo(0, 0); // 結果は、点数のある先頭から見せる
   }
 
   function renderResult(r) {
@@ -390,7 +403,7 @@ const Quiz = (() => {
                <p><span class="rv-a">正解: ${KEYS[q.answer]} ${esc(q.choices[q.answer])}</span>
                ${a ? ` / <span class="rv-your">自分の解答: ${KEYS[a.picked]} ${esc(q.choices[a.picked])}</span>` : ' / <span class="rv-your">未回答</span>'}</p>
                <p class="rv-exp">${esc(q.exp || '')}</p>
-               ${a && Why.note(q, a.picked) ? `<p class="rv-why"><b>選んだ「${esc(q.choices[a.picked])}」は…</b> ${esc(Why.note(q, a.picked))}</p>` : ''}
+               ${a ? Why.review(q, a.picked) : ''}
                ${lessonBtn(q)}
              </div>`).join('')}
          </div>`

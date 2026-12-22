@@ -294,9 +294,10 @@ const Afternoon = (() => {
 
   function start(id) {
     const src = AP.cases.find((c) => c.id === id);
-    // 選択式の設問は出題ごとに選択肢をシャッフルする
+    // 選択式の設問は出題ごとに選択肢をシャッフルする。qid は、選択肢ごとの説明(AP.choiceNotes)を引くための番号
     cs = Object.assign({}, src, {
-      questions: src.questions.map((q) => (q.choices ? Quiz.withShuffledChoices(q) : q)),
+      questions: src.questions.map((q, i) => (q.choices
+        ? Quiz.withShuffledChoices(Object.assign({ qid: `${src.id}-${i}`, partId: src.partId }, q)) : q)),
     });
     qIdx = 0;
     answers = [];
@@ -388,7 +389,7 @@ const Afternoon = (() => {
         <button class="choice ${done && i === q.answer ? 'is-correct' : ''}
           ${done && answers[qIdx] === i && i !== q.answer ? 'is-wrong' : ''}"
           data-i="${i}" ${done ? 'disabled' : ''}>
-          <span class="choice-key">${KEYS[i]}</span><span>${esc(c)}</span>
+          <span class="choice-key">${KEYS[i]}</span><span>${esc(c)}${done ? Why.tag(q, i) : ''}</span>
         </button>`).join('')}
     </div>`;
   }
@@ -498,6 +499,7 @@ const Afternoon = (() => {
               ? `<p><span class="rv-a">解答例: ${esc(q.model)}</span></p>${a && a.text ? `<p class="rv-mine">自分の解答: ${esc(a.text)}</p>` : ''}`
               : `<p><span class="rv-a">正解: ${KEYS[q.answer]} ${esc(q.choices[q.answer])}</span> / <span class="rv-your">自分の解答: ${KEYS[a]} ${esc(q.choices[a])}</span></p>`}
             <p class="rv-exp">${esc(q.exp)}</p>
+            ${q.choices ? Why.review(q, a) : ''}
           </div>`).join('')}
       </div>` : '';
     const next = nextCase(cs.id);

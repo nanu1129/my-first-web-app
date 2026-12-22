@@ -1146,7 +1146,21 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       '答えた直後: 選択肢の説明が画面に残り、「結果を見る」も下のタブに重ならずに押せる', after);
     await page.keyboard.press('Enter');
     await page.waitForSelector('#view-quiz .review-item');
+    ok(await page.evaluate(() => window.scrollY) === 0, '結果: 点数のある先頭から見せる');
     ok(/^選んだ「.+」は… .+/.test(await page.locator('#view-quiz .rv-why').innerText()), '結果の見直し: 選んだ選択肢がなぜ違うかを出す', await page.locator('#view-quiz .rv-why').innerText());
+    // 解説を最後まで読んでから次へ進んでも、次の問題文が隠れない。高さの低いスマホでは、4つの選択肢まで見えるところに合わせる
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.evaluate(() => Quiz.start({ title: '確認', mode: 'practice', onBack() { App.goHome(); }, questions: ['security-280', 'security-280'].map((id) => AP.allQuestions.find((q) => q.qid === id)) }));
+    await answer(page, false);
+    await settled(page);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.click('#quiz-next-btn');
+    const nextQ = await page.evaluate(() => {
+      const rect = (sel) => document.querySelector(sel).getBoundingClientRect();
+      return { no: document.querySelector('#view-quiz .quiz-count').textContent, head: rect('.site-header').bottom, text: rect('#view-quiz .q-text').top, end: rect('#view-quiz .choices').bottom, nav: rect('#main-nav').top };
+    });
+    ok(nextQ.no.startsWith('2 /') && nextQ.text >= nextQ.head && nextQ.end <= nextQ.nav, '次の問題へ: 次の問題文と、4つの選択肢が画面に収まる', nextQ);
+    await page.setViewportSize({ width: 390, height: 844 });
     // 単位の付いた数値の選択肢は、並べ替えずに小さい順で出す
     const orders = await page.evaluate(() => ['strategy-356', 'chk-basics-3-11', 'security-280'].map((id) => {
       const q = AP.allQuestions.find((x) => x.qid === id);
@@ -1337,17 +1351,23 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await page.clock.runFor(2 * 1000);
     const t2 = await page.locator('#case-timer').innerText();
     ok(t1 === '経過 1:05' && t2 === '経過 1:07', '午後演習: 経過時間を表示し、アプリを離れている間は止める', { t1, t2 });
-    // 設問2だけ外し、記述式は「一部できた(△)」で終える
+    // 設問2だけ外し、記述式は「一部できた(△)」で終える。答えるたびに、選択肢ごとの説明も控えておく
+    const caseNotes = [];
     for (let n = 0; n < 30 && !(await page.locator('#view-practice .quiz-result').count()); n++) {
       if (await page.locator('#case-next').count()) { await page.click('#case-next'); continue; }
       if (await page.locator('#view-practice .choice:not([disabled])').count()) {
-        await page.evaluate(() => {
+        caseNotes.push(await page.evaluate(() => {
           const qi = Number(document.querySelector('.case-q .q-source').textContent.match(/設問 (\d+)/)[1]) - 1;
           const src = AP.cases.find((c) => c.id === 'case-nw').questions[qi];
           const right = src.choices[src.answer];
           const btns = [...document.querySelectorAll('#view-practice .choice')];
+          const before = document.querySelectorAll('#view-practice .choice-note').length;
           (qi === 1 ? btns.find((b) => b.lastElementChild.textContent !== right) : btns.find((b) => b.lastElementChild.textContent === right)).click();
-        });
+          return { qi, before, rows: [...document.querySelectorAll('#view-practice .choice')].map((b) => {
+            const at = src.choices.indexOf(b.lastElementChild.firstChild.textContent), n = b.querySelector('.choice-note');
+            return { at, got: n ? n.textContent : '', want: at === src.answer ? '' : AP.choiceNotes[`case-nw-${qi}`][at] };
+          }) };
+        }));
         continue;
       }
       if (await page.locator('#write-reveal').count()) { await page.fill('#write-input', 'DHCPサーバを各部門に置く'); await page.click('#write-reveal'); continue; }
@@ -1358,6 +1378,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       spent: document.getElementById('case-spent').textContent,
       review: [...document.querySelectorAll('.review-item .rv-meta')].map((x) => x.textContent.trim()),
       mine: (document.querySelector('.review-item .rv-mine') || {}).textContent,
+      why: [...document.querySelectorAll('.review-item .rv-why')].map((x) => x.textContent),
       first: document.querySelector('.quiz-result .btn-row .btn').id,
       next: (document.getElementById('case-next-case') || { dataset: {} }).dataset.next,
       sw: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -1365,6 +1386,9 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(res.marks === '○×○○○△' && res.spent === '1分7秒', '午後演習の結果: 設問ごとの○×△と、かかった時間(離れていた時間は除く)', res);
     ok(res.review.join('|') === '設問2 ・ ×|設問6 ・ 記述式 ・ △' && res.mine === '自分の解答: DHCPサーバを各部門に置く',
       '午後演習の結果: ×と△の設問を見直しに並べ、記述式は自分の解答も残す', res);
+    ok(caseNotes.length === 5 && caseNotes.every((q) => q.before === 0 && q.rows.length === 4 && q.rows.every((r) => r.at >= 0 && r.got === r.want) && q.rows.filter((r) => r.got).length === 3),
+      '午後演習: 答えると、不正解の3つの選択肢に、本文に沿った説明が付く(答える前と、正解には付かない)', caseNotes);
+    ok(res.why.length === 1 && /^選んだ「(30|64|126)台」は… .+/.test(res.why[0]), '午後演習の結果: 外した設問の見直しに、選んだ選択肢がなぜ違うかを出す', res.why);
     ok(res.first === 'case-next-case' && /^case-sec/.test(res.next || '') && res.sw <= 0, '午後演習の結果: クリアしたら「次の演習へ」(必須のセキュリティから)', res);
     await page.click('#case-next-case');
     await page.waitForSelector('#case-timer');
@@ -1552,8 +1576,12 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await pc.ctx.close();
     await sp.ctx.close();
   }
+  });
+
+  // ---- L. 端末間の同期がうまくいかないとき(偽のFirebase)。Fと分けて、同時に実行できるようにしている ----
+  await section('L', async () => {
   {
-    // 同期がうまくいかないとき: 自動でやり直す・つなぎ直す。古い画面や新しい版との食い違いで記録を消さない
+    // 自動でやり直す・つなぎ直す。古い画面や新しい版との食い違いで記録を消さない
     const cloud = fakeCloud();
     const now = Date.now();
     const device = async (tag, vp, st) => {

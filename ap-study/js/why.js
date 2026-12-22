@@ -1,6 +1,9 @@
 // 選択肢ごとのひとこと: 答え合わせのあと、不正解の選択肢に「それは何か・なぜ違うか」を添える
 // 探す順: 問題ごとの説明(AP.choiceNotes) → 用語の意味(AP.choiceGloss) → 用語カード(AP.terms)
 const Why = (() => {
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  }
   const norm = (s) => String(s).normalize('NFKC').replace(/[\s・「」]/g, '').toLowerCase();
   // 「一貫性(Consistency)」のような用語は、かっこの前だけでも、かっこの中の別名でも引けるようにする
   // (1文字だけになるものは除く。「O(1)」が「O」で別の用語に当たるため)
@@ -43,5 +46,16 @@ const Why = (() => {
     return (own && own[at]) || meaning(q.choices[i], q.partId);
   }
 
-  return { note };
+  // 答え合わせのあと、選択肢の下に添える
+  function tag(q, i) {
+    const n = note(q, i);
+    return n ? `<span class="choice-note">${esc(n)}</span>` : '';
+  }
+  // 結果の見直し: 自分が選んだ選択肢が、なぜ違うのか
+  function review(q, i) {
+    const n = note(q, i);
+    return n ? `<p class="rv-why"><b>選んだ「${esc(q.choices[i])}」は…</b> ${esc(n)}</p>` : '';
+  }
+
+  return { note, tag, review };
 })();

@@ -25,6 +25,8 @@ const allQ = [
   ...units.flatMap((u) => u.checks.map((c, i) => Object.assign({ src: `chk-${u.id}-${i}`, partId: u.partId }, c))),
   ...AP.questions.map((q, i) => Object.assign({ src: `${q.partId}-${i}` }, q)),
 ];
+// 午後演習(科目B)の選択式の設問。番号は afternoon.js と同じ「演習のid-設問の番号(0から)」
+const caseQ = AP.cases.flatMap((cs) => cs.questions.map((q, i) => Object.assign({ src: `${cs.id}-${i}`, partId: cs.partId }, q)).filter((q) => q.choices));
 
 // 画面(quiz.js)と同じ判定: 数値だけの選択肢の問題
 const isNumeric = (() => {
@@ -110,7 +112,6 @@ test('数値だけの選択肢は小さい順に並んでいる(画面では並�
     return 0;
   };
   // 一問一答・本番レベル演習に加えて、午後演習(科目B)の設問も同じ画面の部品で出題する
-  const caseQ = AP.cases.flatMap((cs) => cs.questions.map((q, i) => Object.assign({ src: `${cs.id}-${i}` }, q)).filter((q) => q.choices));
   let n = 0;
   for (const q of [...allQ, ...caseQ]) {
     if (!isNumeric(q)) continue;
@@ -122,11 +123,11 @@ test('数値だけの選択肢は小さい順に並んでいる(画面では並�
   assert.ok(n >= 30, `数値だけの選択肢の問題が少なすぎる(判定の取り出しに失敗?): ${n}問`);
 });
 
-test('選択肢ごとのひとこと: 数値だけの問題を除き、すべての不正解の選択肢に説明が付く', () => {
+test('選択肢ごとのひとこと: 科目Aは数値だけの問題を除き、科目Bの演習は全問、すべての不正解の選択肢に説明が付く', () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'why.js'), 'utf8'), ctx, { filename: 'js/why.js' });
   const Why = vm.runInContext('Why', ctx);
   let n = 0;
-  for (const q0 of allQ) {
+  for (const q0 of [...allQ, ...caseQ]) {
     const q = Object.assign({ qid: q0.src }, q0);
     // 画面では選択肢を並べ替えるので、並べ替えても同じ選択肢に同じ説明が付くことも確かめる
     const order = [2, 0, 3, 1];
@@ -135,17 +136,19 @@ test('選択肢ごとのひとこと: 数値だけの問題を除き、すべて
       const note = Why.note(q, i);
       assert.equal(Why.note(mixed, order.indexOf(i)), note, `${q.src}: 並べ替えると、説明が別の選択肢に付く(${c})`);
       if (i === q.answer) { assert.equal(note, '', `${q.src}: 正解の選択肢に説明が付いている`); return; }
-      if (isNumeric(q)) return;
+      // 科目Bの演習は、本文に沿った説明をすべての設問に書いてある
+      if (caseQ.includes(q0)) assert.equal(note, (AP.choiceNotes[q.qid] || [])[i], `${q.src}: 「${c}」の、本文に沿った説明がない(data/case-notes.js に足す)`);
+      else if (isNumeric(q)) return;
       n++;
       assert.ok(note, `${q.src}: 「${c}」の説明がない(data/choice-notes.js か choice-gloss.js に足す)`);
       assert.notEqual(note, c, `${q.src}: 「${c}」の説明が選択肢と同じ`);
     });
   }
-  assert.ok(n >= 2000, `説明を付けた選択肢が少なすぎる: ${n}個`);
+  assert.ok(n >= 2800, `説明を付けた選択肢が少なすぎる: ${n}個`);
 });
 
 test('選択肢ごとのひとこと: 問題ごとの説明は、実在する問題の選択肢と数が合い、正解の位置は空', () => {
-  const byId = new Map(allQ.map((q) => [q.src, q]));
+  const byId = new Map([...allQ, ...caseQ].map((q) => [q.src, q]));
   for (const [id, notes] of Object.entries(AP.choiceNotes)) {
     const q = byId.get(id);
     assert.ok(q, `${id}: この番号の問題がない`);
@@ -159,7 +162,7 @@ test('選択肢ごとのひとこと: 問題ごとの説明は、実在する問
 });
 
 test('解説は、選択肢の位置(2番目は…)で説明しない(画面では並べ替えるので、順番が合わなくなる)', () => {
-  for (const q of allQ) {
+  for (const q of [...allQ, ...caseQ]) {
     assert.ok(!/[1-4](番目|つめ|つ目)(は|と[1-4]番目|\()|選択肢は、順に|選択肢[ア-エ1-4]/.test(q.exp), `${q.src}: ${q.exp}`);
   }
 });
