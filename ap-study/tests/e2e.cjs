@@ -1009,6 +1009,75 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 
   // ---- E. 本番形式の模試(CBT)・本物の過去問の記録・暗記タブ・午後演習の2カラム・追加ユニット ----
   await section('E', async () => {
+  // スマホの向きを変えると、選択肢の並びと、字を詰めるかどうかを決め直す
+  {
+    const { ctx, page } = await newPage(browser, { width: 375, height: 553 }, seeded(Date.now()), errors, 'mock-rotate');
+    await page.goto(BASE);
+    await page.waitForSelector('.today-card');
+    await page.evaluate(() => Quiz.start({ title: '模擬試験(80問 / 150分)', mode: 'mock', timeLimitSec: 9000, onBack() { App.navigate('exam'); }, questions: ['strategy-381', 'chk-basics-1-0'].map((id) => AP.allQuestions.find((q) => q.qid === id)) }));
+    const look = async (w, h) => {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForFunction((x) => document.documentElement.clientWidth === x, w);
+      return page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done([
+        document.querySelector('.cbt').classList.contains('is-tight') ? '詰める' : 'そのまま',
+        getComputedStyle(document.querySelector('.cbt .choices')).gridTemplateColumns.split(' ').length,
+        document.querySelector('.cbt .choices').getBoundingClientRect().bottom <= document.querySelector('.cbt-nav').getBoundingClientRect().top,
+      ])))));
+    };
+    const turn = [await look(375, 553), await look(844, 390), await look(375, 553)];
+    ok(JSON.stringify(turn) === JSON.stringify([['詰める', 1, true], ['そのまま', 2, true], ['詰める', 1, true]]), '模試: 横向きにすると選択肢が2列になり、字の大きさも決め直す', turn);
+    await page.click('#cbt-next');
+    ok((await look(375, 553))[0] === 'そのまま', '模試: 短い問題では、字を詰めない');
+    await ctx.close();
+  }
+  // 模試の「次へ」: 画面が低くても、スクロールせずに押せる。4つの選択肢も、ボタンの帯の下に隠れない
+  for (const [name, width, height, fit] of [['低いスマホ', 375, 553, 28], ['小さいスマホ', 360, 640, 30], ['横向きのスマホ', 844, 390, 29], ['PC', 1366, 650, 30]]) {
+    const { ctx, page } = await newPage(browser, { width, height }, seeded(Date.now()), errors, `mock-${width}`);
+    await page.goto(BASE);
+    await page.waitForSelector('.today-card');
+    await page.evaluate(() => Quiz.start({ title: '模擬試験(80問 / 150分)', mode: 'mock', timeLimitSec: 9000, onBack() { App.navigate('exam'); }, questions: AP.allQuestions.filter((q, i) => i % 27 === 0).slice(0, 30) }));
+    const seen = [];
+    for (let i = 0; i < 30; i++) {
+      const at = await page.evaluate(() => {
+        const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+        const btn = document.querySelector('#cbt-next, #cbt-end'), b = btn.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+        const head = Math.max(box('.site-header').bottom, getComputedStyle(document.querySelector('.cbt-bar')).position === 'sticky' ? box('.cbt-bar').bottom : 0);
+        return { no: parseInt(document.querySelector('.cbt-no').textContent.slice(1), 10), x, y, free: btn.contains(document.elementFromPoint(x, y)), scroll: window.scrollY, text: box('#view-quiz .q-text').top >= head, fits: box('#view-quiz .choices').bottom <= box('.cbt-nav').top };
+      });
+      seen.push(at);
+      await page.mouse.click(at.x, at.y); // 見えている位置をそのまま押す(自動でスクロールする click は使わない)
+    }
+    ok(seen.every((s, i) => s.no === i + 1 && s.free && s.scroll === 0 && s.text), `模試(${name}): 30問とも、スクロールせずに「次へ」を押せて、問題文も隠れない`, seen.filter((s, i) => s.no !== i + 1 || !s.free || s.scroll || !s.text).slice(0, 3));
+    ok(seen.filter((s) => s.fits).length >= fit, `模試(${name}): 4つの選択肢が、ボタンの帯の下に隠れない(30問中${fit}問以上)`, seen.filter((s) => !s.fits).map((s) => s.no));
+    ok(await page.locator('.cbt-confirm').isVisible(), `模試(${name}): 最後の問題では、同じ場所のボタンで「解答を終了」の確認が開く`);
+    await page.click('#cbt-submit');
+    await page.waitForSelector('#view-quiz .time-analysis');
+    ok(await page.locator('.site-header').isVisible(), `模試(${name}): 採点すると、見出しが出ている`);
+    // いちばん長い問題: 答えを選んでも位置がずれない。最後まで下げれば、選択肢と「中断する」が帯の上に出て、残り時間も見えている
+    await page.evaluate(() => { const size = (q) => q.q.length + q.choices.join('').length; Quiz.start({ title: '模擬試験(80問 / 150分)', mode: 'mock', timeLimitSec: 9000, onBack() { App.navigate('exam'); }, questions: AP.allQuestions.slice().sort((a, b) => size(b) - size(a)).slice(0, 2) }); });
+    const tops = () => page.evaluate(() => [...document.querySelectorAll('#view-quiz .choice')].map((c) => Math.round(c.getBoundingClientRect().top + window.scrollY)).join());
+    const t0 = await tops();
+    await page.click('#view-quiz .choice[data-i="0"]');
+    ok(await tops() === t0, `模試(${name}): 長い問題で答えを選んでも、選択肢の位置がずれない`, [t0, await tops()]);
+    const end = await page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+      const quitBtn = document.getElementById('quiz-quit'), q = quitBtn.getBoundingClientRect();
+      return { choices: Math.round(box('#view-quiz .choices').bottom), nav: Math.round(box('.cbt-nav').top), quit: quitBtn.contains(document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)), timer: Math.round(box('#quiz-timer').top), over: document.documentElement.scrollWidth - window.innerWidth };
+    });
+    ok(end.choices <= end.nav && end.quit && end.over <= 0 && (width > 900 || end.timer >= 0), `模試(${name}): 下まで動かすと、選択肢と「中断する」が全部見える`, end);
+    const moved = await page.evaluate(() => { const y = window.scrollY; document.querySelector('#view-quiz .choice[data-i="3"]').click(); return [y, window.scrollY]; });
+    ok(moved[0] === moved[1] && await page.locator('#view-quiz .choice[data-i="3"].is-picked').count() === 1, `模試(${name}): 下げた位置で答えを選んでも、画面が動かない`, moved);
+    // Tabキーで移ったときも、上下の帯の下に隠れない
+    await page.evaluate(() => { window.scrollTo(0, 0); document.getElementById('cbt-flag').focus(); });
+    const hidden = [];
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Tab');
+      hidden.push(await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return document.activeElement.matches('.choice') && r.top >= 0 && r.bottom <= document.querySelector('.cbt-nav').getBoundingClientRect().top + 1 ? 0 : Math.round(r.bottom); }));
+    }
+    ok(hidden.every((x) => x === 0), `模試(${name}): Tabキーで選択肢を移っても、帯の下に隠れない`, hidden);
+    await ctx.close();
+  }
   {
     const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(Date.now()), errors, 'cbt');
     await page.goto(BASE);
@@ -1871,10 +1940,13 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(await snap() === q1 && (await page.locator('#view-quiz .choice.is-picked').getAttribute('data-i')) === '2', '再開: 選んだ答えが残っている');
     // スマホでは、解答中は下のタブを隠す(押し間違いで画面が切り替わらないように)
     ok(!(await page.locator('#main-nav').isVisible()), '再開: スマホでは、模試の解答中は下のタブを隠す');
-    // ロゴから別の画面へ移っても、自動で保存される(時計も止まる)
+    // ロゴから別の画面へ移っても、自動で保存される(時計も止まる)。スマホでは見出しを隠しているので、広い画面で押す
     await page.click('#cbt-next');
     await page.click('#view-quiz .choice[data-i="0"]');
+    ok(!(await page.locator('#logo-link').isVisible()), '再開: スマホでは、模試の解答中は見出しを隠して、問題を広く見せる');
+    await page.setViewportSize({ width: 1100, height: 844 });
     await page.click('#logo-link');
+    await page.setViewportSize({ width: 390, height: 844 });
     ok(await page.locator('#main-nav').isVisible(), '再開: 模試を離れると、下のタブが戻る');
     const sv2 = await saved();
     ok(sv2 && sv2.picks[1] === 0 && sv2.idx === 1, '再開: 途中で別の画面へ移ると、自動で保存される', sv2 && { idx: sv2.idx, p: sv2.picks.slice(0, 3) });
