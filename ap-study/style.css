@@ -1847,19 +1847,42 @@ button.pf-chip:hover { border-color: var(--accent); }
 .pm-foot { font-size: 11.5px; color: var(--ink-3); margin-top: 12px; }
 .pm-section { font-size: 16px; font-weight: 900; margin: 24px 2px 12px; }
 .pm-section + .pm-note { margin: -6px 2px 14px; }
-/* 午後演習の一覧(分野ごと) */
-.case-group { margin-bottom: 20px; }
+/* 4分野を選んだあとは、分野の選択をたたみ、選んだ分野の名前だけを出す */
+#view-practice .next-up + .guide-box { margin-top: 0; }
+#pm-fields > summary { list-style: none; cursor: pointer; margin-bottom: 0; }
+#pm-fields > summary::-webkit-details-marker { display: none; }
+#pm-fields[open] > summary { margin-bottom: 6px; }
+.pf-sum { flex-basis: 100%; font-size: 13px; line-height: 1.7; color: var(--ink-2); }
+.pf-sum b { color: var(--accent); margin-left: 6px; white-space: nowrap; }
+#pm-fields[open] .pf-sum { display: none; }
+.pf-fold { display: none; font-size: 12.5px; font-weight: 700; color: var(--accent); }
+#pm-fields[open] .pf-fold { display: inline; }
+#pm-fields .pm-head h3 { margin-right: auto; }
+.pp-more { display: none; margin-top: 10px; font-size: 12.5px; }
+/* 午後演習の一覧(分野ごと): 見出しを押すと、その分野の演習が開く */
+.case-group { border-top: 1px solid var(--line); }
 .case-group-head {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-  font-size: 14px; font-weight: 900; margin: 0 2px 10px;
+  display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none;
+  font-size: 14px; font-weight: 900; padding: 13px 2px; min-height: 48px;
 }
-.case-group-head .cg-count { font-size: 12px; font-weight: 700; color: var(--ink-3); }
+.case-group-head::-webkit-details-marker { display: none; }
+.case-group-head::before {
+  content: ''; flex: none; width: 7px; height: 7px; margin-left: 2px; border-right: 2px solid var(--ink-3); border-bottom: 2px solid var(--ink-3);
+  transform: rotate(-45deg); transition: transform .15s;
+}
+.case-group[open] > .case-group-head::before { transform: rotate(45deg); }
+.case-group-head:hover { color: var(--accent); }
+.case-group-head .cg-count { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--ink-3); white-space: nowrap; }
 .case-group-head .cg-count.ok { color: var(--ok); }
-.case-others { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 4px; }
-.case-others > summary { font-weight: 700; font-size: 13.5px; cursor: pointer; color: var(--accent); margin: 0 2px 16px; }
+.case-group .pick-list { padding: 2px 0 16px; }
+.case-others { border-top: 1px solid var(--line); padding-top: 14px; }
+.case-others > summary { font-weight: 700; font-size: 13.5px; cursor: pointer; color: var(--accent); margin: 0 2px 6px; }
+.case-others[open] > summary { margin-bottom: 14px; }
 @media (max-width: 560px) {
   .pf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pp-cells { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .pp-list.is-short .pp-cell:nth-child(n + 6) { display: none; }
+  .pp-more { display: inline-block; }
   .pm-form select { flex: 1 1 100%; }
 }
 

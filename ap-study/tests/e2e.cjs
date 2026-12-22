@@ -1364,7 +1364,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       open: [...document.querySelectorAll('.case-group')].filter((s) => !s.closest('.case-others')).map((s) => s.dataset.group).join(),
       folded: [...document.querySelectorAll('.case-others .case-group')].map((s) => s.dataset.group).join(),
       othersOpen: !!(document.querySelector('.case-others') || {}).open,
-      cards: document.querySelectorAll('[data-case]').length,
+      cards: document.querySelectorAll('.case-group [data-case]').length,
       total: AP.cases.length,
     }));
     const m1 = await menu();
@@ -1373,11 +1373,12 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(/^問1 情報セキュリティ\(必須\)\s*\d+題・クリア 0$/.test((await page.locator('.case-group[data-group="sec"] .case-group-head').innerText()).replace(/\n/g, ' ')),
       '午後演習の一覧: 分野ごとに題数とクリアした数を表示', await page.locator('.case-group[data-group="sec"] .case-group-head').innerText());
     await page.click('.case-others > summary');
+    await page.click('.case-group[data-group="st"] > summary');
     await page.click('.case-others [data-case="case-st2"]');
     await page.waitForSelector('.case-layout');
     await page.click('.case-crumb [data-back]');
     await page.waitForSelector('.case-group');
-    ok((await menu()).othersOpen, '午後演習の一覧: 開いた「選んでいない分野」は、演習から戻っても開いたまま');
+    ok((await menu()).othersOpen && await page.locator('.case-group[data-group="st"]').evaluate((x) => x.open), '午後演習の一覧: 開いた「選んでいない分野」は、演習から戻っても開いたまま');
     ok(await overflow(page) <= 0, '午後演習の一覧(スマホ): 横はみ出しなし');
     await page.evaluate(() => { Plan.setPmChosen([]); Afternoon.renderMenu(); });
     const m2 = await menu();
@@ -2751,6 +2752,50 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       await page.goto(`${BASE}${place}`);
       await page.waitForSelector('.exam-option');
       ok(await page.locator('#view-exam').isVisible(), '模試の記録: 消した回の場所を開くと、模試タブが出る');
+    }
+
+    // ---- 午後演習の一覧 ----
+    {
+      const menu = () => page.evaluate(() => { Afternoon.leave(); App.navigate('practice'); Afternoon.renderMenu(); });
+      const up = () => page.locator('.next-up').innerText();
+      const opened = () => page.locator('.case-group').evaluateAll((g) => g.filter((x) => x.open).map((x) => x.dataset.group).join());
+      const clear = (id) => page.evaluate((x) => Store.setCaseResult(x, 83, true), id);
+      await page.evaluate(() => Plan.setPmChosen(['db', 'nw', 'pm', 'sm']));
+      await menu();
+      const height = () => page.evaluate(() => document.documentElement.scrollHeight);
+      ok(await height() < 3000 && await overflow(page) <= 0, '午後演習の一覧: スマホでも、一覧まで含めて3画面半ほどに収まる(前は8画面以上)', await height());
+      ok((await up()).includes('次に解く1題') && (await up()).includes('標的型攻撃への対応') && await opened() === 'sec', '午後演習の一覧: いちばん上で次の1題を案内し、その分野だけを開いておく', [await up(), await opened()]);
+      ok((await page.locator('[data-case="case-sec2"].pick-row').innerText()).includes('脆弱性の名前と対策'), '午後演習の一覧: 各行に、問われることを出す');
+      ok(await page.evaluate(() => !document.getElementById('pm-fields').open) && (await page.locator('.pf-sum').innerText()).includes('問5 ネットワーク・問6 データベース・問9'), '午後演習の一覧: 4分野を選んだあとは、分野の選択をたたんで名前だけを出す', await page.locator('.pf-sum').innerText());
+      await page.click('#pm-fields > summary');
+      await page.click('[data-field="audit"]');
+      await page.click('[data-field="audit"]');
+      ok(await page.locator('.pf-grid').isVisible(), '午後演習の一覧: 分野を選び直しているあいだは、たたまない');
+      await page.click('.pf-fold');
+      ok(!(await page.locator('.pf-grid').isVisible()) && await page.locator('.pf-sum').isVisible(), '午後演習の一覧: 選び終えたら、分野の選択をたためる');
+      // 1つの分野を続けず、クリアした数の少ない分野から順に出す
+      const order = [];
+      for (let i = 0; i < 6; i++) { const id = await page.evaluate(() => Plan.nextCase().id); order.push(id); await clear(id); }
+      ok(order.join() === 'case-sec,case-nw,case-db,case-pm,case-sm,case-sec2', '午後演習の一覧: 次の1題は、必須と選んだ分野を1題ずつ順に回る', order);
+      await menu();
+      ok((await page.locator('[data-case="case-sec"].pick-row').textContent()).includes('✓ クリア 83%') && (await page.locator('.case-group[data-group="sec"] .cg-count').innerText()) === '6題・クリア 2', '午後演習の一覧: クリアした演習に印と点数が付く');
+      ok((await up()).includes('支店の新設') && await opened() === 'nw', '午後演習の一覧: 進むと、案内する1題と開いておく分野が変わる', [await up(), await opened()]);
+      // 途中の演習があれば、それを先に案内する
+      await page.click('.case-group[data-group="pm"] > summary');
+      await page.click('[data-case="case-pm3"].pick-row');
+      await page.waitForSelector('.case-layout');
+      await page.locator('.case-layout .choice').first().click();
+      await page.click('.case-crumb [data-back]');
+      await page.waitForSelector('.next-up');
+      ok((await up()).includes('途中の演習') && (await up()).includes('リスクマネジメント') && (await up()).includes('続きから') && (await page.locator('[data-case="case-pm3"].pick-row').innerText()).includes('途中'), '午後演習の一覧: 途中で離れた演習があれば、いちばん上から続きを始められる', await up());
+      await page.click('.next-up');
+      ok(await page.evaluate(() => location.hash) === '#practice/case/case-pm3', '午後演習の一覧: 案内から、その演習が開く');
+      // 過去問の表: スマホでは新しい5回分だけを出し、前の回も出せる
+      await menu();
+      const cells = () => page.locator('.pp-row').first().locator('.pp-cell:visible').count();
+      ok(await cells() === 5, '午後の過去問の表: スマホでは、まず新しい5回分を出す', await cells());
+      await page.click('#pp-more');
+      ok(await cells() === 10 && await page.locator('#pp-more').count() === 0, '午後の過去問の表: 押すと10回分を出す', await cells());
     }
     await ctx.close();
   });
