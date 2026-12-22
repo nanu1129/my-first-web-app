@@ -123,6 +123,7 @@ const Trace = (() => {
   }
 
   function renderMenu() {
+    Nav.at('practice/trace', 'アルゴリズムトレース');
     $view().innerHTML = `
       <div class="crumb"><button data-back>実践トレーニング</button> › アルゴリズムトレース</div>
       <h2 class="view-title">アルゴリズムトレース</h2>
@@ -142,9 +143,13 @@ const Trace = (() => {
   }
 
   function start(id) {
-    ex = EXERCISES.find((e) => e.id === id);
+    const found = EXERCISES.find((e) => e.id === id);
+    if (!found) return false;
+    ex = found;
     idx = 0; asked = 0; correct = 0; answered = false;
+    Nav.at(`practice/trace/${id}`, `トレース ${ex.title}`);
     paint();
+    return true;
   }
 
   function paint(feedback) {
@@ -237,5 +242,5 @@ const Trace = (() => {
     document.getElementById('trace-retry').addEventListener('click', () => start(ex.id));
   }
 
-  return { renderMenu };
+  return { renderMenu, start };
 })();

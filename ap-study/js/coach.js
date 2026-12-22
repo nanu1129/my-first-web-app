@@ -49,17 +49,17 @@ const Coach = (() => {
     return Quiz.shuffle(pool.slice(0, n || 10));
   }
 
-  function startWeakDrill(partId, onBack) {
+  const startWeakDrill = (partId, onBack) => Quiz.open('weak', partId, onBack ? { backLabel: '戻る', onBack } : null);
+  Quiz.register('weak', (partId, questions) => {
     const part = partOf(partId);
-    const qs = weakQuestions(partId, 10);
-    if (!qs.length) return false;
-    Quiz.start({
+    return {
       title: `弱点ドリル: ${part.name}`,
-      questions: qs,
+      questions: questions || weakQuestions(partId, 10),
+      resume: { kind: 'weak', arg: partId },
       mode: 'practice',
       passRate: 0.8,
-      backLabel: onBack ? '戻る' : '学習マップへ',
-      onBack: onBack || App.goHome,
+      backLabel: '学習マップへ',
+      onBack: App.goHome,
       resultNote: (r) => (r.pass
         ? '弱点が少しずつ得意に変わっています。間違えた問題は間隔反復で自動的に出題されます。'
         : '間違えた問題は解説を読み、必要なら教材に戻りましょう。「間違えた問題だけ解き直す」も効果的です。'),
@@ -67,13 +67,14 @@ const Coach = (() => {
         Store.logAct('weak');
         Store.addHistory({ kind: '弱点ドリル', label: part.name, score: r.score, total: r.total, pass: r.pass });
       },
-    });
-    return true;
-  }
+    };
+  });
 
-  // 今日の復習: 忘れかけている順に最大 Plan.REVIEW_LIMIT 問を選び、分野を混ぜて出題する
+  // 今日の復習: 忘れかけている順に「今日の分」の残りを選び、分野を混ぜて出題する。
+  // 今日の分を終えたあとに開いたときは、もう1回分を続ける
   function startReview(onBack) {
-    const ids = new Set(Store.reviewQueue((AP.allQuestions || []).map((q) => q.qid), Plan.reviewLimit()));
+    const { left, limit } = Plan.compute().review;
+    const ids = new Set(Store.reviewQueue((AP.allQuestions || []).map((q) => q.qid), left || limit));
     const qs = Quiz.shuffle(AP.allQuestions.filter((q) => ids.has(q.qid)));
     if (!qs.length) return false;
     Quiz.start({
@@ -84,10 +85,14 @@ const Coach = (() => {
       backLabel: '学習マップへ',
       onBack: onBack || App.goHome,
       resultNote: (r) => (r.pass
-        ? 'よく覚えていました。正解した問題は、次の出題がぐっと先になります。'
-        : '間違えた問題は明日また出てきます。忘れる前に定着させよう。'),
+        ? '今日の復習は、ここまでで終わりです。正解した問題は、次の出題がぐっと先になります。'
+        : '今日の復習は、ここまでで終わりです。間違えた問題は明日また出てきます。'),
+      nextActions: () => {
+        const { due } = Plan.compute().review;
+        return due ? [{ label: `続けて復習する(期限の来た問題 あと${due}問)`, fn: () => startReview(onBack) }] : [];
+      },
+      onAnswer: () => Store.logAct('review'), // 途中でやめても、解いた分は今日の復習に数える
       onFinish: (r) => {
-        Store.logAct('review', r.answered);
         Store.addHistory({ kind: '間隔反復の復習', label: `今日の復習 ${r.total}問`, score: r.score, total: r.total, pass: r.pass });
       },
     });

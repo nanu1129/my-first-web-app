@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&family=M+PLUS+1+Code:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=42">
+  <link rel="stylesheet" href="style.css?v=43">
 </head>
 <body>
   <header class="site-header">
@@ -23,6 +23,7 @@
         <span class="logo-text">マナビット<small>応用情報技術者試験 対策</small></span>
       </a>
       <div class="header-tools">
+        <button class="theme-btn" id="search-btn" aria-label="検索" title="検索"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
         <div class="sync-wrap">
           <button class="theme-btn" id="sync-btn" aria-label="端末間の同期" title="端末間の同期"></button>
           <div class="sync-panel" id="sync-panel" hidden></div>
@@ -37,6 +38,7 @@
         <button class="tab" data-nav="stats"><svg class="tab-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 19v-7M11.5 19V5M17.5 19v-5M3.5 19.5h17"/></svg><span>成績</span></button>
       </nav>
     </div>
+    <div class="read-bar" id="read-bar" aria-hidden="true" hidden><i></i></div>
   </header>
 
   <main id="main">
@@ -60,6 +62,9 @@
 
     <!-- 成績 -->
     <section class="view" id="view-stats" hidden></section>
+
+    <!-- 検索 -->
+    <section class="view" id="view-search" hidden></section>
   </main>
 
   <footer class="site-footer">
@@ -109,13 +114,14 @@
   <script src="data/case-notes.js?v=1"></script>
   <!-- アプリ -->
   <script src="js/firebase-config.js?v=2"></script>
-  <script src="js/storage.js?v=13"></script>
+  <script src="js/nav.js?v=1"></script>
+  <script src="js/storage.js?v=14"></script>
   <script src="js/backup.js?v=1"></script>
   <script src="js/order.js?v=3"></script>
   <script src="js/sync.js?v=5"></script>
   <script src="js/why.js?v=3"></script>
-  <script src="js/quiz.js?v=12"></script>
-  <script src="js/coach.js?v=2"></script>
+  <script src="js/quiz.js?v=13"></script>
+  <script src="js/coach.js?v=3"></script>
   <script src="js/relate.js?v=1"></script>
   <script src="js/art.js?v=4"></script>
   <script src="js/art2.js?v=3"></script>
@@ -124,18 +130,19 @@
   <script src="js/art5.js?v=6"></script>
   <script src="js/art6.js?v=2"></script>
   <script src="js/widgets.js?v=13"></script>
-  <script src="js/plan.js?v=12"></script>
+  <script src="js/plan.js?v=13"></script>
   <script src="js/calendar.js?v=1"></script>
-  <script src="js/course.js?v=24"></script>
-  <script src="js/exam.js?v=8"></script>
-  <script src="js/cards.js?v=6"></script>
-  <script src="js/notes.js?v=1"></script>
-  <script src="js/practice.js?v=6"></script>
-  <script src="js/drill.js?v=6"></script>
-  <script src="js/trace.js?v=5"></script>
-  <script src="js/afternoon.js?v=12"></script>
-  <script src="js/pastnote.js?v=1"></script>
-  <script src="js/stats.js?v=16"></script>
-  <script src="js/app.js?v=11"></script>
+  <script src="js/course.js?v=25"></script>
+  <script src="js/exam.js?v=9"></script>
+  <script src="js/cards.js?v=7"></script>
+  <script src="js/notes.js?v=2"></script>
+  <script src="js/practice.js?v=7"></script>
+  <script src="js/drill.js?v=7"></script>
+  <script src="js/trace.js?v=6"></script>
+  <script src="js/afternoon.js?v=13"></script>
+  <script src="js/pastnote.js?v=2"></script>
+  <script src="js/search.js?v=1"></script>
+  <script src="js/stats.js?v=17"></script>
+  <script src="js/app.js?v=12"></script>
 </body>
 </html>

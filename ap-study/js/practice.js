@@ -3,6 +3,8 @@ const Practice = (() => {
   const $view = () => document.getElementById('view-practice');
 
   function renderMenu() {
+    Afternoon.leave(); // 午後演習の途中なら、続きを保存して時計を止める
+    Nav.at('practice', '実践トレーニング');
     const clearedCases = AP.cases.filter((c) => {
       const s = Store.caseState(c.id);
       return s && s.cleared;

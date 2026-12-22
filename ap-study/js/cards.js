@@ -3,6 +3,8 @@ const Cards = (() => {
   const $view = () => document.getElementById('view-cards');
   const NEW_PER_DAY = 10;   // 1日に新しく覚えるカードの上限
   const REVIEW_LIMIT = 30;  // 1日の復習カードの上限
+  let extra = 0, extraDay = ''; // 今日の分を終えたあと「続けて復習する」で足した枚数と、その日
+  const newKeys = new Set(); // いま新しく覚えているカード(復習の枚数には数えない)
   let mode = 'today';       // 'today'(今日のカード) | 'all'(すべてを順に)
   let filter = 'all';       // 'all' | partId
   let deck = [];
@@ -26,30 +28,46 @@ const Cards = (() => {
   }
   const DAY = 86400000;
 
-  // 今日のカード: 期限が来た復習カード(古い順) + 新しいカード(1日の上限まで)
-  function todayDeck(part) {
+  // 期限が来た復習カード。忘れかけている順(「まだ」のカードが先。次に、予定の間隔の何倍たったかが大きい順)
+  function dueCards(part) {
     const now = Date.now();
-    const terms = AP.terms.filter((t) => part === 'all' || t.partId === part);
-    const due = terms.filter((t) => { const s = Store.cardState(keyOf(t)); return s && s.due <= now; })
-      .sort((a, b) => Store.cardState(keyOf(a)).due - Store.cardState(keyOf(b)).due)
-      .slice(0, REVIEW_LIMIT);
-    const newLeft = Math.max(0, NEW_PER_DAY - (Store.actsToday().cardNew || 0));
-    const fresh = terms.filter((t) => !Store.cardState(keyOf(t))).slice(0, newLeft);
+    const late = (t) => {
+      const s = Store.cardState(keyOf(t));
+      return s.box ? (now - (s.at || 0)) / (Store.CARD_STEPS[Math.min(s.box, Store.CARD_STEPS.length) - 1] * DAY) : Infinity;
+    };
+    return AP.terms.filter((t) => part === 'all' || t.partId === part)
+      .filter((t) => { const s = Store.cardState(keyOf(t)); return s && s.due <= now; })
+      .map((t) => ({ t, late: late(t) })).sort((a, b) => (a.late === b.late ? 0 : b.late - a.late)).map((x) => x.t);
+  }
+  // 今日のカード: 復習カード(1日の上限から、今日すでに復習した枚数を引いた残り) + 新しいカード(1日の上限まで)
+  function todayDeck(part, more) {
+    const acts = Store.actsToday();
+    const due = dueCards(part).slice(0, Math.max(0, REVIEW_LIMIT + (more || 0) - (acts.cardRev || 0)));
+    const newLeft = Math.max(0, NEW_PER_DAY - (acts.cardNew || 0));
+    const fresh = AP.terms.filter((t) => (part === 'all' || t.partId === part) && !Store.cardState(keyOf(t))).slice(0, newLeft);
     return Quiz.shuffle(due).concat(fresh);
   }
   function todayCount() { return todayDeck('all').length; }
 
   function buildDeck() {
+    if (extraDay !== new Date().toDateString()) extra = 0; // 日付が変わったら、もとの上限に戻す
     deck = mode === 'today'
-      ? todayDeck(filter)
+      ? todayDeck(filter, extra)
       : Quiz.shuffle(AP.terms.filter((t) => filter === 'all' || t.partId === filter));
     flipped = false;
     doneInSession = 0;
   }
 
+  // 場所の名前。公式集・要点まとめを見ていたら、読み込み直してもそこへ戻る
+  const place = () => (section === 'cards' ? 'cards' : `cards/${section}`);
   function render() {
+    Nav.at(place(), '暗記');
     buildDeck();
     paint();
+  }
+  function open(sec) {
+    section = ['formulas', 'points'].includes(sec) ? sec : 'cards';
+    render();
   }
 
   function statusOf(t) {
@@ -69,6 +87,8 @@ const Cards = (() => {
   function bindTabs() {
     $view().querySelectorAll('[data-section]').forEach((b) => b.addEventListener('click', () => {
       section = b.dataset.section;
+      Nav.replace(); // 同じタブの中の切り替えなので、戻る先は増やさない
+      Nav.at(place(), '暗記');
       paint();
       window.scrollTo(0, 0);
     }));
@@ -96,6 +116,7 @@ const Cards = (() => {
     const partName = t ? (AP.parts.find((p) => p.id === t.partId) || {}).name : '';
     const st = t ? Store.cardState(keyOf(t)) : null;
     const nextDays = Store.CARD_STEPS[Math.min((st ? st.box : 0) + 1, Store.CARD_STEPS.length) - 1];
+    const restDue = t ? 0 : dueCards(filter).length;
     const cardHtml = t
       ? `
       <button class="flashcard ${flipped ? 'is-flipped' : ''}" id="flashcard" aria-label="カードをめくる">
@@ -122,10 +143,11 @@ const Cards = (() => {
       <p class="card-counter">残り ${deck.length} 枚 ・ 覚えた用語 ${known} / ${AP.terms.length}(しっかり定着 ${solid})</p>
       <p class="card-keys">キーボード: Space でめくる ・ ← まだ ・ → 覚えた</p>`
       : `<div class="cards-empty">
-           <p class="ce-title">${mode === 'today' ? (doneInSession ? '今日のカードは完了!' : '今日のカードはありません') : 'すべてのカードを確認しました'}</p>
+           <p class="ce-title">${mode === 'today' ? (doneInSession || Store.actsToday().cards ? '今日のカードは完了!' : '今日のカードはありません') : 'すべてのカードを確認しました'}</p>
            <p>${mode === 'today'
              ? '覚えたカードは、忘れかけた頃(1日後 → 3日後 → 7日後 …)にまた出てきます。新しいカードは1日10枚ずつ増えます。'
              : 'おつかれさま。「今日のカード」に戻ると、忘れかけたカードから復習できます。'}</p>
+           ${mode === 'today' && restDue ? `<button class="btn btn-primary" id="cards-more">続けて復習する(期限の来たカード あと${restDue}枚)</button>` : ''}
            ${mode === 'today' ? '<button class="btn btn-ghost" id="cards-all">すべてのカードを順に見る</button>' : '<button class="btn btn-ghost" id="cards-today">今日のカードに戻る</button>'}
          </div>`;
 
@@ -153,7 +175,7 @@ const Cards = (() => {
         ? '意味(説明)を見て、当てはまる用語を思い出してから、めくって確認します。本番の「〜はどれか」という問われ方に近い練習です。'
         : '用語を見て意味を思い出してから、めくって確認します。'}「覚えた」カードは忘れかけた頃に、「まだ」のカードはすぐにもう一度出てきます。</p>
       <div class="seg-tabs" role="tablist">
-        <button class="seg-tab ${mode === 'today' ? 'is-active' : ''}" data-mode="today" role="tab" aria-selected="${mode === 'today'}">今日のカード(${todayDeck(filter).length}枚)</button>
+        <button class="seg-tab ${mode === 'today' ? 'is-active' : ''}" data-mode="today" role="tab" aria-selected="${mode === 'today'}">今日のカード(${todayDeck(filter, extra).length}枚)</button>
         <button class="seg-tab ${mode === 'all' ? 'is-active' : ''}" data-mode="all" role="tab" aria-selected="${mode === 'all'}">すべてを順に見る</button>
       </div>
       <div class="dir-row" role="group" aria-label="出題の向き">
@@ -174,6 +196,12 @@ const Cards = (() => {
     });
     $view().querySelectorAll('[data-mode]').forEach((c) => {
       c.addEventListener('click', () => { mode = c.dataset.mode; render(); });
+    });
+    const moreBtn = document.getElementById('cards-more');
+    if (moreBtn) moreBtn.addEventListener('click', () => {
+      extra = Math.max(REVIEW_LIMIT, Store.actsToday().cardRev || 0);
+      extraDay = new Date().toDateString();
+      render();
     });
     const allBtn = document.getElementById('cards-all');
     if (allBtn) allBtn.addEventListener('click', () => { mode = 'all'; render(); });
@@ -199,7 +227,8 @@ const Cards = (() => {
     if (!t) return;
     const isNew = !Store.cardState(keyOf(t));
     Store.cardReview(keyOf(t), known);
-    if (isNew) Store.logAct('cardNew');
+    if (isNew) { Store.logAct('cardNew'); newKeys.add(keyOf(t)); }
+    else if (known && !newKeys.has(keyOf(t))) Store.logAct('cardRev'); // 今日の復習の枚数(「まだ」は、覚えたときに数える)
     Store.logAct('cards');
     deck.shift();
     if (!known) deck.push(t); // 「まだ」は、ほかのカードのあとでもう一度
@@ -216,5 +245,5 @@ const Cards = (() => {
     if (e.key === ' ') { e.preventDefault(); flip(); } else if (e.key === 'ArrowLeft') mark(false); else if (e.key === 'ArrowRight') mark(true);
   });
 
-  return { render, todayCount, maskDef };
+  return { render, open, todayCount, maskDef };
 })();

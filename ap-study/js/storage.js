@@ -557,12 +557,15 @@ const Store = (() => {
       d.srs[qid] = { reps: 0, interval: 1, due: Date.now() + DAY };
       save();
     },
-    // 今日の復習キュー: 期限切れが古い順(忘れかけている順)に最大 limit 問
+    // 今日の復習キュー: 忘れかけている順に最大 limit 問。
+    // 「忘れかけ」は、前に解いてからの日数が、予定の間隔の何倍たったかで比べる(1日後の予定が2日たった問題は、
+    // 16日後の予定が18日たった問題より忘れている)。全部は解ききれない日でも、忘れそうな問題を先に救える
     reviewQueue(qids, limit) {
       const d = load();
       const now = Date.now();
+      const late = (s) => { const span = (s.interval || 1) * DAY; return (now - (s.due - span)) / span; };
       return qids.filter((id) => d.srs[id] && d.srs[id].due <= now)
-        .sort((x, y) => d.srs[x].due - d.srs[y].due)
+        .sort((x, y) => late(d.srs[y]) - late(d.srs[x]))
         .slice(0, limit || qids.length);
     },
     srsState(qid) { return load().srs[qid] || null; },
@@ -625,6 +628,16 @@ const Store = (() => {
       save();
     },
     reasonCounts() { return sumBucket('reasons'); },
+
+    // --- 教材の読みかけの位置(端末間でも同期する) ---
+    // 読んでいた節の番号(0から数える)。最後まで読んだら節の数。記録がなければ null
+    readPos(unitId) {
+      const v = this.pref(`read:${unitId}`, null);
+      return Number.isInteger(v) ? v : null;
+    },
+    setReadPos(unitId, pos) {
+      if (pos !== this.readPos(unitId)) this.setPref(`read:${unitId}`, pos);
+    },
 
     // --- 設定 ---
     pref(key, def) {

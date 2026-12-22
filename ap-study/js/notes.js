@@ -131,5 +131,5 @@ const Notes = (() => {
     if (pr) pr.addEventListener('click', () => window.print());
   }
 
-  return { formulasHtml, pointsHtml, bind, FORMULAS };
+  return { FORMULAS, formulasHtml, pointsHtml, bind, FORMULAS };
 })();

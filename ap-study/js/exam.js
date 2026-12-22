@@ -15,6 +15,7 @@ const Exam = (() => {
   };
 
   function render() {
+    Nav.at('exam', '模擬試験');
     const total = AP.allQuestions.length;
     // 中断した模試(この端末に保存)。教材の更新で問題が合わなくなったものは、再開できないので片づける
     const saved = Quiz.loadMock();

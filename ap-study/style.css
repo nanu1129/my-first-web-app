@@ -100,6 +100,10 @@ h1, h2, h3, .logo-text { font-family: var(--font-display); }
 :where(button, input, select):focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .ic { width: 1em; height: 1em; vertical-align: -0.12em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
+/* 教材を読んでいるとき、ヘッダの下の線に重ねて出す「いまどのあたりか」の帯 */
+.read-bar { position: absolute; left: 0; right: 0; bottom: -2px; height: 3px; pointer-events: none; }
+.read-bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 0 3px 3px 0; }
+
 /* ---------- ヘッダ ---------- */
 .site-header {
   position: sticky; top: 0; z-index: 20;
@@ -136,6 +140,9 @@ h1, h2, h3, .logo-text { font-family: var(--font-display); }
 }
 .theme-btn:hover { color: var(--ink); background: var(--hover-tint); }
 .theme-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* 幅の狭いスマホ: ヘッダが2段にならないように、サイト名の下の説明を省く */
+@media (max-width: 350px) { .logo-text small { display: none; } }
 
 /* ---------- 端末間同期 ---------- */
 .header-tools { display: flex; align-items: center; gap: 8px; }
@@ -397,6 +404,20 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
   display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
 }
 .lesson-cta p { font-size: 12.5px; color: var(--ink-2); }
+/* 前回の続きへの案内 */
+.read-box {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
+  background: var(--accent-soft); border-radius: 11px; padding: 10px 14px; margin: 14px 0; font-size: 13px; line-height: 1.7;
+}
+.read-box .btn-mini { margin-left: auto; background: var(--surface); }
+.read-box .btn-mini:hover { background: var(--accent); }
+.read-tag { display: inline-block; font-size: 10.5px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 8px; margin-left: 4px; }
+/* 前後のユニットへ */
+.lesson-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 22px; }
+.lesson-pager button { display: flex; flex-direction: column; text-align: left; border: 1px solid var(--line); border-radius: 11px; padding: 10px 14px; font-size: 13px; font-weight: 700; line-height: 1.6; }
+.lesson-pager button:hover { border-color: var(--accent); background: var(--hover-tint); }
+.lesson-pager small { display: block; font-size: 11px; font-weight: 500; color: var(--ink-3); }
+.lesson-pager .lp-next { align-items: flex-end; text-align: right; }
 
 /* ---------- クイズ ---------- */
 .quiz-shell { max-width: 680px; margin: 0 auto; }
@@ -869,22 +890,40 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
   padding: 11px 18px; box-shadow: var(--shadow);
 }
 .search-input:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
-.search-results {
-  margin-top: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow-raised); padding: 8px; max-height: 60vh; overflow-y: auto;
-}
-.search-head { font-size: 11px; font-weight: 700; color: var(--ink-3); letter-spacing: .06em; margin: 6px 8px 4px; }
+.search-open { display: flex; align-items: center; gap: 9px; text-align: left; color: var(--ink-3); }
+.search-open:hover { border-color: var(--accent); }
+.search-open .ic { flex: none; font-size: 16px; }
+#view-search > * { max-width: 820px; margin-left: auto; margin-right: auto; }
+.sr-start { font-size: 13px; color: var(--ink-2); line-height: 1.8; }
+.sr-start .chip-row { margin-top: 12px; }
+.sr-count { font-size: 12px; color: var(--ink-3); margin: 0 4px 10px; line-height: 1.7; }
+.sr-group { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; margin-bottom: 12px; }
+.sr-group.is-exact { background: var(--accent-soft); border-color: transparent; }
+.sr-group > :first-child, .search-head + .search-term { border-top: 0; }
+.sr-quiz { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px 12px 18px; }
+.sr-quiz-main { font-size: 13.5px; line-height: 1.6; }
+.sr-quiz-main small { display: block; font-size: 11.5px; color: var(--ink-3); }
+.sr-quiz .btn-mini { margin-left: 0; flex: none; padding: 8px 14px; }
+.sr-more { display: block; width: 100%; padding: 9px; font-size: 12.5px; font-weight: 700; color: var(--accent); border-radius: 9px; }
+.sr-more:hover { background: var(--hover-tint); }
+.sr-formula pre { margin: 4px 0; font-family: var(--font-mono); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.search-term.sr-formula b { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sr-formula .btn-mini { margin-left: 0; flex: none; }
+.sr-formula .sr-ex { display: block; }
+.search-head { font-size: 11.5px; font-weight: 700; color: var(--ink-3); letter-spacing: .06em; margin: 6px 10px 4px; }
+.search-head span { margin-left: 6px; font-weight: 500; }
 .search-hit {
   display: block; width: 100%; text-align: left; padding: 9px 10px; border-radius: 9px;
 }
 .search-hit:hover { background: var(--hover-tint); }
-.sh-where { display: block; font-size: 11.5px; font-weight: 700; color: var(--accent); }
+.sh-where { display: block; font-size: 11px; color: var(--ink-3); }
+.sh-head { display: block; font-size: 13.5px; font-weight: 700; line-height: 1.6; color: var(--accent); }
 .sh-text { display: block; font-size: 12.5px; color: var(--ink-2); line-height: 1.7; }
 .search-term { padding: 8px 10px; font-size: 12.5px; line-height: 1.7; border-top: 1px dashed var(--line); }
 .search-term b { display: block; font-size: 13px; }
 .search-term span { color: var(--ink-2); }
 .search-empty { padding: 10px; font-size: 12.5px; color: var(--ink-3); }
-.search-results mark { background: var(--gold-soft); color: inherit; border-radius: 3px; padding: 0 1px; }
+#search-results mark { background: color-mix(in srgb, var(--gold) 26%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
 .lesson-section.is-found { animation: found 2.4s ease-out; border-radius: 10px; }
 @keyframes found { 0%, 40% { background: var(--gold-soft); } 100% { background: transparent; } }
 
@@ -1248,7 +1287,7 @@ details.part-card[open] .part-chevron { transform: rotate(-135deg); margin-top: 
 .toc-label { font-size: 11.5px; font-weight: 900; color: var(--ink-3); letter-spacing: .06em; margin-bottom: 6px; }
 .lesson-toc ol { margin: 0; padding-left: 1.4em; display: grid; gap: 2px; }
 .lesson-toc li { font-size: 13px; color: var(--ink-3); }
-.lesson-toc button { color: var(--accent); font-weight: 700; text-align: left; padding: 2px 0; font-size: 13px; }
+.lesson-toc button { color: var(--accent); font-weight: 700; text-align: left; padding: 2px 0; font-size: 13px; vertical-align: top; }
 .lesson-toc button:hover { text-decoration: underline; }
 .lesson-summary { margin: 22px 0 4px; border: 1.5px solid var(--accent); border-radius: 11px; background: var(--accent-soft); }
 .lesson-summary > summary { cursor: pointer; padding: 11px 16px; font-size: 13.5px; font-weight: 700; color: var(--accent); list-style: none; }
@@ -1851,6 +1890,19 @@ button.pf-chip:hover { border-color: var(--accent); }
 .exam-resume .btn-row { gap: 14px; }
 .exam-resume .btn { padding: 10px 18px; font-size: 13.5px; }
 .exam-resume .btn-text { color: var(--ink-2); }
+
+/* 途中でやめた問題(ホーム)と、続きから始めたときの知らせ */
+.resume-box { background: var(--surface); border: 1.5px solid var(--accent); border-radius: var(--radius); padding: 12px 16px 6px; margin-bottom: 14px; }
+.resume-title { font-size: 12.5px; font-weight: 700; color: var(--accent); }
+.resume-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; }
+.resume-row + .resume-row { border-top: 1px dashed var(--line); }
+.resume-main { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.6; }
+.resume-main small { display: block; font-size: 11.5px; color: var(--ink-3); }
+.resume-row .btn-mini { margin-left: 0; flex: none; padding: 8px 14px; }
+.resume-drop { flex: none; width: 32px; height: 32px; border-radius: 8px; font-size: 16px; line-height: 1; color: var(--ink-3); }
+.resume-drop:hover { color: var(--ng); background: var(--ng-soft); }
+.quiz-resumed { font-size: 12.5px; color: var(--ink-2); background: var(--accent-soft); border-radius: 10px; padding: 7px 12px; margin-bottom: 12px; line-height: 1.7; }
+.quiz-resumed .btn-text { margin-left: 8px; }
 .exam-stale { font-size: 12.5px; color: var(--ink-2); background: var(--surface-2); border-radius: 10px; padding: 10px 14px; margin-bottom: 18px; }
 .cbt-discard { margin-top: 14px; }
 

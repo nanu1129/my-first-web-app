@@ -1,26 +1,31 @@
 // 画面遷移と初期化
 const App = (() => {
-  const VIEWS = ['home', 'lesson', 'quiz', 'practice', 'exam', 'cards', 'stats'];
+  const VIEWS = ['home', 'lesson', 'quiz', 'practice', 'exam', 'cards', 'stats', 'search'];
   // ナビタブに対応する画面(lesson/quiz は home 配下の扱い)
-  const NAV_OF = { home: 'home', lesson: 'home', quiz: null, practice: 'practice', exam: 'exam', cards: 'cards', stats: 'stats' };
+  const NAV_OF = { home: 'home', lesson: 'home', quiz: null, practice: 'practice', exam: 'exam', cards: 'cards', stats: 'stats', search: null };
 
   let currentView = 'home';
 
   function show(view) {
     // クイズや模試の途中で別の画面へ移るときは、時計を止める(模試は進み具合を保存する)
     if (view !== 'quiz') Quiz.leave();
+    if (view !== 'practice') Afternoon.leave();
+    if (view !== 'lesson') Course.leaveLesson();
     currentView = view;
     VIEWS.forEach((v) => {
       document.getElementById(`view-${v}`).hidden = v !== view;
     });
     const nav = NAV_OF[view];
     document.querySelectorAll('#main-nav .tab').forEach((t) => {
-      t.classList.toggle('is-active', !!nav && t.dataset.nav === nav);
+      const on = !!nav && t.dataset.nav === nav;
+      t.classList.toggle('is-active', on);
+      if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
     });
     window.scrollTo(0, 0);
   }
 
   function goHome() {
+    Nav.at('');
     Course.renderHome();
     show('home');
   }
@@ -33,6 +38,29 @@ const App = (() => {
     if (nav === 'stats') { Stats.render(); show('stats'); return; }
   }
 
+  // 場所(URLの # のあと)から画面を開く。戻る・進む・再読み込みのときに Nav が呼ぶ。開けない場所ならホームを出す
+  function open(place, data) {
+    const [top, a, b] = place.split('/');
+    if (top === 'lesson' && Course.has(a)) { Course.openLesson(a); return; }
+    if (top === 'practice') {
+      navigate('practice');
+      if (a === 'drill') Drill.render(b);
+      else if (a === 'trace') { if (!b || !Trace.start(b)) Trace.renderMenu(); }
+      else if (a === 'case' && AP.cases.some((c) => c.id === b)) Afternoon.start(b);
+      else if (a === 'case' || a === 'cases') Afternoon.renderMenu();
+      return;
+    }
+    if (top === 'cards') { Cards.open(a); show('cards'); return; }
+    if (top === 'stats' && a === 'note') { navigate('stats'); PastNote.open(b); return; }
+    if (top === 'exam' || top === 'stats') { navigate(top); return; }
+    if (top === 'search') { Search.open(place.slice('search/'.length)); return; }
+    if (top === 'quiz') {
+      if (Quiz.reopen(data)) return;
+      if (/^mock/.test(data || '')) { navigate('exam'); return; } // 中断した模試は、模試の画面から再開する
+    }
+    goHome();
+  }
+
   // テーマ切替(マナビットDS: data-theme。無指定はOS設定に追従)
   function initTheme() {
     const btn = document.getElementById('theme-toggle');
@@ -42,7 +70,12 @@ const App = (() => {
       const t = document.documentElement.dataset.theme;
       return t ? t === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
     };
-    const paint = () => { btn.innerHTML = isDark() ? SUN : MOON; };
+    const paint = () => {
+      btn.innerHTML = isDark() ? SUN : MOON;
+      // スマホの画面の上端(時刻が出る帯)の色も、画面の色に合わせる
+      document.querySelector('meta[name="theme-color"]').content = isDark() ? '#1F1E25' : '#FAF9F6';
+    };
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint);
     const saved = localStorage.getItem('ap-theme');
     if (saved) document.documentElement.dataset.theme = saved;
     btn.addEventListener('click', () => {
@@ -82,6 +115,7 @@ const App = (() => {
       goHome();
     });
     // 端末間同期(未設定なら何もしない)
+    document.getElementById('search-btn').addEventListener('click', () => Search.open('', true));
     const syncBtn = document.getElementById('sync-btn');
     if (syncBtn) {
       syncBtn.addEventListener('click', (e) => { e.stopPropagation(); Sync.togglePanel(); });
@@ -105,7 +139,7 @@ const App = (() => {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
 
-    goHome();
+    Nav.start(open);
   }
 
   // キーボード操作: 1〜4キーで選択肢を選ぶ / Enterキーで「次へ」「選択肢を見る」

@@ -7,6 +7,7 @@ const Course = (() => {
   const IC = {
     check: '<svg class="ic" viewBox="0 0 24 24"><path d="M5 13l4 4 10-11"/></svg>',
     lock: '<svg class="ic" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+    search: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
   };
 
   function esc(s) {
@@ -39,6 +40,7 @@ const Course = (() => {
   let replanMsg = '';          // 計画を立て直した直後の知らせ
 
   function renderHome() {
+    saveReading();
     const p = Plan.compute();
     const allUnits = AP.parts.reduce((n, x) => n + lessonsOf(x.id).length, 0);
     const doneUnits = AP.parts.reduce((n, x) => n + partProgress(x.id).done, 0);
@@ -55,14 +57,13 @@ const Course = (() => {
       ${isNew ? renderIntro() : ''}
       <div class="home-grid">
       <div class="home-main">
+      ${renderResume()}
       ${renderToday(p)}
       ${renderDailyStrip()}
       </div>
       <div class="home-side">
       <div class="search-box">
-        <input type="search" id="home-search" class="search-input" placeholder="教材・用語を検索(例: RAID、クリティカルパス、正規化)"
-          aria-label="教材と用語を検索" autocomplete="off">
-        <div id="search-results" class="search-results" hidden></div>
+        <button class="search-input search-open" id="home-search">${IC.search}<span>教材・用語・公式・問題を検索</span></button>
       </div>
       <div class="map-head">
         <h2 class="map-title">学習マップ</h2>
@@ -78,6 +79,16 @@ const Course = (() => {
       </div>`;
 
     // イベント
+    $home().querySelectorAll('[data-resume]').forEach((b) => b.addEventListener('click', () => {
+      const id = b.dataset.resume;
+      if (b.dataset.kind === 'quiz') { if (!Quiz.resumePartial(id)) renderHome(); return; }
+      App.navigate('practice');
+      Afternoon.start(id);
+    }));
+    $home().querySelectorAll('[data-resume-drop]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.kind === 'quiz') Quiz.dropPartial(b.dataset.resumeDrop); else Afternoon.drop(b.dataset.resumeDrop);
+      renderHome();
+    }));
     $home().querySelectorAll('.uc-unit').forEach((b) => {
       b.addEventListener('click', () => openLesson(b.dataset.unit));
     });
@@ -169,15 +180,29 @@ const Course = (() => {
     if (studyTime) studyTime.addEventListener('change', () => { Cal.setStudyTime(studyTime.value); renderHome(); });
     const startBtn = document.getElementById('today-start');
     if (startBtn) startBtn.addEventListener('click', () => runTask(startBtn.dataset.act, startBtn.dataset.id));
-    const search = document.getElementById('home-search');
-    if (search) {
-      let t = null;
-      search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => renderSearch(search.value), 120); });
-      search.addEventListener('keydown', (e) => { if (e.key === 'Escape') { search.value = ''; renderSearch(''); } });
-    }
+    document.getElementById('home-search').addEventListener('click', () => Search.open('', true));
     $home().querySelectorAll('.task-row').forEach((row) => {
       row.addEventListener('click', () => runTask(row.dataset.act, row.dataset.id));
     });
+  }
+
+  // 途中でやめた問題(一問一答・演習・午後演習)。1問でも答えて離れると、ここから続きを始められる
+  function renderResume() {
+    const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    const items = Quiz.partials().map((x) => ({ kind: 'quiz', id: x.id, at: x.at, title: x.title, sub: `${x.total}問中 ${x.answered}問まで解答` }))
+      .concat(Afternoon.partials().map((x) => ({ kind: 'case', id: x.id, at: x.at, title: `午後演習: ${x.c.title}`, sub: `設問${x.qIdx + 1} / ${x.c.questions.length}` })))
+      .sort((a, b) => b.at - a.at).slice(0, 3);
+    if (!items.length) return '';
+    return `
+      <section class="resume-box" id="resume-box">
+        <h2 class="resume-title">途中でやめた問題</h2>
+        ${items.map((x) => `
+          <div class="resume-row">
+            <span class="resume-main"><b>${esc(x.title)}</b><small>${x.sub} ・ ${when(x.at)}</small></span>
+            <button class="btn-mini" data-resume="${esc(x.id)}" data-kind="${x.kind}">続きから</button>
+            <button class="resume-drop" data-resume-drop="${esc(x.id)}" data-kind="${x.kind}" aria-label="${esc(x.title)}を一覧から消す">×</button>
+          </div>`).join('')}
+      </section>`;
   }
 
   // はじめての人向けの使い方(学習を始めると表示しない)
@@ -531,67 +556,6 @@ const Course = (() => {
       </details>`;
   }
 
-  // ---------- 検索(教材の節と用語) ----------
-  const norm = (s) => String(s || '').normalize('NFKC').toLowerCase();
-
-  function snippet(text, q) {
-    const t = String(text).replace(/\n+/g, ' ');
-    const i = norm(t).indexOf(q);
-    const from = Math.max(0, i - 24);
-    const part = t.slice(from, from + 90);
-    return (from > 0 ? '…' : '') + part + (from + 90 < t.length ? '…' : '');
-  }
-  function mark(text, q) {
-    const s = esc(text);
-    const i = norm(text).indexOf(q);
-    if (i < 0 || !q) return s;
-    // NFKC で長さが変わらない範囲(通常の日本語・英数字)でハイライトする
-    const raw = String(text);
-    return esc(raw.slice(0, i)) + '<mark>' + esc(raw.slice(i, i + q.length)) + '</mark>' + esc(raw.slice(i + q.length));
-  }
-
-  function renderSearch(value) {
-    const box = document.getElementById('search-results');
-    if (!box) return;
-    const q = norm(value).trim();
-    if (!q) { box.hidden = true; box.innerHTML = ''; return; }
-    const lessonHits = [];
-    AP.lessons.forEach((l) => l.units.forEach((u) => u.sections.forEach((sec) => {
-      const pts = (sec.points || []).join(' / ');
-      const inH = norm(sec.h).includes(q), inBody = norm(sec.body).includes(q), inPts = norm(pts).includes(q);
-      if (inH || inBody || inPts) {
-        // 見出しは場所の表示に出すので、抜粋は本文 → POINT の順で一致箇所の周辺を使う
-        const src = inBody ? sec.body : (inPts ? pts : sec.body);
-        lessonHits.push({ u, sec, part: partOf(l.partId), text: snippet(src, q), score: (inH ? 2 : 0) + (inBody ? 1 : 0) });
-      }
-    })));
-    lessonHits.sort((a, b) => b.score - a.score); // 見出しに含む節を先に
-    const termHits = AP.terms.filter((t) => norm(t.term).includes(q) || norm(t.def).includes(q))
-      .sort((a, b) => (norm(b.term).includes(q)) - (norm(a.term).includes(q)));
-    if (!lessonHits.length && !termHits.length) {
-      box.hidden = false;
-      box.innerHTML = '<p class="search-empty">見つかりませんでした。別の言葉で探してみよう。</p>';
-      return;
-    }
-    box.hidden = false;
-    box.innerHTML = `
-      ${lessonHits.length ? `<p class="search-head">教材(${lessonHits.length}件)</p>
-        ${lessonHits.slice(0, 8).map((h, i) => `
-          <button class="search-hit" data-hit="${i}">
-            <span class="sh-where">${esc(h.part.name)} › ${esc(h.u.title)} › ${mark(h.sec.h, q)}</span>
-            <span class="sh-text">${mark(h.text, q)}</span>
-          </button>`).join('')}` : ''}
-      ${termHits.length ? `<p class="search-head">用語(${termHits.length}件)</p>
-        ${termHits.slice(0, 6).map((t) => `
-          <div class="search-term"><b>${mark(t.term, q)}</b><span>${mark(t.def, q)}</span></div>`).join('')}` : ''}`;
-    box.querySelectorAll('[data-hit]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const h = lessonHits[Number(b.dataset.hit)];
-        openLesson(h.u.id, h.u.sections.indexOf(h.sec));
-      });
-    });
-  }
-
   // 目標セレクタ(10/20/30/50)のうち推奨値に最も近いもの
   function nearestGoal(n) {
     return [10, 20, 30, 50].reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a));
@@ -655,15 +619,16 @@ const Course = (() => {
       const cleared = Store.isUnitCleared(u.id);
       const isNext = nextUnit && nextUnit.id === u.id;
       const st = Store.unitState(u.id);
+      const pos = cleared ? null : Store.readPos(u.id);
       return `
         <button class="unit-row ${cleared ? 'is-done' : ''} ${isNext ? 'is-next' : ''}" data-unit="${u.id}">
           <span class="unit-badge">${cleared ? IC.check : i + 1}</span>
           <span class="unit-row-main">
-            <span class="unit-row-title">${esc(u.title)}</span><br>
+            <span class="unit-row-title">${esc(u.title)}</span>${pos === null ? '' : ` <span class="read-tag">${pos < u.sections.length ? '読みかけ' : '読了・テスト前'}</span>`}<br>
             <span class="unit-row-sub">${Order.active() && Order.sectionOf(u.id) ? `<span class="udemy-tag">Udemy §${Order.sectionOf(u.id).no}</span>` : ''}教材 約${u.minutes}分 + 一問一答${u.checks.length}問${
               st && !cleared ? ` ・ 前回 ${st.best}/${st.total}` : ''}</span>
           </span>
-          <span class="unit-row-cta">${cleared ? '完了・復習する' : isNext ? '学習する →' : ''}</span>
+          <span class="unit-row-cta">${cleared ? '完了・復習する' : pos !== null ? '続きから →' : isNext ? '学習する →' : ''}</span>
         </button>`;
     }).join('');
 
@@ -733,20 +698,80 @@ const Course = (() => {
   }
 
   // secIdx を渡すと、その節まで移動して少しの間ハイライトする(検索結果や「教材で確認」から開いたとき)
+  // ---------- 読みかけの位置 ----------
+  // 教材から離れるとき(別の画面へ・アプリを閉じる)に、読んでいた節を記録し、次に開いたときに続きから読めるようにする
+  // { id, end: 節の数, sec: 記録する節(まだ読み進めていなければ null), at: いま画面の上のほうにある節, last: 最後のボタンが見えている }
+  let reading = null;
+  let readTimer = null;
+  function saveReading() {
+    if (reading && reading.sec !== null) Store.setReadPos(reading.id, reading.sec);
+  }
+  function leaveLesson() {
+    saveReading();
+    reading = null;
+    clearTimeout(readTimer);
+    document.getElementById('read-bar').hidden = true;
+  }
+  // その節に少しとどまったら「読んでいる」とみなす(流し見で通り過ぎただけの節は数えない)
+  function readingAt(change) {
+    clearTimeout(readTimer);
+    if (!reading) return;
+    Object.assign(reading, change);
+    const pos = reading.last ? reading.end : reading.at;
+    if (pos === 0 || reading.sec === reading.end) return;
+    readTimer = setTimeout(() => { if (reading) reading.sec = pos; }, 1200);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveReading(); });
+  window.addEventListener('pagehide', saveReading);
+  // 画面の上の細い帯: 教材全体のうち、いまどのあたりか
+  let barTick = false;
+  window.addEventListener('scroll', () => {
+    const bar = document.getElementById('read-bar');
+    if (bar.hidden || barTick) return;
+    barTick = true;
+    requestAnimationFrame(() => { barTick = false; paintReadBar(bar); });
+  }, { passive: true });
+  function paintReadBar(bar) {
+    const paper = $lesson().querySelector('.lesson-paper');
+    if (!paper) return;
+    const r = paper.getBoundingClientRect(), room = r.height - window.innerHeight;
+    bar.firstElementChild.style.width = `${room > 0 ? Math.min(100, Math.max(0, (-r.top / room) * 100)) : 0}%`;
+  }
+
+  // 節へ移動して、しばらく目印を付ける
+  function jumpTo(i) {
+    const sec = $lesson().querySelector(`#sec-${i}`);
+    if (!sec) return;
+    sec.classList.add('is-found');
+    window.scrollTo(0, sec.getBoundingClientRect().top + window.scrollY - 80);
+    setTimeout(() => sec.classList.remove('is-found'), 2400);
+  }
+
+  // 前回の続きへの案内(教材の先頭に出す)
+  function renderContinue(unit, half, cleared) {
+    const pos = Store.readPos(unit.id), n = unit.sections.length;
+    if (half) return `<div class="read-box"><span>確認テストを ${half.answered}問目まで解いています</span><button class="btn-mini" data-check>続き(${half.answered + 1}問目)へ →</button></div>`;
+    if (pos === null || (pos >= n && cleared)) return '';
+    if (pos >= n) return '<div class="read-box"><span>前回、最後まで読みました</span><button class="btn-mini" data-check>確認テストへ →</button></div>';
+    return `<div class="read-box"><span>前回は「${esc(unit.sections[pos].h)}」まで読みました</span><button class="btn-mini" id="read-resume" data-pos="${pos}">続きから読む →</button></div>`;
+  }
+
+  // 前後のユニット(学習する順)
+  function renderPager(unit) {
+    const all = Order.units(), i = all.findIndex((u) => u.id === unit.id);
+    const link = (u, cls, label) => (u ? `<button class="${cls}" data-unit="${u.id}"><small>${label}</small><span>${esc(u.title)}</span></button>` : '<span></span>');
+    return `<nav class="lesson-pager" aria-label="前後のユニット">${link(all[i - 1], 'lp-prev', '← 前のユニット')}${link(all[i + 1], 'lp-next', '次のユニット →')}</nav>`;
+  }
+
   function openLesson(unitId, secIdx) {
     const found = findUnit(unitId);
     if (!found) return;
-    if (Number.isInteger(secIdx)) {
-      setTimeout(() => {
-        const sec = document.querySelector(`#view-lesson #sec-${secIdx}`);
-        if (!sec) return;
-        sec.classList.add('is-found');
-        window.scrollTo(0, sec.getBoundingClientRect().top + window.scrollY - 80);
-        setTimeout(() => sec.classList.remove('is-found'), 2400);
-      }, 0);
-    }
+    leaveLesson(); // 別のユニットを読んでいたら、その位置を記録しておく
+    if (Number.isInteger(secIdx)) setTimeout(() => jumpTo(secIdx), 0);
     const { unit, part } = found;
     const cleared = Store.isUnitCleared(unit.id);
+    const half = Quiz.partials().find((x) => x.id === `check:${unit.id}` && x.answered < x.total); // 途中の確認テスト
+    Nav.at(`lesson/${unit.id}`, unit.title);
 
     // 広い画面(PC)では、左に目次(読んでいる節に印が付く)、右に本文を並べる。狭い画面では目次は本文の中にだけ出す
     $lesson().innerHTML = `
@@ -756,13 +781,14 @@ const Course = (() => {
         <p class="ls-part">${esc(part.name)}</p>
         <p class="ls-title">${esc(unit.title)}</p>
         <ol class="ls-toc">${unit.sections.map((sec, i) => `<li><button data-sec="${i}">${esc(sec.h)}</button></li>`).join('')}</ol>
-        <button class="btn btn-primary ls-check" data-check>確認テストへ →</button>
+        <button class="btn btn-primary ls-check" data-check>${half ? `テストの続き(${half.answered + 1}問目)へ →` : '確認テストへ →'}</button>
         <p class="ls-meta">読了目安 約${unit.minutes}分 ・ ${unit.checks.length}問</p>
       </aside>
       <article class="lesson-paper">
         <span class="lesson-part-tag">${esc(part.name)}</span>
         <h2 class="lesson-title">${esc(unit.title)}</h2>
         <p class="lesson-meta">読了目安 約${unit.minutes}分 ・ 確認テスト ${unit.checks.length}問(80%で合格)${cleared ? ' ・ 完了済み' : ''}</p>
+        ${Number.isInteger(secIdx) ? '' : renderContinue(unit, half, cleared)}
         ${unit.story ? `<div class="story-box"><p><span class="sb-label">たとえると…</span>${esc(unit.story)}</p></div>` : ''}
         ${Order.active() && Order.sectionOf(unit.id) ? `
         <div class="udemy-banner">
@@ -777,8 +803,9 @@ const Course = (() => {
         ${renderSummary(unit)}
         <div class="lesson-cta">
           <p>読み終えたら、一問一答で理解をチェックしましょう。<br>${Math.ceil(unit.checks.length * (AP.PASS_RATE))}問以上の正解でユニット完了です。</p>
-          <button class="btn btn-primary" id="lesson-to-check">確認テストへ →</button>
+          <button class="btn btn-primary" id="lesson-to-check" data-check>${half ? `確認テストの続き(${half.answered + 1}問目)へ →` : '確認テストへ →'}</button>
         </div>
+        ${renderPager(unit)}
       </article>
       </div>`;
 
@@ -789,18 +816,25 @@ const Course = (() => {
         if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 80, behavior: 'smooth' });
       });
     });
-    document.getElementById('lesson-to-check').addEventListener('click', () => startCheck(unit, part));
-    $lesson().querySelector('.lesson-side [data-check]').addEventListener('click', () => startCheck(unit, part));
+    $lesson().querySelectorAll('[data-check]').forEach((b) => b.addEventListener('click', () => startCheck(unit)));
+    const resume = document.getElementById('read-resume');
+    if (resume) resume.addEventListener('click', () => jumpTo(Number(resume.dataset.pos)));
+    $lesson().querySelectorAll('.lesson-pager [data-unit]').forEach((b) => b.addEventListener('click', () => openLesson(b.dataset.unit)));
     ArtPlayer.init($lesson());
     Widgets.init($lesson());
     App.show('lesson');
     window.scrollTo(0, 0);
     markWideTables($lesson());
+    // 検索や「教材で確認」から節を指定して開いたときは、調べものなので、読みかけの位置は変えない
+    if (!Number.isInteger(secIdx)) reading = { id: unit.id, end: unit.sections.length, sec: null, at: 0, last: false };
+    const bar = document.getElementById('read-bar');
+    bar.hidden = false;
+    paintReadBar(bar);
     watchSections();
   }
 
-  // 横の目次で、いま読んでいる節に印を付ける(画面の上のほうに来た節を「いま読んでいる節」とみなす)
-  let sectionSpy = null;
+  // いま読んでいる節(画面の上のほうに来た節)に、横の目次で印を付け、読みかけの位置として覚える
+  let sectionSpy = null, endSpy = null;
   function watchSections() {
     if (sectionSpy) sectionSpy.disconnect();
     sectionSpy = null;
@@ -810,12 +844,17 @@ const Course = (() => {
       b.classList.toggle('is-current', on);
       if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
     });
+    const at = (i) => { mark(i); readingAt({ at: i }); };
     mark(0);
     if (!links.length || !('IntersectionObserver' in window)) return;
     sectionSpy = new IntersectionObserver((entries) => {
-      entries.forEach((e) => { if (e.isIntersecting) mark(e.target.id.replace('sec-', '')); });
+      entries.forEach((e) => { if (e.isIntersecting) at(Number(e.target.id.replace('sec-', ''))); });
     }, { rootMargin: '-90px 0px -60% 0px' });
     $lesson().querySelectorAll('.lesson-section').forEach((s) => sectionSpy.observe(s));
+    // 最後(確認テストへのボタン)まで来たら、読み終えたとみなす
+    if (endSpy) endSpy.disconnect();
+    endSpy = new IntersectionObserver((entries) => readingAt({ last: entries[entries.length - 1].isIntersecting }));
+    endSpy.observe($lesson().querySelector('.lesson-cta'));
   }
 
   function renderTable(t) {
@@ -899,10 +938,19 @@ const Course = (() => {
   }
 
   // ---------- ユニット確認テスト ----------
-  function startCheck(unit, part) {
-    Quiz.start({
+  // 途中で離れていたら、続きの問題から始める
+  function startCheck(unit) {
+    // テストへ進んだら、読みかけの案内は要らない(不合格なら、はじめから読み直す)
+    reading = null;
+    if (Store.readPos(unit.id) !== null) Store.setReadPos(unit.id, null);
+    Quiz.open('check', unit.id);
+  }
+  Quiz.register('check', (unitId, questions) => {
+    const { unit, part } = findUnit(unitId);
+    return {
       title: `一問一答: ${unit.title}`,
-      questions: unit.checks.map((c) => Object.assign({ partId: part.id }, c)),
+      questions: questions || unit.checks.map((c) => Object.assign({ partId: part.id }, c)),
+      resume: { kind: 'check', arg: unit.id },
       mode: 'check',
       passRate: AP.PASS_RATE,
       backLabel: '学習マップへ',
@@ -927,19 +975,20 @@ const Course = (() => {
         Store.setUnitResult(unit.id, r.score, r.total, r.pass);
         Store.addHistory({ kind: '一問一答', label: unit.title, score: r.score, total: r.total, pass: r.pass });
       },
-    });
-  }
+    };
+  });
 
   // ---------- パート別 本番レベル演習 ----------
   // 本番レベル演習: 最近解いていない問題から最大20問(何度挑戦しても、同じ問題ばかりにならない)
   const PART_EXAM_MAX = 20;
-  function startPartExam(partId) {
+  const startPartExam = (partId) => Quiz.open('part', partId);
+  Quiz.register('part', (partId, questions) => {
     const part = partOf(partId);
     const pool = Quiz.shuffle(questionsOf(partId)).sort((a, b) => Store.lastSeen(a.qid) - Store.lastSeen(b.qid));
-    const qs = Quiz.shuffle(pool.slice(0, PART_EXAM_MAX));
-    Quiz.start({
+    return {
       title: `本番レベル演習: ${part.name}`,
-      questions: qs,
+      questions: questions || Quiz.shuffle(pool.slice(0, PART_EXAM_MAX)),
+      resume: { kind: 'part', arg: partId },
       mode: 'practice',
       passRate: 0.6,
       reshuffleOnRetry: true,
@@ -953,8 +1002,8 @@ const Course = (() => {
         Store.logAct('part');
         Store.addHistory({ kind: '本番レベル演習', label: part.name, score: r.score, total: r.total, pass: r.pass });
       },
-    });
-  }
+    };
+  });
 
-  return { renderHome, openLesson };
+  return { renderHome, openLesson, leaveLesson, has: (unitId) => !!findUnit(unitId) };
 })();
