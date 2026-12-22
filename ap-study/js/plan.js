@@ -9,7 +9,9 @@ const Plan = (() => {
   ];
   const DEFAULT_A = '2027-02-06'; // 後期・科目Aの初日(予約した日に変更する)
   const OLD_DEFAULT = '2027-02-21'; // 旧版の既定値(紙の試験を想定していた頃)
-  const REVIEW_LIMIT = 30; // 1回の復習で出す最大問題数
+  // 1日の復習で出す問題数の上限(基礎固め・演習期・仕上げ・科目B対策)。
+  // 仕上げ期は、忘れかけた問題を減らすほど得点につながるので多めに、科目Aのあとは科目Bの演習を優先して少なめにする
+  const REVIEW_LIMITS = [30, 30, 50, 10];
   const IPA_URL = 'https://www.ipa.go.jp/shiken/';
   const PAST_URL = 'https://www.ipa.go.jp/shiken/mondai-kaiotu/index.html'; // IPAの過去問題(問題冊子・解答例)
 
@@ -98,11 +100,11 @@ const Plan = (() => {
     return true;
   }
   // 1回の復習で出す問題数。使える時間が短い日は、復習だけで終わらないように減らす(忘れかけている順に出る)
-  function reviewLimit() {
-    const bud = budgets();
+  function reviewLimit(phaseIdx) {
+    const bud = budgets(), max = REVIEW_LIMITS[phaseIdx];
     const b = isWeekend(new Date()) ? bud.holiday : bud.weekday;
-    // 使える時間の2割ほどを復習に(1問 約0.7分)。少なくとも10問、多くても REVIEW_LIMIT 問
-    return b == null ? REVIEW_LIMIT : Math.min(REVIEW_LIMIT, Math.max(10, Math.floor((b * 0.2) / 0.7)));
+    // 使える時間を設定しているときは、その2割(仕上げ期は3割)ほどを復習に(1問 約0.7分)。少なくとも10問
+    return b == null ? max : Math.min(max, Math.max(10, Math.floor((b * (phaseIdx === 2 ? 0.3 : 0.2)) / 0.7)));
   }
   // その種類の日(平日/土日)に長い課題を入れてよいか。時間が足りない種類の日は避け、取れる日に回す。
   // どちらの日も足りない設定なら、長く取れる方の日に入れる
@@ -194,7 +196,11 @@ const Plan = (() => {
       : (unitsPerDay > 0.5
         ? `1日 ${Math.ceil(unitsPerDay)} ユニット`
         : `${Math.floor(1 / unitsPerDay)}日に 1 ユニット`);
-    const recommended = Math.max(10, Math.round(Math.max(unitsPerDay, 0) * 6) + Math.min(dueCount, REVIEW_LIMIT));
+    // 今日の復習: 上限(limit)から、今日すでに復習した問題数を引いた残り(left)が「今日の分」。終えたら、期限の来た問題が残っていても完了にする
+    const reviewed = acts.review || 0;
+    const review = { due: dueCount, limit: reviewLimit(phaseIdx) };
+    review.left = Math.max(0, review.limit - reviewed);
+    const recommended = Math.max(10, Math.round(Math.max(unitsPerDay, 0) * 6) + Math.min(dueCount, review.limit));
 
     // 予定どおりか(インプット期の進み具合を基準に判定)
     const inputTotalDays = Math.max(1, Math.round((aEnd - start) / DAY));
@@ -225,12 +231,14 @@ const Plan = (() => {
     // ---- 今日のメニュー(上から順に取り組む) ----
     const tasks = [];
     const add = (t) => tasks.push(Object.assign({ done: false }, t));
-    if (dueCount > 0 || acts.review) {
-      const limit = reviewLimit();
-      const n = Math.min(dueCount, limit);
-      add(dueCount > 0
-        ? { act: 'review', label: `今日の復習 ${n}問`, sub: dueCount > limit ? `期限が来た${dueCount}問のうち、忘れかけている順に${n}問` : '忘れかけた問題を思い出して定着させる', mins: Math.ceil(n * 0.7) }
-        : { act: 'review', label: '今日の復習', sub: `${acts.review}問 復習しました`, done: true });
+    if (dueCount > 0 || reviewed) {
+      const n = Math.min(dueCount, review.left);
+      add(n > 0
+        ? {
+          act: 'review', label: `今日の復習 ${reviewed ? 'あと' : ''}${n}問`, mins: Math.ceil(n * 0.7),
+          sub: `${reviewed ? `今日 ${reviewed}問 復習しました。` : ''}${dueCount > n ? `期限が来た${dueCount}問のうち、忘れかけている順に${n}問` : '忘れかけた問題を思い出して定着させる'}`,
+        }
+        : { act: 'review', label: '今日の復習', sub: `今日 ${reviewed}問 復習しました${dueCount ? `。押すと続けられます(期限の来た問題 あと${dueCount}問)` : ''}`, done: true });
     }
     if (stage === 'A' && unitsRemaining > 0) {
       const needPerDay = phaseIdx === 0 ? unitsPerDay : unitsRemaining / 7; // 基礎固めを過ぎていたら、1週間で終える
@@ -514,7 +522,7 @@ const Plan = (() => {
       passed: stage === 'done',
       phases, phase, phaseIdx,
       unitsTotal, unitsDone, unitsRemaining, nextUnit,
-      partsDone, casesDone, dueCount,
+      partsDone, casesDone, dueCount, review,
       paceLabel, recommended, onTrack, diff, expectedUnits,
       tasks, nextTask, apply, jp, udemy, pace, budget, holiday,
     };
@@ -547,6 +555,6 @@ const Plan = (() => {
     return null;
   }
 
-  return { compute, replan, unitMinutes, examDate, examBDate, setExamDate, setExamBDate, markApplied, DEFAULT_A, REVIEW_LIMIT, IPA_URL, PAST_URL, SCHEDULES,
-    PM_MAX, pmChosen, setPmChosen, pmTargets, pmNext, pmKey, scheduleOf, budgets, setBudget, reviewLimit };
+  return { compute, replan, unitMinutes, examDate, examBDate, setExamDate, setExamBDate, markApplied, DEFAULT_A, IPA_URL, PAST_URL, SCHEDULES,
+    PM_MAX, pmChosen, setPmChosen, pmTargets, pmNext, pmKey, scheduleOf, budgets, setBudget };
 })();

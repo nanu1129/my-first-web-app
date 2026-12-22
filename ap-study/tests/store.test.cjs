@@ -51,7 +51,22 @@ test('自信がなかった問題は、正解でも明日もう一度出る(正�
   assert.deepEqual(plain(Store.wrongIds()), []);
 });
 
-test('今日の復習キューは、期限切れが古い順に上限まで', () => {
+test('今日の復習キューは、間隔に対して長くたった(忘れかけている)順。1日後の予定が遅れた問題を、長い間隔の問題より先に出す', () => {
+  const now = Date.now();
+  const { Store } = freshStore({
+    v: 2, deviceId: 'd1', counters: { d1: { answers: {}, reasons: {}, days: {} } },
+    srs: {
+      long: { reps: 4, interval: 16, due: now - 5 * DAY }, // 予定の間隔の1.3倍
+      wrong: { reps: 0, interval: 1, due: now - 1 * DAY }, // 2倍
+      mid: { reps: 2, interval: 3, due: now - 2 * DAY },   // 1.7倍
+      later: { reps: 1, interval: 1, due: now + 1000 },
+    },
+  });
+  assert.deepEqual(plain(Store.reviewQueue(['long', 'wrong', 'mid', 'later'])), ['wrong', 'mid', 'long']);
+  assert.deepEqual(plain(Store.reviewQueue(['long', 'wrong', 'mid', 'later'], 2)), ['wrong', 'mid']);
+});
+
+test('今日の復習キュー: 間隔が同じなら、期限切れが古い順に上限まで', () => {
   const now = Date.now();
   const { Store } = freshStore({
     v: 2, deviceId: 'd1', counters: { d1: { answers: {}, reasons: {}, days: {} } },

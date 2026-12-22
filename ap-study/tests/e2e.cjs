@@ -2336,6 +2336,56 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const all = await page.evaluate(() => Order.units().map((u) => u.id));
     await open(all[0]);
     ok(await page.locator('.lp-prev').count() === 0 && await page.locator('.lp-next').count() === 1, '最初のユニットには「前のユニット」を出さない');
+    // ---- 今日の分で終わる復習・用語カード ----
+    {
+      const st = seeded(now);
+      const ids = await page.evaluate(() => AP.allQuestions.slice(0, 100).map((q) => q.qid));
+      const keys = await page.evaluate(() => AP.terms.slice(0, 45).map((t) => `${t.partId}:${t.key || t.term}`));
+      st.srs = {};
+      ids.forEach((id, i) => { st.srs[id] = { reps: 1, interval: 1, due: now - (i + 1) * 3600000 }; });
+      keys.forEach((k, i) => { st.cardSrs[k] = { box: 1, due: now - (i + 1) * 3600000, at: now - DAY - (i + 1) * 3600000 }; });
+      const { ctx: c2, page: p2 } = await newPage(browser, { width: 390, height: 844 }, st, errors, 'quota');
+      await p2.goto(BASE);
+      await p2.waitForSelector('.today-card');
+      const task = (act) => p2.locator(`.task-row[data-act="${act}"]`);
+      const home2 = async () => { await p2.click('#main-nav [data-nav="home"]'); await p2.waitForTimeout(60); };
+      const solve = (n) => p2.evaluate((k) => { for (let i = 0; i < k; i++) { document.querySelector(`#view-quiz .choice[data-i="${Quiz.current().answer}"]`).click(); document.getElementById('quiz-next-btn').click(); } }, n);
+      ok((await task('review').innerText()).includes('今日の復習 30問') && (await task('review').innerText()).includes('期限が来た100問のうち'), '復習: 100問たまっていても、今日の分は30問', await task('review').innerText());
+      await task('review').click();
+      await solve(5);
+      await home2();
+      ok((await task('review').innerText()).includes('今日の復習 あと25問') && (await task('review').innerText()).includes('今日 5問 復習しました'), '復習: 途中でやめても、解いた分が今日の復習に数えられる', await task('review').innerText());
+      await task('review').click();
+      ok((await p2.locator('.quiz-count').innerText()).includes('/ 25'), '復習: 続きは残りの25問', await p2.locator('.quiz-count').innerText());
+      await solve(25);
+      const more = p2.locator('.quiz-result .btn', { hasText: '続けて復習する' });
+      ok((await p2.locator('.result-sub').innerText()).includes('今日の復習は、ここまでで終わりです') && (await more.innerText()).includes('あと70問'), '復習: 30問で「今日の分は終わり」と伝え、続けることもできる', await p2.locator('.quiz-result').innerText());
+      await home2();
+      ok(await p2.locator('.task-row[data-act="review"].is-done').count() === 1 && (await task('review').innerText()).includes('あと70問'), '復習: 期限の来た問題が残っていても、今日の分を終えれば完了になる', await task('review').innerText());
+      await task('review').click();
+      ok((await p2.locator('.quiz-count').innerText()).includes('/ 30'), '復習: 完了した行を押すと、もう1回分を続けられる', await p2.locator('.quiz-count').innerText());
+      await home2();
+      ok((await task('cards').innerText()).includes('用語カード 40枚'), 'カード: 45枚たまっていても、今日の分は復習30枚と新しい10枚', await task('cards').innerText());
+      await task('cards').click();
+      await p2.evaluate(() => { for (let i = 0; i < 20; i++) document.getElementById('card-yes').click(); });
+      await home2();
+      ok((await task('cards').innerText()).includes('用語カード 20枚'), 'カード: 途中でやめても、終えた枚数の分だけ減る(増えない)', await task('cards').innerText());
+      await task('cards').click();
+      await p2.evaluate(() => { while (document.getElementById('card-yes')) document.getElementById('card-yes').click(); });
+      ok((await p2.locator('.cards-empty').innerText()).includes('今日のカードは完了!') && (await p2.locator('#cards-more').innerText()).includes('あと15枚'), 'カード: 今日の分を終えたら完了。残りは続けて復習できる', await p2.locator('.cards-empty').innerText());
+      await p2.click('#cards-more');
+      ok((await p2.locator('.card-counter').innerText()).includes('残り 15 枚'), 'カード: 「続けて復習する」で残りを出す', await p2.locator('.card-counter').innerText());
+      await home2();
+      ok(await p2.locator('.task-row[data-act="cards"].is-done').count() === 1, 'カード: 今日のメニューも完了のまま', await task('cards').innerText());
+      // 1日の上限は時期で変わる: 基礎固め・演習期 30問、仕上げ 50問、科目B対策 10問
+      const limits = [];
+      for (const day of ['2026-12-23', '2027-01-20', '2027-02-02', '2027-02-20']) {
+        await p2.clock.setFixedTime(new Date(`${day}T09:00:00`));
+        limits.push(await p2.evaluate(() => { Store.setPref('examDate', '2027-02-06'); Store.setPref('examBDate', '2027-03-06'); Store.setPref('planStart', '2026-12-10'); const c = Plan.compute(); return `${c.phase.name}${c.review.limit}`; }));
+      }
+      ok(JSON.stringify(limits) === JSON.stringify(['基礎固め30', '演習期30', '科目A 仕上げ50', '科目B 対策10']), '復習: 1日の上限は、仕上げの時期に50問へ増え、科目Aのあとは10問になる', limits);
+      await c2.close();
+    }
     await ctx.close();
   });
 
