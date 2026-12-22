@@ -69,6 +69,12 @@ async function answer(page, correct) {
   const i = correct ? q.a : (q.a + 1) % 4;
   await page.click(`#view-quiz .choice[data-i="${i}"]`);
 }
+// 画面の動き(なめらかなスクロール)が止まるまで待つ
+const settled = (page) => page.evaluate(() => new Promise((done) => {
+  let y = window.scrollY, same = 0;
+  const step = () => { same = window.scrollY === y ? same + 1 : 0; y = window.scrollY; if (same >= 8) done(y); else requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}));
 async function finishQuiz(page, pattern) {
   for (let n = 0; ; n++) {
     if (!(await page.locator('#view-quiz .choice').count())) break;
@@ -1024,6 +1030,8 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await page.click(`#view-quiz .choice[data-i="${wrong1}"]`);
     const picked = await page.locator('#view-quiz .choice.is-picked').evaluateAll((cs) => cs.map((c) => c.dataset.i));
     ok(picked.join() === String(wrong1), '模試: 選び直すと解答が変わる(選択中は1つだけ)', picked);
+    ok(await page.locator('#view-quiz .choice-note').count() === 0, '模試: 解いている間は、選択肢の説明を出さない(答えが分かってしまうため)');
+    const mine1 = await page.evaluate((i) => { const q = Quiz.current(); return { text: q.choices[i], why: Why.note(q, i) }; }, wrong1);
     await page.click('#cbt-flag');
     ok((await page.locator('#cbt-flag').getAttribute('aria-pressed')) === 'true', '模試: 「後で見直す」の印を付けられる');
     await page.click('#cbt-next');
@@ -1042,6 +1050,8 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await page.waitForSelector('#view-quiz .time-analysis');
     ok(await answered() - before === 2, '模試: 採点では解答した2問だけを記録する', await answered() - before);
     ok((await page.locator('#view-quiz .rv-meta').allInnerTexts()).some((t) => t.includes('見直しの印あり')), '模試: 結果の見直しに「考えた時間」と印が出る');
+    const why1 = await page.locator('#view-quiz .review-item').first().locator('.rv-why').allTextContents();
+    ok(why1.join() === (mine1.why ? `選んだ「${mine1.text}」は… ${mine1.why}` : ''), '模試: 結果の見直しに、選んだ選択肢がなぜ違うかを出す', { why1, mine1 });
     await page.screenshot({ path: path.join(OUT, 'sp-mock-result.png'), fullPage: true });
     // 20問の模試を2回: 1回目は全問解答 → 2回目は1回目と重ならない
     const takeMock = async (answerAll) => {
@@ -1110,6 +1120,39 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       const jump = await page.evaluate(() => { const s = document.querySelector('#view-lesson .lesson-section.is-found'); return { h: s.querySelector('h3').textContent, top: Math.round(s.getBoundingClientRect().top) }; });
       ok(jump.h === rel.sec && jump.top >= 0 && jump.top < 200, '「教材で確認」: その節まで移動する', jump);
     }
+
+    // 選択肢ごとのひとこと: 不正解の選択肢すべてに付き、正解には付かない。並べ替えても、選択肢と説明はずれない
+    await page.evaluate(() => Quiz.start({ title: '確認', mode: 'practice', onBack() { App.goHome(); }, questions: [AP.allQuestions.find((q) => q.qid === 'security-280')] }));
+    await page.waitForSelector('#view-quiz .choice');
+    ok(await page.locator('#view-quiz .choice-note').count() === 0, '選択肢の説明: 答える前は出さない');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await answer(page, false);
+    await settled(page);
+    const after = await page.evaluate(() => {
+      const src = AP.allQuestions.find((q) => q.qid === 'security-280'), notes = AP.choiceNotes['security-280'];
+      const rect = (sel) => document.querySelector(sel).getBoundingClientRect();
+      return {
+        rows: [...document.querySelectorAll('#view-quiz .choice')].map((b) => {
+          const at = src.choices.indexOf(b.lastElementChild.firstChild.textContent), n = b.querySelector('.choice-note');
+          return { at, got: n ? n.textContent : '', want: at === src.answer ? '' : notes[at] };
+        }),
+        head: Math.round(rect('.site-header').bottom), choices: Math.round(rect('#view-quiz .choices').top),
+        next: Math.round(rect('#quiz-next-btn').bottom), nav: Math.round(rect('#main-nav').top), focus: document.activeElement.id,
+      };
+    });
+    ok(after.rows.length === 4 && after.rows.every((r) => r.at >= 0 && r.got === r.want) && after.rows.filter((r) => r.got).length === 3,
+      '選択肢の説明: 不正解の3つに、それぞれの説明が付く(正解には付かない)', after.rows);
+    ok(after.choices >= after.head && after.choices < 300 && after.next < after.nav && after.focus === 'quiz-next-btn',
+      '答えた直後: 選択肢の説明が画面に残り、「結果を見る」も下のタブに重ならずに押せる', after);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#view-quiz .review-item');
+    ok(/^選んだ「.+」は… .+/.test(await page.locator('#view-quiz .rv-why').innerText()), '結果の見直し: 選んだ選択肢がなぜ違うかを出す', await page.locator('#view-quiz .rv-why').innerText());
+    // 単位の付いた数値の選択肢は、並べ替えずに小さい順で出す
+    const orders = await page.evaluate(() => ['strategy-356', 'chk-basics-3-11', 'security-280'].map((id) => {
+      const q = AP.allQuestions.find((x) => x.qid === id);
+      return new Set(Array.from({ length: 30 }, () => Quiz.withShuffledChoices(q).choices.join('/'))).size;
+    }));
+    ok(orders[0] === 1 && orders[1] === 1 && orders[2] > 1, '選択肢の並び: 「円」「回目」などの付いた数値は小さい順のまま、文の選択肢は並べ替える', orders);
 
     // 本物の過去問の得点(成績の記録欄・Udemyのカード)
     await page.click('#main-nav [data-nav="stats"]');
@@ -1264,6 +1307,16 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(code.same && code.wrapped >= 1 && code.hanging && code.nested && code.sw <= 0,
       '午後演習のプログラム(スマホ): 折り返した続きは、その行の書き出しより右から始まり、字下げと文字はそのまま', code);
     await page.screenshot({ path: path.join(OUT, 'sp-case-code-wrap.png') });
+    // 答えた直後: 選択肢と解説の始まりが画面に残り、「次の設問へ」は下のタブのすぐ上で押せる
+    await page.locator('.case-q .choice').first().click();
+    await settled(page);
+    const caseAt = await page.evaluate(() => {
+      const rect = (sel) => document.querySelector(sel).getBoundingClientRect();
+      return { head: Math.round(rect('.site-header').bottom), choices: Math.round(rect('.case-q .choices').top), fb: Math.round(rect('#case-feedback .feedback-head').top),
+        next: Math.round(rect('#case-next').bottom), nav: Math.round(rect('#main-nav').top), focus: document.activeElement.id };
+    });
+    ok(caseAt.choices >= caseAt.head && caseAt.fb < caseAt.next && caseAt.next < caseAt.nav && caseAt.focus === 'case-next',
+      '午後演習(スマホ): 答えた直後に、選択肢と正誤が画面に残り、「次の設問へ」も押せる', caseAt);
     await ctx.close();
   }
   {
