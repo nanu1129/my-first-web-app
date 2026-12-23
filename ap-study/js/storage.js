@@ -254,7 +254,7 @@ const Store = (() => {
 
     // 設定: 項目ごとに、あとから変更した方を採用する(項目の時刻がない旧データは prefsAt を使う)。
     // ただし学習開始日は早い方(新しい端末を開いた日で上書きしない)、
-    // Udemyの視聴チェックはセクションごとに、あとからチェック(または解除)した方を採用する
+    // Udemyの視聴チェックと、「よく出る順」で見直した節の印は、1つずつ、あとから付けた(または外した)方を採用する
     const tsOf = (s, k) => (s.prefsTs || {})[k] || s.prefsAt || 0;
     const has = (s, k) => Object.prototype.hasOwnProperty.call(s.prefs || {}, k);
     const pkeys = new Set([...Object.keys(a.prefs || {}), ...Object.keys(b.prefs || {})]);
@@ -268,7 +268,7 @@ const Store = (() => {
       const x = a.prefs[k], y = b.prefs[k], tx = tsOf(a, k), ty = tsOf(b, k);
       out.prefsTs[k] = Math.max(tx, ty);
       if (k === 'planStart' && x && y) { out.prefs[k] = x < y ? x : y; return; }
-      if (k === 'udemyWatched') { out.prefs[k] = mergeStamps(x, y); return; }
+      if (k === 'udemyWatched' || k === 'secReview') { out.prefs[k] = mergeStamps(x, y); return; }
       // 同時刻なら値で決める(どちらの端末でマージしても同じ結果になるように)
       const useY = ty > tx || (ty === tx && JSON.stringify(y) > JSON.stringify(x));
       out.prefs[k] = useY ? y : x;
@@ -662,7 +662,7 @@ const Store = (() => {
     },
 
     // --- 教材の読みかけの位置(端末間でも同期する) ---
-    // 読んでいた節の番号(0から数える)。最後まで読んだら節の数。記録がなければ null
+    // 読んでいた節の番号(0から数える)。最後まで読んだら、節の数以上の値。記録がなければ null
     readPos(unitId) {
       const v = this.pref(`read:${unitId}`, null);
       return Number.isInteger(v) ? v : null;
@@ -676,6 +676,20 @@ const Store = (() => {
     setPointMark(unitId, id, on) {
       const rest = this.pointMarks(unitId).filter((x) => x !== id);
       this.setPref(`pt:${unitId}`, on ? rest.concat(id) : rest);
+    },
+
+    // --- 「よく出る順」で見直した節(端末間でも同期する)。節の記号 → 見直した時刻(負の値は、印を外した時刻) ---
+    secReviewed(key) { const at = (this.pref('secReview', null) || {})[key]; return at > 0 ? at : 0; },
+    // 印を付けて、今日はじめて付けた節の数を返す(付けたり外したりしても、今日の数を2回数えないように)
+    setSecReviewed(keys, on) {
+      const map = Object.assign({}, this.pref('secReview', null) || {}), at = Date.now();
+      let fresh = 0;
+      [].concat(keys).forEach((k) => {
+        if (on && !(map[k] && ymd(Math.abs(map[k])) === ymd(at))) fresh += 1;
+        map[k] = on ? at : -at;
+      });
+      this.setPref('secReview', map);
+      return fresh;
     },
 
     // --- 設定 ---

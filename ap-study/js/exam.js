@@ -119,7 +119,7 @@ const Exam = (() => {
       return { id: p.id, x, n: Math.floor(x) };
     });
     let left = count - quota.reduce((n, q) => n + q.n, 0);
-    quota.slice().sort((a, b) => (b.x - b.n) - (a.x - a.n)).forEach((q) => { if (left > 0) { q.n += 1; left -= 1; } });
+    Quiz.shuffle(quota).sort((a, b) => (b.x - b.n) - (a.x - a.n)).forEach((q) => { if (left > 0) { q.n += 1; left -= 1; } });
     // 正解の内容が同じ問題(本番レベルと一問一答で同じ論点など)は、1回の模試に1問までにする
     const used = new Set();
     const topic = (q) => `${q.partId}:${q.choices[q.answer]}`;

@@ -303,6 +303,16 @@ const Plan = (() => {
     if (stage === 'A' && phaseIdx >= 1) {
       add({ act: 'drill', label: '計算ドリル 10問', sub: '数値が変わっても解ける状態に', done: (acts.drill || 0) >= 10, mins: 10 });
     }
+    // 仕上げの時期: 要点を、過去問によく出る順に思い出す(暗記タブの「要点まとめ」)。全部の節を見直したら出さない
+    if (stage === 'A' && phaseIdx === 2) {
+      const rk = Rank.status(), did = acts.points || 0;
+      const n = Math.min(Rank.PER_DAY, rk.left + did);
+      if (n) {
+        add(did >= n
+          ? { act: 'points', label: '要点をよく出る順に思い出す', sub: `今日 ${did}節 見直しました(${rk.done}/${rk.total}節)`, done: true }
+          : { act: 'points', label: `要点をよく出る順に思い出す ${n - did}節`, sub: `次: ${rk.next.sec.h}(直近8回で${rk.next.tags.length}問)`, mins: Math.ceil((n - did) * 1.5) });
+      }
+    }
     // 過去問の解き直し: 間違い直しノートに残っている問題を、毎日少しずつ(解いた当日の回は、日をあけるために入れない)
     const redo = PastNote.redoStatus();
     const redoDone = acts.pastredo || 0;
@@ -535,6 +545,7 @@ const Plan = (() => {
             add2('final', '試験の2〜3日前に、最後の模擬試験(80問)を1回。前日は公式集と、間違えた問題のメモを見直すだけにして早く寝る');
           } else {
             add2('final', udemy ? '残りの過去問と模擬試験(80問・150分)で時間配分を固める' : '模擬試験(80問・150分)を2回。1問あたり2分弱のペースを体で覚える');
+            add2('final', `暗記タブの「要点まとめ › よく出る順」で要点を見直す(3問以上出た論点だけで、8回分の問題の${Rank.stages()[1].upTo}%を占める)`);
             add2('final', '間違えた問題の解き直しと、今日の復習をゼロに。用語カード・公式集で総仕上げ');
           }
         }

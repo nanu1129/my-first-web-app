@@ -61,14 +61,16 @@ const Cards = (() => {
   }
 
   // 場所の名前。公式集・要点まとめを見ていたら、読み込み直してもそこへ戻る
-  const place = () => (section === 'cards' ? 'cards' : `cards/${section}`);
+  const place = () => (section === 'cards' ? 'cards' : `cards/${section}${section === 'points' && Notes.isRank() ? '/rank' : ''}`);
   function render() {
     Nav.at(place(), '暗記');
     buildDeck();
     paint();
   }
-  function open(sec) {
+  // sub: 要点まとめの 'rank'(よく出る順)/ quiz: 要点を隠して思い出す
+  function open(sec, sub, quiz) {
     section = ['formulas', 'points'].includes(sec) ? sec : 'cards';
+    if (section === 'points') Notes.openRank(sub === 'rank', quiz);
     render();
   }
 
@@ -96,6 +98,8 @@ const Cards = (() => {
     }));
   }
   function paintNotes() {
+    Nav.replace(); // 分野やよく出る順の切り替えでは、戻る先を増やさない
+    Nav.at(place(), '暗記');
     $view().innerHTML = `
       <h2 class="view-title">暗記</h2>
       ${sectionTabs()}

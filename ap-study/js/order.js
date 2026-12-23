@@ -18,15 +18,35 @@ const Order = (() => {
     return trendList;
   }
   const isTrend = (unitId) => trendUnits().some((u) => u.id === unitId);
-  // そのユニットの論点が出た問題の数(直近8回の試験。節の seen: 'r07a-52 r06a-53')
+
+  // ---- 直近8回の試験(640問)と、教材の節の対応 ----
+  // 節の seen: その節の論点が出た問題(新しい順。'r07a-52 r06a-53' = 令和7年秋 問52・令和6年秋 問53)。1問は1つの節にだけ対応する
   const EXAMS = 8;
-  const seenOf = (u) => new Set(u.sections.flatMap((s) => (s.seen ? s.seen.split(' ') : []))).size;
-  // 直近8回の試験でその分野に出た問題のうち、「新しいテーマ」の終えたユニットで学んだ論点の割合(合格予測と、模試の出題に使う)
-  function trendShare(partId) {
-    const asked = (AP.examWeights[partId] || 0) * 80 * EXAMS;
-    const learned = trendUnits().filter((u) => partIdOf(u.id) === partId && Store.isUnitCleared(u.id)).reduce((n, u) => n + seenOf(u), 0);
-    return asked ? learned / asked : 0;
+  const tagsOf = (sec) => (sec.seen ? sec.seen.split(' ') : []);
+  // そのユニットの論点が出た問題の数
+  const seenOf = (u) => new Set(u.sections.flatMap(tagsOf)).size;
+  // 過去問に出た節の一覧(学習の順): { unit, sec, i(節の番号), partId, trend, tags }
+  let seenList = null, seenMap = null;
+  function seenSections() {
+    if (!seenList) {
+      seenList = AP.lessons.flatMap((l) => l.units.flatMap((unit) => unit.sections.map((sec, i) => ({ unit, sec, i, partId: l.partId, trend: !!l.trend, tags: tagsOf(sec) }))))
+        .filter((x) => x.tags.length);
+      seenMap = new Map(seenList.flatMap((x) => x.tags.map((t) => [t, x])));
+    }
+    return seenList;
   }
+  // 過去問の番号(r07a-52)から、その論点を教えている節を引く。直近8回より前の回なら null
+  function sectionAt(tag) { seenSections(); return seenMap.get(tag) || null; }
+  // その分野の問題(問題番号で分ける)のうち、条件に合う節で教えている割合
+  function share(partId, test) {
+    const [from, to] = AP.examRange[partId];
+    let n = 0;
+    seenSections().forEach((x) => { if (test(x)) n += x.tags.filter((t) => { const no = Number(t.split('-')[1]); return no >= from && no <= to; }).length; });
+    return n / ((to - from + 1) * EXAMS);
+  }
+  // 基礎の教材で学べる割合と、「新しいテーマ」の終えたユニットで学んだ割合(合格予測と、模試の出題に使う)
+  const baseShare = (partId) => share(partId, (x) => !x.trend);
+  const trendShare = (partId) => share(partId, (x) => x.trend && Store.isUnitCleared(x.unit.id));
 
   // 基礎の全ユニットを学習順に並べる
   function units() {
@@ -78,5 +98,5 @@ const Order = (() => {
     };
   }
 
-  return { MODES, mode, setMode, active, units, trendUnits, isTrend, seenOf, trendShare, unitsOfPart, parts, partIdOf, sectionOf, watched, setWatched, pastStatus, sameDay };
+  return { MODES, EXAMS, mode, setMode, active, units, trendUnits, isTrend, tagsOf, seenOf, seenSections, sectionAt, baseShare, trendShare, unitsOfPart, parts, partIdOf, sectionOf, watched, setWatched, pastStatus, sameDay };
 })();

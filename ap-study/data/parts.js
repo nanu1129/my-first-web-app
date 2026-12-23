@@ -25,11 +25,13 @@ AP.parts = [
     desc: '経営戦略・システム戦略・企業会計と法務', icon: 'ス' },
 ];
 
-// 模擬試験での出題配分(本試験の午前80問のおおよその比率)
-AP.examWeights = {
-  basics: 0.125, computer: 0.15, database: 0.0875, network: 0.0875,
-  security: 0.125, dev: 0.10, management: 0.125, strategy: 0.20,
+// 本番(科目A・80問)の、分野ごとの問題番号。並びは毎回同じ(令和4〜7年の8回で確かめた。境目は回によって1〜2問ずれる)
+AP.examRange = {
+  basics: [1, 7], computer: [8, 25], database: [26, 30], network: [31, 35],
+  security: [36, 45], dev: [46, 50], management: [51, 60], strategy: [61, 80],
 };
+// 模擬試験の出題配分と、合格予測の重み(80問に占める割合)
+AP.examWeights = Object.fromEntries(Object.entries(AP.examRange).map(([id, [from, to]]) => [id, (to - from + 1) / 80]));
 
 // ユニット完了に必要な一問一答の正答率
 AP.PASS_RATE = 0.8;
