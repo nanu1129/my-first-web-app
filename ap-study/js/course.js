@@ -749,7 +749,8 @@ const Course = (() => {
   // secIdx を渡すと、その節まで移動して少しの間ハイライトする(検索結果や「教材で確認」から開いたとき)
   // ---------- 読みかけの位置 ----------
   // 教材から離れるとき(別の画面へ・アプリを閉じる)に、読んでいた節を記録し、次に開いたときに続きから読めるようにする
-  // { id, end: 節の数, sec: 記録する節(まだ読み進めていなければ null), at: いま画面の上のほうにある節, last: 最後のボタンが見えている }
+  // { id, sec: 記録する節(まだ読み進めていなければ null), at: いま画面の上のほうにある節, last: 最後のボタンが見えている }
+  const READ_END = 999; // 最後まで読んだ印。節の数にはしない(あとから節が増えても、読み終えたままにする)
   let reading = null;
   let readTimer = null;
   function saveReading() {
@@ -766,8 +767,8 @@ const Course = (() => {
     clearTimeout(readTimer);
     if (!reading) return;
     Object.assign(reading, change);
-    const pos = reading.last ? reading.end : reading.at;
-    if (pos === 0 || reading.sec === reading.end) return;
+    const pos = reading.last ? READ_END : reading.at;
+    if (pos === 0 || reading.sec === READ_END) return;
     readTimer = setTimeout(() => { if (reading) reading.sec = pos; }, 1200);
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveReading(); });
@@ -885,7 +886,7 @@ const Course = (() => {
     window.scrollTo(0, 0);
     markWideTables($lesson());
     // 検索や「教材で確認」から節を指定して開いたときは、調べものなので、読みかけの位置は変えない
-    if (!Number.isInteger(secIdx)) reading = { id: unit.id, end: unit.sections.length, sec: null, at: 0, last: false };
+    if (!Number.isInteger(secIdx)) reading = { id: unit.id, sec: null, at: 0, last: false };
     const bar = document.getElementById('read-bar');
     bar.hidden = false;
     paintReadBar(bar);

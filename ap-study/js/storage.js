@@ -662,7 +662,7 @@ const Store = (() => {
     },
 
     // --- 教材の読みかけの位置(端末間でも同期する) ---
-    // 読んでいた節の番号(0から数える)。最後まで読んだら節の数。記録がなければ null
+    // 読んでいた節の番号(0から数える)。最後まで読んだら、節の数以上の値。記録がなければ null
     readPos(unitId) {
       const v = this.pref(`read:${unitId}`, null);
       return Number.isInteger(v) ? v : null;

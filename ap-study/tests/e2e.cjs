@@ -2340,6 +2340,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(await page.evaluate(() => location.hash) === '#lesson/database-2' && await page.evaluate(() => window.scrollY) === 0, '「次のユニット」で、次の教材の先頭が開く', await page.evaluate(() => location.hash));
     await tab('home');
     ok((await row()).includes('読了・テスト前'), '読みかけ: 最後まで読むと「読了・テスト前」になる', await row());
+    ok(await page.evaluate(() => { const u = AP.lessons.flatMap((l) => l.units).find((x) => x.id === 'database-1'); return Store.readPos(u.id) > u.sections.length + 5; }), '読みかけ: 最後まで読んだ印は、節の数で決めない(あとから節が増えても、読み終えたまま)', await pos('database-1'));
     await open('database-1');
     ok((await box()).includes('最後まで読みました'), '読みかけ: 最後まで読んだ教材は、先頭から確認テストへ進める', await box());
     await page.click('.read-box [data-check]');

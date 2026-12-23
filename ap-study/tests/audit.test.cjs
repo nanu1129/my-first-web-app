@@ -56,6 +56,9 @@ test('教材の本文: 書き出しはふつうの文で、箇条書き(・)と�
           next = 0x2460;
         }
         if (l.startsWith('・') || STEP.test(l)) assert.ok(l.slice(1).trim().length >= 2, `${where}: 中身のない箇条書きがある`);
+        // 「用語: 説明」の用語は太字になる。かっこの途中で切れると、太字も途中で切れてしまう
+        const term = (l.startsWith('・') || STEP.test(l)) && l.slice(1).trim().match(/^([^:：。]{1,32})(: |：)/);
+        if (term) assert.equal((term[1].match(/[(（「]/g) || []).length, (term[1].match(/[)）」]/g) || []).length, `${where}: 太字になる用語が、かっこの途中で切れている(${term[1]})`);
       }
     }
   }
