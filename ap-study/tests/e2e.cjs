@@ -962,7 +962,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       '既定は「マナビットだけで学ぶ」(試験範囲の順で基礎理論から。Udemy講座の表示なし)');
     await page.selectOption('#order-mode', 'udemy');
     const partsOrder = await page.locator('details.part-card').evaluateAll((ds) => ds.map((d) => d.dataset.part));
-    ok(partsOrder.join(',') === 'dev,management,basics,computer,database,network,security,strategy', 'Udemy順: 学習マップは講座の順', partsOrder);
+    ok(partsOrder.join(',') === 'dev,management,basics,computer,database,network,security,strategy,trend', 'Udemy順: 学習マップは講座の順', partsOrder);
     const basicsUnits = await page.locator('#part-basics .unit-row').evaluateAll((rs) => rs.map((r) => r.dataset.unit));
     ok(basicsUnits.join(',') === 'basics-3,basics-1,basics-2,basics-5,basics-4', 'Udemy順: 基礎理論はアルゴリズム → 基礎理論 → 応用数学の順', basicsUnits);
     ok((await page.locator('#part-dev .udemy-tag').first().innerText()) === 'Udemy §2', 'ユニットに対応するセクションを表示');

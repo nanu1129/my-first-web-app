@@ -20,7 +20,7 @@ const Course = (() => {
     return AP.parts.find((p) => p.id === partId);
   }
   function lessonsOf(partId) {
-    const l = AP.lessons.find((x) => x.partId === partId);
+    const l = AP.lessons.find((x) => x.partId === partId && !x.trend);
     return l ? l.units : [];
   }
   function questionsOf(partId) {
@@ -50,6 +50,7 @@ const Course = (() => {
     }).length;
     const answered = Object.values(Store.answerStats()).reduce((n, a) => n + a.total, 0);
     const isNew = doneUnits === 0 && answered === 0;
+    const trends = Order.trendUnits(), doneTrends = trends.filter((u) => Store.isUnitCleared(u.id)).length;
     const activePart = p.nextUnit ? AP.lessons.find((l) => l.units.some((u) => u.id === p.nextUnit.id)).partId : null;
 
     // 広い画面(PC)では、今日のメニュー(左)と学習マップ(右)を並べる。狭い画面では上から順に積む
@@ -67,7 +68,7 @@ const Course = (() => {
       </div>
       <div class="map-head">
         <h2 class="map-title">学習マップ</h2>
-        <span class="map-progress">ユニット <b>${doneUnits}/${allUnits}</b> ・ 本番レベル演習 <b>${clearedExams}/${AP.parts.length}</b></span>
+        <span class="map-progress">ユニット <b>${doneUnits}/${allUnits}</b> ・ 本番レベル演習 <b>${clearedExams}/${AP.parts.length}</b>${trends.length ? ` ・ 新しいテーマ <b>${doneTrends}/${trends.length}</b>` : ''}</span>
         ${AP.udemy ? `<label class="order-select"><span>並び順</span>
           <select id="order-mode" aria-label="学習の並び順">
             ${Object.entries(Order.MODES).map(([k, v]) => `<option value="${k}" ${Order.mode() === k ? 'selected' : ''}>${v}</option>`).join('')}
@@ -75,6 +76,7 @@ const Course = (() => {
       </div>
       ${Order.active() ? renderUdemyCard() : ''}
       ${Order.parts().map((x) => renderPartCard(x, p.nextUnit, x.id === activePart || openParts.has(x.id))).join('')}
+      ${renderTrendCard(p)}
       </div>
       </div>`;
 
@@ -322,7 +324,7 @@ const Course = (() => {
             <span class="cd-date">${p.jp(p.target)}${examDay ? ' がんばれ!' : ''}</span>
           </div>
           <div class="today-head-main">
-            <p class="plan-phase"><span class="pill pill-accent">いま ${esc(p.phase.name)}</span> ${esc(p.phase.desc)}</p>
+            <p class="plan-phase"><span class="pill pill-accent">いま ${esc(p.phase.name)}</span> ${esc(p.phaseIdx === 0 && !p.unitsRemaining && p.unitsTotal ? '全ユニットを一周しました。新しいテーマと本番レベル演習に進みましょう' : p.phase.desc)}</p>
             ${p.stage === 'A' && p.phaseIdx === 0 ? `<p class="plan-track ${p.onTrack}">${esc(trackText)}</p>` : ''}
           </div>
         </div>
@@ -410,7 +412,8 @@ const Course = (() => {
       ];
       notes = [
         k.pastTotal ? `過去問は1回80問を本番と同じ150分で解き、得点を記録してから解説を見ます。${k.pastLeft ? `<b>${md(p.exam)}</b> の科目Aまで あと${k.daysToExam}日。` : 'すべて解き終えたら、模試と復習で仕上げましょう。'}` : '',
-        p.phaseIdx === 2 ? '仕上げの時期です。新しいことより、間違えた問題の復習と時間配分の練習を優先しましょう。' : '',
+        p.trend.left ? `「新しいテーマ」は あと<b>${p.trend.left}ユニット</b>。${p.trend.left > p.trend.days ? `${md(new Date(Date.now() + p.trend.days * 86400000))}までに終えるには、1日${Math.ceil(p.trend.left / p.trend.days)}ユニットのペースです。` : `1日1ユニットなら、${md(new Date(Date.now() + (p.trend.left - (p.trend.today ? 0 : 1)) * 86400000))}に終わります。`}` : '',
+        p.phaseIdx === 2 ? `仕上げの時期です。${p.trend.left ? '新しいテーマを終えたら、' : '新しいことより、'}間違えた問題の復習と時間配分の練習を優先しましょう。` : '',
       ];
     } else {
       // 科目B対策
@@ -448,7 +451,9 @@ const Course = (() => {
       ? `<p class="pace-note pace-budget">${budgetLine} <button class="btn-text" data-open-plan>${k.w ? '時間を変更' : '時間を設定する'}</button></p>` : '';
     const steps = p.phases.map((ph, i) => {
       const from = i === 0 ? null : p.phases[i - 1].end;
-      const what = ['教材を一周(Udemyの講義 + 一問一答)', '過去問を3日に1回 + 解説、弱点・計算ドリル、科目Bの分野を決める', '残りの過去問・模試で時間配分、復習をゼロに', '選んだ分野の午後の過去問を毎日1問'][i];
+      const what = (p.udemy
+        ? ['教材を一周(Udemyの講義 + 一問一答)', '過去問を3日に1回 + 解説、新しいテーマ、弱点・計算ドリル。科目Bの分野を決める', '残りの過去問・模試で時間配分、復習をゼロに', '選んだ分野の午後の過去問を毎日1問']
+        : ['教材を読んで一問一答(全ユニットを一周)', '新しいテーマを1日1ユニット、本番レベル演習、週1回の模試(40問)。科目Bの分野を決める', '模試(80問・150分)で時間配分、復習をゼロに', '選んだ分野の午後の過去問と午後演習を毎日1問'])[i];
       return `<li class="${i < p.phaseIdx ? 'is-done' : (i === p.phaseIdx ? 'is-now' : '')}">
           <b>${from ? `${md(new Date(from.getTime() + 86400000))}〜` : '〜'}${md(ph.end)} ${esc(ph.name)}</b><span>${what}</span></li>`;
     }).join('');
@@ -486,7 +491,15 @@ const Course = (() => {
           <a class="plan-ipa" href="${Plan.IPA_URL}" target="_blank" rel="noopener">IPAで確認</a>
           <button class="btn-mini" id="apply-done" data-key="${esc(a.key)}" data-v="${a.done ? '0' : '1'}">${a.done ? '取り消す' : '申込み済みにする'}</button>
         </span>
+        ${a.done ? '' : lastExamNote(p)}
       </div>`;
+  }
+
+  // この回が、いまの応用情報技術者試験の最後の回(経済産業省が 2026-12-22 に発表)
+  const LAST_URL = 'https://www.meti.go.jp/press/2026/12/20261222001.html';
+  function lastExamNote(p) {
+    const sc = p.stage === 'done' ? null : Plan.scheduleOf(p.examStr);
+    return sc && sc.last ? `<p class="last-exam"><b>いまの応用情報技術者試験は、${esc(sc.name)}が最後の回です。</b>2026年度で終わり、新しい試験に変わると発表されました(<a href="${LAST_URL}" target="_blank" rel="noopener">経済産業省の発表</a>)。「次の回」はないので、早めに申し込みましょう。</p>` : '';
   }
 
   // 計画の詳細(フェーズ・ペース・試験日の設定)。普段は閉じておく
@@ -508,6 +521,7 @@ const Course = (() => {
         </div>
         <p class="plan-note">令和8年度からCBT方式です。科目Aと科目Bは別の期間に実施され、それぞれ期間内の空いている日時を予約して受験します。予約した日に合わせて設定してください。
           <a class="plan-ipa" href="${Plan.IPA_URL}" target="_blank" rel="noopener">試験日程を確認(IPA)</a></p>
+        ${lastExamNote(p)}
         ${AP.udemy ? `<div class="plan-cal" id="plan-mode-box">
           <p class="pcal-title">学び方</p>
           <label class="pcal-time"><select id="plan-mode" aria-label="学び方">
@@ -563,7 +577,7 @@ const Course = (() => {
 
   function runTask(act, id) {
     if (act === 'review') return Coach.startReview();
-    if (act === 'unit') return openLesson(id);
+    if (act === 'unit' || act === 'trend') return openLesson(id);
     if (act === 'part') return startPartExam(id);
     if (act === 'weak') return Coach.startWeakDrill(id);
     if (act === 'drill') { App.navigate('practice'); return Drill.render(); }
@@ -608,6 +622,52 @@ const Course = (() => {
       </div>`;
   }
 
+  // ユニット1つの行(パートのカードと「新しいテーマ」のカードで使う)。tag: 題名の下の説明の先頭に付ける札 / more: 末尾に足す説明
+  function unitRow(u, no, isNext, tag, more) {
+    const cleared = Store.isUnitCleared(u.id);
+    const st = Store.unitState(u.id);
+    const pos = cleared ? null : Store.readPos(u.id);
+    return `
+        <button class="unit-row ${cleared ? 'is-done' : ''} ${isNext ? 'is-next' : ''}" data-unit="${u.id}">
+          <span class="unit-badge">${cleared ? IC.check : no}</span>
+          <span class="unit-row-main">
+            <span class="unit-row-title">${esc(u.title)}</span>${pos === null ? '' : ` <span class="read-tag">${pos < u.sections.length ? '読みかけ' : '読了・テスト前'}</span>`}<br>
+            <span class="unit-row-sub">${tag || ''}教材 約${u.minutes}分 + 一問一答${u.checks.length}問${
+              st && !cleared ? ` ・ 前回 ${st.best}/${st.total}` : ''}${more || ''}</span>
+          </span>
+          <span class="unit-row-cta">${cleared ? '完了・復習する' : pos !== null ? '続きから →' : isNext ? '学習する →' : ''}</span>
+        </button>`;
+  }
+
+  // 「新しいテーマ」のカード: 直近の試験に出て、基礎の教材になかった論点。基礎を一周したら開いておく
+  function renderTrendCard(p) {
+    const units = Order.trendUnits();
+    if (!units.length) return '';
+    const done = units.filter((u) => Store.isUnitCleared(u.id)).length;
+    const next = p.trend.now ? p.trend.next : null;
+    const asked = units.reduce((n, u) => n + Order.seenOf(u), 0);
+    const status = done === units.length ? '完了' : (next || done ? '学習中' : '');
+    const rows = units.map((u, i) => unitRow(u, i + 1, next && next.id === u.id,
+      `<span class="trend-tag">${esc(partOf(Order.partIdOf(u.id)).name)}</span>`, ` ・ 直近8回で<b>${Order.seenOf(u)}問</b>`)).join('');
+    return `
+      <details class="part-card trend-card" id="part-trend" data-part="trend" ${next || openParts.has('trend') ? 'open' : ''}>
+        <summary class="part-head">
+          <span class="part-icon">新</span>
+          <span class="part-head-main">
+            <span class="part-name">新しいテーマ</span><br>
+            <span class="part-desc">直近の試験に出て、基礎の教材にない論点</span>
+          </span>
+          <span class="part-meter">
+            <span class="part-meter-label">${status ? `<span class="part-status">${status}</span> ` : ''}${done}/${units.length} ユニット</span>
+            <span class="part-meter-bar"><span class="part-meter-fill" style="width:${Math.round((done / units.length) * 100)}%"></span></span>
+          </span>
+          <span class="part-chevron" aria-hidden="true"></span>
+        </summary>
+        <p class="trend-note">令和4〜7年度の8回(640問)を調べて、上の${Order.units().length}ユニットで扱っていなかった論点や、説明の足りなかった論点を集めました。合わせて${asked}問、1回の試験で約${Math.round(asked / 8)}問がここから出ています。基礎を一周したあとに、1日1ユニットを目安に進めましょう(先に読んでも構いません)。</p>
+        <div class="unit-list">${rows}</div>
+      </details>`;
+  }
+
   // パートのカード(折りたたみ)。いま学習中のパートだけ最初から開く
   function renderPartCard(part, globalNext, open) {
     const units = Order.unitsOfPart(part.id);
@@ -616,20 +676,8 @@ const Course = (() => {
     const nextUnit = globalNext && units.some((u) => u.id === globalNext.id) ? globalNext : null;
 
     const unitRows = units.map((u, i) => {
-      const cleared = Store.isUnitCleared(u.id);
-      const isNext = nextUnit && nextUnit.id === u.id;
-      const st = Store.unitState(u.id);
-      const pos = cleared ? null : Store.readPos(u.id);
-      return `
-        <button class="unit-row ${cleared ? 'is-done' : ''} ${isNext ? 'is-next' : ''}" data-unit="${u.id}">
-          <span class="unit-badge">${cleared ? IC.check : i + 1}</span>
-          <span class="unit-row-main">
-            <span class="unit-row-title">${esc(u.title)}</span>${pos === null ? '' : ` <span class="read-tag">${pos < u.sections.length ? '読みかけ' : '読了・テスト前'}</span>`}<br>
-            <span class="unit-row-sub">${Order.active() && Order.sectionOf(u.id) ? `<span class="udemy-tag">Udemy §${Order.sectionOf(u.id).no}</span>` : ''}教材 約${u.minutes}分 + 一問一答${u.checks.length}問${
-              st && !cleared ? ` ・ 前回 ${st.best}/${st.total}` : ''}</span>
-          </span>
-          <span class="unit-row-cta">${cleared ? '完了・復習する' : pos !== null ? '続きから →' : isNext ? '学習する →' : ''}</span>
-        </button>`;
+      const sec = Order.active() ? Order.sectionOf(u.id) : null;
+      return unitRow(u, i + 1, nextUnit && nextUnit.id === u.id, sec ? `<span class="udemy-tag">Udemy §${sec.no}</span>` : '');
     }).join('');
 
     const qs = questionsOf(part.id);
@@ -758,7 +806,7 @@ const Course = (() => {
 
   // 前後のユニット(学習する順)
   function renderPager(unit) {
-    const all = Order.units(), i = all.findIndex((u) => u.id === unit.id);
+    const all = Order.isTrend(unit.id) ? Order.trendUnits() : Order.units(), i = all.findIndex((u) => u.id === unit.id);
     const link = (u, cls, label) => (u ? `<button class="${cls}" data-unit="${u.id}"><small>${label}</small><span>${esc(u.title)}</span></button>` : '<span></span>');
     return `<nav class="lesson-pager" aria-label="前後のユニット">${link(all[i - 1], 'lp-prev', '← 前のユニット')}${link(all[i + 1], 'lp-next', '次のユニット →')}</nav>`;
   }
@@ -770,24 +818,26 @@ const Course = (() => {
     if (Number.isInteger(secIdx)) setTimeout(() => jumpTo(secIdx), 0);
     const { unit, part } = found;
     const cleared = Store.isUnitCleared(unit.id);
+    const trend = Order.isTrend(unit.id);
+    const place = trend ? `新しいテーマ(${part.name})` : part.name;
     const half = Quiz.partials().find((x) => x.id === `check:${unit.id}` && x.answered < x.total); // 途中の確認テスト
     Nav.at(`lesson/${unit.id}`, unit.title);
 
     // 広い画面(PC)では、左に目次(読んでいる節に印が付く)、右に本文を並べる。狭い画面では目次は本文の中にだけ出す
     $lesson().innerHTML = `
-      <div class="crumb"><button data-home>学習マップ</button> › ${esc(part.name)} › ${esc(unit.title)}</div>
+      <div class="crumb"><button data-home>学習マップ</button> › ${esc(place)} › ${esc(unit.title)}</div>
       <div class="lesson-layout">
       <aside class="lesson-side" aria-label="このユニットの目次">
-        <p class="ls-part">${esc(part.name)}</p>
+        <p class="ls-part">${esc(place)}</p>
         <p class="ls-title">${esc(unit.title)}</p>
         <ol class="ls-toc">${unit.sections.map((sec, i) => `<li><button data-sec="${i}">${esc(sec.h)}</button></li>`).join('')}</ol>
         <button class="btn btn-primary ls-check" data-check>${half ? `テストの続き(${half.answered + 1}問目)へ →` : '確認テストへ →'}</button>
         <p class="ls-meta">読了目安 約${unit.minutes}分 ・ ${unit.checks.length}問</p>
       </aside>
       <article class="lesson-paper">
-        <span class="lesson-part-tag">${esc(part.name)}</span>
+        <span class="lesson-part-tag">${esc(place)}</span>
         <h2 class="lesson-title">${esc(unit.title)}</h2>
-        <p class="lesson-meta">読了目安 約${unit.minutes}分 ・ 確認テスト ${unit.checks.length}問(80%で合格)${cleared ? ' ・ 完了済み' : ''}</p>
+        <p class="lesson-meta">読了目安 約${unit.minutes}分 ・ 確認テスト ${unit.checks.length}問(80%で合格)${trend ? ` ・ 直近8回の試験で${Order.seenOf(unit)}問` : ''}${cleared ? ' ・ 完了済み' : ''}</p>
         ${Number.isInteger(secIdx) ? '' : renderContinue(unit, half, cleared)}
         ${unit.story ? `<div class="story-box"><p><span class="sb-label">たとえると…</span>${esc(unit.story)}</p></div>` : ''}
         ${Order.active() && Order.sectionOf(unit.id) ? `
@@ -938,6 +988,17 @@ const Course = (() => {
     return html;
   }
 
+  // その節の論点が出た回。押すと、過去問道場(応用情報技術者試験ドットコム)の、その問題と解説のページを開く
+  function renderSeen(seen) {
+    if (!seen) return '';
+    const links = seen.split(' ').map((x) => {
+      const [id, no] = x.split('-');
+      const name = `${{ r: '令和', h: '平成' }[id[0]]}${Number(id.slice(1, 3))}年${{ a: '秋', s: '春', o: '10月' }[id[3]]} 問${no}`;
+      return `<a href="${PastNote.qUrl(id, no)}" target="_blank" rel="noopener">${name}</a>`;
+    });
+    return `<p class="sec-seen"><span>出た回</span>${links.join('')}</p>`;
+  }
+
   function renderSection(sec, i, unitId) {
     const paras = renderBody(sec.body);
     const code = sec.code ? `<pre class="lesson-code">${esc(sec.code)}</pre>` : '';
@@ -949,7 +1010,7 @@ const Course = (() => {
       : '';
     const art = [].concat(sec.art || []).map((id) => ArtPlayer.figureHtml(id)).join(''); // 図は1つの節に複数でもよい
     const widget = sec.widget ? Widgets.html(sec.widget) : '';
-    return `<section class="lesson-section" id="sec-${i}"><h3>${esc(sec.h)}</h3>${paras}${code}${art}${widget}${Trace.linksFor(unitId, i)}${tables}${example}${points}</section>`;
+    return `<section class="lesson-section" id="sec-${i}"><h3>${esc(sec.h)}</h3>${renderSeen(sec.seen)}${paras}${code}${art}${widget}${Trace.linksFor(unitId, i)}${tables}${example}${points}</section>`;
   }
 
   // ---------- ユニット確認テスト ----------
@@ -976,7 +1037,9 @@ const Course = (() => {
         : `合格ラインは${Math.round(AP.PASS_RATE * 100)}%。間違えた問題の解説と教材を見直して、もう一度挑戦しましょう。`),
       nextActions: (r) => {
         if (!r.pass) return [{ label: '教材を読み直す', primary: true, fn: () => openLesson(unit.id) }];
-        const next = Order.units().find((u) => !Store.isUnitCleared(u.id));
+        // 同じまとまり(基礎 / 新しいテーマ)の残りを先に。基礎が終わったら「新しいテーマ」へ
+        const left = (list) => list.find((u) => !Store.isUnitCleared(u.id));
+        const next = Order.isTrend(unit.id) ? left(Order.trendUnits()) || left(Order.units()) : left(Order.units()) || left(Order.trendUnits());
         if (!next) return [];
         const now = Order.active() ? Order.sectionOf(unit.id) : null;
         const sec = Order.active() ? Order.sectionOf(next.id) : null;

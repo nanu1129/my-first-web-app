@@ -44,7 +44,9 @@ const Cards = (() => {
     const acts = Store.actsToday();
     const due = dueCards(part).slice(0, Math.max(0, REVIEW_LIMIT + (more || 0) - (acts.cardRev || 0)));
     const newLeft = Math.max(0, NEW_PER_DAY - (acts.cardNew || 0));
-    const fresh = AP.terms.filter((t) => (part === 'all' || t.partId === part) && !Store.cardState(keyOf(t))).slice(0, newLeft);
+    const rank = (t) => (!t.unit ? 1 : Store.isUnitCleared(t.unit) ? 0 : 2); // t.unit: 「新しいテーマ」のユニットで出てきた用語
+    const fresh = AP.terms.filter((t) => (part === 'all' || t.partId === part) && !Store.cardState(keyOf(t)))
+      .sort((a, b) => rank(a) - rank(b)).slice(0, newLeft);
     return Quiz.shuffle(due).concat(fresh);
   }
   function todayCount() { return todayDeck('all').length; }

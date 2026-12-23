@@ -3,11 +3,20 @@ const Stats = (() => {
   const $view = () => document.getElementById('view-stats');
 
   // ---- 合格予測モデル(科目A・旧午前のシミュレーション) ----
-  // このサイトの教材が各分野の頻出論点をカバーしている割合(推定)
+  // 基礎の教材が各分野の頻出論点をカバーしている割合(推定)
   const COVERAGE = {
     basics: 0.70, computer: 0.70, database: 0.75, network: 0.75,
     security: 0.80, dev: 0.70, management: 0.70, strategy: 0.65,
   };
+  // 「新しいテーマ」のユニットを終えると、カバーする割合が増える。
+  // 増える分 = 直近8回の試験でその分野に出た問題のうち、終えたユニットの論点の割合 × 同じ論点がまた出る見込み(半分)
+  const EXAMS = 8, REPEAT = 0.5;
+  function coverage(p) {
+    const asked = (AP.examWeights[p.id] || 0) * 80 * EXAMS;
+    const learned = Order.trendUnits().filter((u) => Order.partIdOf(u.id) === p.id && Store.isUnitCleared(u.id))
+      .reduce((n, u) => n + Order.seenOf(u), 0);
+    return Math.min(0.9, (COVERAGE[p.id] || 0.6) + (asked ? (REPEAT * learned) / asked : 0));
+  }
 
   // 分野ごとの期待正解数を計算して合計スコア(100点満点)を返す
   function forecast(answers) {
@@ -16,7 +25,7 @@ const Stats = (() => {
       const a = answers[p.id] || { correct: 0, total: 0 };
       // 実測正答率。データが少ない分野は「勘(25%)」寄りに控えめに見積もる
       const acc = (a.correct + 1) / (a.total + 4);
-      const cov = COVERAGE[p.id] || 0.6;
+      const cov = coverage(p);
       // 未収録論点は 勘25% + 実力に応じた上積み
       const unc = 0.25 + 0.125 * acc;
       const expected = n * (cov * acc + (1 - cov) * unc);
@@ -170,9 +179,8 @@ const Stats = (() => {
     const answers = Store.answerStats();
     const totals = Object.values(answers).reduce(
       (acc, a) => ({ c: acc.c + a.correct, t: acc.t + a.total }), { c: 0, t: 0 });
-    const allUnits = AP.lessons.reduce((n, l) => n + l.units.length, 0);
-    const doneUnits = AP.lessons.reduce(
-      (n, l) => n + l.units.filter((u) => Store.isUnitCleared(u.id)).length, 0);
+    const doneOf = (list) => list.filter((u) => Store.isUnitCleared(u.id)).length;
+    const units = Order.units(), trends = Order.trendUnits();
     const rate = totals.t ? Math.round((totals.c / totals.t) * 100) : 0;
 
     // 弱点: 5問以上解いて正答率が最も低い分野(60%未満)
@@ -203,13 +211,13 @@ const Stats = (() => {
       <div class="stat-tiles">
         <div class="stat-tile"><p class="st-label">総解答数</p><p class="st-value">${totals.t}<small> 問</small></p></div>
         <div class="stat-tile"><p class="st-label">総合正答率</p><p class="st-value">${totals.t ? rate + '%' : '—'}</p></div>
-        <div class="stat-tile"><p class="st-label">完了ユニット</p><p class="st-value">${doneUnits}<small> / ${allUnits}</small></p></div>
+        <div class="stat-tile"><p class="st-label">完了ユニット</p><p class="st-value">${doneOf(units)}<small> / ${units.length}</small></p>${trends.length ? `<p class="st-sub">新しいテーマ ${doneOf(trends)}/${trends.length}</p>` : ''}</div>
         <div class="stat-tile"><p class="st-label">午後演習のクリア</p><p class="st-value">${AP.cases.filter((c) => (Store.caseState(c.id) || {}).cleared).length}<small> / ${AP.cases.length}題</small></p></div>
       </div>
 
       <div class="panel is-wide">
         <h3>合格予測(科目A・旧午前のシミュレーション)</h3>
-        <p class="panel-note">これまでの分野別正答率と、本サイトの出題カバー範囲をもとにした「いま本番の科目Aを受けたら」の推定です。学習の目安としてどうぞ。</p>
+        <p class="panel-note">これまでの分野別正答率と、本サイトの出題カバー範囲をもとにした「いま本番の科目Aを受けたら」の推定です。学習の目安としてどうぞ。${trends.length ? '「新しいテーマ」を終えると、カバー範囲が広がった分だけ上がります。' : ''}</p>
         <div class="forecast-row">
           <p class="forecast-score">${fc.score}<small> 点 / 100</small></p>
           <div class="forecast-main">
