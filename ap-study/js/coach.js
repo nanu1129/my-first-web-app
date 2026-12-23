@@ -10,11 +10,12 @@ const Coach = (() => {
   }
 
   // 学習済みの範囲の問題: 完了したユニットの一問一答 + 1ユニット以上学んだパートの本番レベル問題
+  // (本番レベル問題は基礎の範囲から出るので、「新しいテーマ」だけを終えた分野では出さない)
   function studiedQuestions(partId) {
     const clearedUnits = new Set(unitsOf(partId).filter((u) => Store.isUnitCleared(u.id)).map((u) => u.id));
-    if (!clearedUnits.size) return [];
+    const base = [...clearedUnits].some((id) => !Order.isTrend(id));
     return (AP.allQuestions || []).filter((q) => q.partId === partId
-      && (q.qid.startsWith('chk-') ? clearedUnits.has(unitOfQid(q.qid)) : true));
+      && (q.qid.startsWith('chk-') ? clearedUnits.has(unitOfQid(q.qid)) : base));
   }
 
   // 弱点の分野: 5問以上解いた分野のうち正答率が最も低いもの(80%未満)。

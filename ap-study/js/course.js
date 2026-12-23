@@ -909,13 +909,26 @@ const Course = (() => {
     endSpy.observe($lesson().querySelector('.lesson-cta'));
   }
 
+  // 短い言葉のマスは、スマホでも途中で折り返さない(nw)
+  const isShort = (c) => [...String(c)].length <= 8 && !String(c).includes('\n');
+  // 文章の多い表は、スマホの幅では1行に数文字しか入らないので、1行ずつのカードに並べ替える。
+  // 必要な幅(全角の文字数)は、長いマスを3行に折り返すものとして見積もる。数字や記号を見比べる表は、そのままにする
+  const PHONE_CHARS = 23.4;
+  function needsStack(t) {
+    if (t.stack || !t.head[0]) return !!t.stack;
+    const width = (line) => [...line].reduce((n, c) => n + (c < '\x7f' ? 0.55 : 1), 0);
+    const cell = (c) => Math.max(...String(c).split('\n').map((l) => (isShort(l) ? width(l) : Math.max(6, width(l) / 3))));
+    const need = t.head.reduce((sum, h, i) => sum + 1.25 + Math.max(...[h, ...t.rows.map((r) => r[i] || '')].map(cell)), 0);
+    const rest = t.rows.flatMap((r) => r.slice(1));
+    return need > PHONE_CHARS && rest.filter((c) => !isShort(c)).length >= rest.length / 3;
+  }
+
   function renderTable(t) {
-    // 短い言葉のマスは、スマホでも途中で折り返さない(nw)
-    const nw = (c) => ([...String(c)].length <= 8 && !String(c).includes('\n') ? ' class="nw"' : '');
+    const nw = (c) => (isShort(c) ? ' class="nw"' : '');
     return `${t.cap ? `<p class="lesson-table-cap">${esc(t.cap)}</p>` : ''}
-      <div class="lesson-table-wrap"><table class="lesson-table ${t.stack ? 'is-stack' : ''}">
+      <div class="lesson-table-wrap"><table class="lesson-table ${needsStack(t) ? 'is-stack' : ''}">
         <thead><tr>${t.head.map((h) => `<th${nw(h)}>${esc(h)}</th>`).join('')}</tr></thead>
-        <tbody>${t.rows.map((r) => `<tr>${r.map((c, i) => `<td${nw(c)} data-label="${esc(t.head[i] || '')}">${esc(c).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody>
+        <tbody>${t.rows.map((r) => `<tr>${r.map((c, i) => `<td${nw(c)} data-label="${esc(t.head[i] || '')}">${c === '' ? '' : `<span>${esc(c).replace(/\n/g, '<br>')}</span>`}</td>`).join('')}</tr>`).join('')}</tbody>
       </table></div>`;
   }
 

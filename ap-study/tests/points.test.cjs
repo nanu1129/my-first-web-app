@@ -1,4 +1,4 @@
-// 要点(POINT)の「隠して思い出す」: 824個すべてで、隠すところが正しく決まるかを確かめる。
+// 要点(POINT)の「隠して思い出す」: すべての要点で、隠すところが正しく決まるかを確かめる。
 // 実行: node --test ap-study/tests/*.test.cjs
 const { test } = require('node:test');
 const assert = require('node:assert/strict');

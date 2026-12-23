@@ -9,14 +9,9 @@ const Stats = (() => {
     security: 0.80, dev: 0.70, management: 0.70, strategy: 0.65,
   };
   // 「新しいテーマ」のユニットを終えると、カバーする割合が増える。
-  // 増える分 = 直近8回の試験でその分野に出た問題のうち、終えたユニットの論点の割合 × 同じ論点がまた出る見込み(半分)
-  const EXAMS = 8, REPEAT = 0.5;
-  function coverage(p) {
-    const asked = (AP.examWeights[p.id] || 0) * 80 * EXAMS;
-    const learned = Order.trendUnits().filter((u) => Order.partIdOf(u.id) === p.id && Store.isUnitCleared(u.id))
-      .reduce((n, u) => n + Order.seenOf(u), 0);
-    return Math.min(0.9, (COVERAGE[p.id] || 0.6) + (asked ? (REPEAT * learned) / asked : 0));
-  }
+  // 増える分 = 終えたユニットの論点が、直近の試験に出た割合 × 同じ論点がまた出る見込み(半分)
+  const REPEAT = 0.5;
+  const coverage = (p) => Math.min(0.9, (COVERAGE[p.id] || 0.6) + REPEAT * Order.trendShare(p.id));
 
   // 分野ごとの期待正解数を計算して合計スコア(100点満点)を返す
   function forecast(answers) {

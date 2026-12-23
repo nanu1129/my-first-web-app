@@ -19,7 +19,14 @@ const Order = (() => {
   }
   const isTrend = (unitId) => trendUnits().some((u) => u.id === unitId);
   // そのユニットの論点が出た問題の数(直近8回の試験。節の seen: 'r07a-52 r06a-53')
+  const EXAMS = 8;
   const seenOf = (u) => new Set(u.sections.flatMap((s) => (s.seen ? s.seen.split(' ') : []))).size;
+  // 直近8回の試験でその分野に出た問題のうち、「新しいテーマ」の終えたユニットで学んだ論点の割合(合格予測と、模試の出題に使う)
+  function trendShare(partId) {
+    const asked = (AP.examWeights[partId] || 0) * 80 * EXAMS;
+    const learned = trendUnits().filter((u) => partIdOf(u.id) === partId && Store.isUnitCleared(u.id)).reduce((n, u) => n + seenOf(u), 0);
+    return asked ? learned / asked : 0;
+  }
 
   // 基礎の全ユニットを学習順に並べる
   function units() {
@@ -71,5 +78,5 @@ const Order = (() => {
     };
   }
 
-  return { MODES, mode, setMode, active, units, trendUnits, isTrend, seenOf, unitsOfPart, parts, partIdOf, sectionOf, watched, setWatched, pastStatus, sameDay };
+  return { MODES, mode, setMode, active, units, trendUnits, isTrend, seenOf, trendShare, unitsOfPart, parts, partIdOf, sectionOf, watched, setWatched, pastStatus, sameDay };
 })();
