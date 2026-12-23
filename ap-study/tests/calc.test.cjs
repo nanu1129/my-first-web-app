@@ -33,7 +33,7 @@ test('解説・本文・選択肢の説明の計算式は、「=」の左右が�
   for (const u of AP.lessons.flatMap((l) => l.units)) {
     u.checks.forEach((q, i) => add(`chk-${u.id}-${i}`, q.q, q.exp));
     for (const s of u.sections) {
-      add(`${u.id}/${s.h}`, s.body, ...(s.points || []), ...(s.example ? [s.example.q, s.example.a] : []));
+      add(`${u.id}/${s.h}`, s.body, ...(s.points || []), ...(s.example ? [s.example.q, ...(s.example.steps || []), s.example.a] : []));
       for (const t of s.tables || (s.table ? [s.table] : [])) add(`${u.id}/${s.h}`, ...t.rows.flat());
     }
   }
