@@ -51,7 +51,7 @@ const App = (() => {
       else if (a === 'case' || a === 'cases') Afternoon.renderMenu();
       return;
     }
-    if (top === 'cards') { Cards.open(a); show('cards'); return; }
+    if (top === 'cards') { Cards.open(a, b); show('cards'); return; }
     if (top === 'stats' && a === 'note') { navigate('stats'); PastNote.open(b); return; }
     if (top === 'exam' && a && MockLog.open(Number(a))) return;
     if (top === 'exam' || top === 'stats') { navigate(top); return; }

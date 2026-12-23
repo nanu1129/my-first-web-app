@@ -3,15 +3,10 @@ const Stats = (() => {
   const $view = () => document.getElementById('view-stats');
 
   // ---- 合格予測モデル(科目A・旧午前のシミュレーション) ----
-  // 基礎の教材が各分野の頻出論点をカバーしている割合(推定)
-  const COVERAGE = {
-    basics: 0.70, computer: 0.70, database: 0.75, network: 0.75,
-    security: 0.80, dev: 0.70, management: 0.70, strategy: 0.65,
-  };
-  // 「新しいテーマ」のユニットを終えると、カバーする割合が増える。
-  // 増える分 = 終えたユニットの論点が、直近の試験に出た割合 × 同じ論点がまた出る見込み(半分)
+  // 教材が各分野の問題をカバーする割合 = 直近8回の問題のうち、基礎の教材で教えている論点の割合。
+  // 「新しいテーマ」のユニットを終えると増える。増える分 = その論点が出た割合 × 同じ論点がまた出る見込み(半分)
   const REPEAT = 0.5;
-  const coverage = (p) => Math.min(0.9, (COVERAGE[p.id] || 0.6) + REPEAT * Order.trendShare(p.id));
+  const coverage = (p) => Math.min(0.9, Order.baseShare(p.id) + REPEAT * Order.trendShare(p.id));
 
   // 分野ごとの期待正解数を計算して合計スコア(100点満点)を返す
   function forecast(answers) {
@@ -67,6 +62,12 @@ const Stats = (() => {
           </div>
           <button class="btn btn-ghost" id="past-note-open">${ns.redo.left ? '解き直す' : 'ノートを開く'} →</button>
         </div>`;
+    const top = PastNote.topics().slice(0, 3);
+    const topicBox = !top.length ? '' : `
+        <div class="past-areas" id="past-topics">
+          <p class="past-areas-h">先に読み直す教材<small>間違えた論点のうち、間違いの多いもの・よく出るもの</small></p>
+          ${PastNote.topicList(top)}
+        </div>`;
     const areaBox = !ns.times ? '' : `
         <div class="past-areas">
           <p class="past-areas-h">分野別の正答率<small>ノートを付けた${ns.times}回分</small></p>
@@ -79,11 +80,14 @@ const Stats = (() => {
           <div class="pn-fields">${ns.fields.map((f) => `<span class="pn-field ${f.pct < 60 ? 'is-weak' : ''}">${f.name} <b>${f.pct}%</b></span>`).join('')}</div>
           <p class="pn-foot">テクノロジ系の内訳は、問題番号から分けた目安です。${ns.weak ? `いちばん落としているのは「${ns.weak.name}」です。` : ''}</p>
         </div>`;
+    // 広い画面では、記録(左)と、分野別の正答率・読み直す教材(右)を並べる
+    const side = (sum ? areaBox : '') + topicBox;
     return `
-      <div class="panel" id="past-panel">
+      <div class="panel ${side ? 'is-wide' : ''}" id="past-panel">
         <h3>本物の過去問(IPA)の得点</h3>
         <p class="panel-note">IPAが公開している科目A(旧午前)の過去問題を、本番と同じ150分で解いた結果を記録します。本物の過去問の得点は、実力のいちばん確かな目安です。
           <a href="${Plan.PAST_URL}" target="_blank" rel="noopener">IPAの過去問題</a></p>
+        <div class="${side ? 'past-cols' : ''}"><div>
         <form class="past-form" id="past-form">
           <select id="past-id" aria-label="過去問の回">
             ${(AP.pastExamList || []).map((e) => `<option value="${e.id}" ${firstTodo && firstTodo.id === e.id ? 'selected' : ''}>${esc(e.name)}${done.has(e.id) ? '(記録済み)' : ''}</option>`).join('')}
@@ -103,9 +107,9 @@ const Stats = (() => {
               <button class="past-del" data-del="${r.id}" aria-label="${esc(examName(r.id))}の記録を削除">×</button>
             </div>`;
           }).join('')}</div>
-          <p class="past-summary">直近${sum.recent.length}回の平均 <b class="${sum.avg >= 60 ? 'ok' : 'ng'}">${sum.avg}%</b>(合格ライン60%)<br><span>${verdict}</span></p>
-          ${areaBox}`
+          <p class="past-summary">直近${sum.recent.length}回の平均 <b class="${sum.avg >= 60 ? 'ok' : 'ng'}">${sum.avg}%</b>(合格ライン60%)<br><span>${verdict}</span></p>`
           : '<p class="chart-empty">まだ記録がありません。12月ごろから、1回分(80問)ずつ解いて記録していきましょう。</p>'}
+        </div>${side ? `<div class="past-side">${side}</div>` : ''}</div>
       </div>`;
   }
 
@@ -367,6 +371,7 @@ const Stats = (() => {
     }));
     // 間違い直しノート(回の名前を押すと、その回のノートを開く)
     const noteOpen = document.getElementById('past-note-open');
+    PastNote.bindLessons($view());
     if (noteOpen) noteOpen.addEventListener('click', () => PastNote.open());
     $view().querySelectorAll('[data-note]').forEach((b) => b.addEventListener('click', () => PastNote.open(b.dataset.note)));
     document.getElementById('backup-export').addEventListener('click', exportBackup);

@@ -416,6 +416,25 @@ test('マージ結果に undefined が入らない: 本番レベル演習・午�
   assert.ok(!('total' in m.partExams.basics) && !('total' in m.units['basics-2']));
 });
 
+test('よく出る順で見直した節: 今日はじめて付けた節だけを数え、別々の端末で付けた印も、外したことも伝わる', () => {
+  const pc = freshStore().Store, sp = freshStore().Store;
+  assert.equal(pc.setSecReviewed('a', true), 1);
+  assert.equal(pc.setSecReviewed('a', false), 0);
+  assert.equal(pc.secReviewed('a'), 0);
+  assert.equal(pc.setSecReviewed(['a', 'b'], true), 1, '外して付け直した節を、もう1回数えない');
+  assert.equal(sp.setSecReviewed('c', true), 1);
+  const merged = plain(pc.mergeStates(pc.snapshot(), sp.snapshot()));
+  assert.deepEqual(plain(sp.mergeStates(sp.snapshot(), pc.snapshot())).prefs.secReview, merged.prefs.secReview);
+  pc.applyState(plain(merged)); sp.applyState(plain(merged));
+  assert.ok(['a', 'b', 'c'].every((k) => pc.secReviewed(k) > 0 && sp.secReviewed(k) > 0));
+  const until = Date.now() + 2;
+  while (Date.now() < until) { /* 外した時刻が、付けた時刻よりあとになるまで待つ */ }
+  sp.setSecReviewed('b', false);
+  pc.applyState(plain(pc.mergeStates(pc.snapshot(), sp.snapshot())));
+  assert.equal(pc.secReviewed('b'), 0);
+  assert.ok(pc.secReviewed('a') > 0);
+});
+
 test('要点の見直しの印: ユニットごとに残り、別々の端末で付けた印も、外したことも伝わる', () => {
   const pc = freshStore().Store, sp = freshStore().Store;
   pc.setPointMark('basics-1', 'a1', true);

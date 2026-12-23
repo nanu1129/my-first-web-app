@@ -2991,6 +2991,130 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   }
   });
 
+  // ---- S. 過去問と教材の対応: 出た回・よく出る順・過去問ノートから教材へ・本番と同じ配分の模試 ----
+  await section('S', async () => {
+  for (const [name, vp] of VPS) {
+    const T = `過去問との対応(${name})`, early = new Date('2026-12-23T09:00:00').getTime();
+    const st = seeded(early);
+    Object.assign(st.prefs, { courseOrder: 'site', examDate: '2027-02-06', examBDate: '2027-03-03' });
+    const { ctx, page } = await newPage(browser, vp, st, errors, `seen-${name}`);
+    await page.clock.setFixedTime(new Date(early));
+    await page.goto(BASE);
+    await page.waitForSelector('.part-card');
+    const num = (t) => Number(/直近8回(?:の試験)?で(\d+)問/.exec(String(t).replace(/\s/g, ''))[1]);
+    // 学習マップ: どのユニットにも、出た問題の数が付く(1問は1つのユニットにだけ数えるので、合計は640問)
+    const rows = await page.locator('.unit-row').evaluateAll((rs) => rs.map((r) => r.textContent));
+    ok(rows.length === 49 && rows.reduce((n, t) => n + num(t), 0) === 640, `${T}: 全ユニットに出た問題の数が付き、合計が8回分の640問になる`, rows.length);
+    await page.evaluate(() => document.querySelectorAll('.part-card').forEach((d) => { d.open = true; }));
+    ok(await overflow(page) <= 0, `${T}: 学習マップで横はみ出しなし`);
+    ok(await page.locator('.task-row[data-act="points"]').count() === 0, `${T}: 基礎固めの時期は、よく出る順の見直しをメニューに入れない`);
+
+    // 教材: 出た回は新しいものから4つを出し、残りは押すと出る
+    await page.evaluate(() => Course.openLesson('computer-5'));
+    ok(num(await page.locator('.lesson-meta').innerText()) === num(rows.find((t) => t.includes('仮想化とクラウド'))), `${T}: 基礎の教材にも、出た問題の数が出る`);
+    const seen = page.locator('.sec-seen', { has: page.locator('.seen-more') }).first();
+    const links = seen.locator('a:visible'), all = num(await seen.innerText());
+    ok(await links.count() === 4 && all > 4 && (await seen.locator('.seen-more').innerText()) === `ほか${all - 4}問`, `${T}: 節に、新しい回から4つと、残りの数が出る`, await seen.innerText());
+    await seen.locator('.seen-more').click();
+    const sec = page.locator('.sec-seen').filter({ hasText: `直近8回で${all}問` }).first();
+    ok(await sec.locator('a:visible').count() === all && await page.evaluate(() => document.activeElement.matches('.sec-seen a:nth-of-type(5)')), `${T}: 「ほか」を押すと、すべての回が出る`);
+    ok(await overflow(page) <= 0, `${T}: 教材で横はみ出しなし`);
+
+    // 確認テストの結果: 読み直す節に、出た数を添える
+    if (name === 'pc') {
+      await page.evaluate(() => Course.openLesson('computer-5'));
+      await page.click('#lesson-to-check');
+      await finishQuiz(page, (n) => n > 2);
+      ok(await page.locator('.rv-lesson').count() >= 3 && /^直近8回で\d+問 出た論点$/.test(await page.locator('.rv-asked').first().innerText()), `${T}: 結果の「教材で確認」に、その論点が出た数を添える`);
+    }
+
+    // よく出る順: 仕上げの時期になると、今日のメニューに入る
+    const late = new Date('2027-02-02T09:00:00').getTime();
+    await page.clock.setFixedTime(new Date(late));
+    await page.evaluate(() => { Order.units().concat(Order.trendUnits()).forEach((u) => Store.setUnitResult(u.id, u.checks.length, u.checks.length, true)); App.goHome(); });
+    const task = page.locator('.task-row[data-act="points"]');
+    ok(await task.count() === 1 && /8節/.test(await task.innerText()) && /直近8回で\d+問/.test(await task.innerText()), `${T}: 仕上げの時期は、要点をよく出る順に思い出す課題が入る`, await task.allInnerTexts());
+    await task.click();
+    await page.waitForSelector('.rk-card');
+    const info = await page.evaluate(() => {
+      const n = (sel) => [...document.querySelectorAll(sel)].map((x) => parseInt(x.textContent, 10));
+      return { hash: location.hash, order: n('.rk-card .rk-n'), stages: [...document.querySelectorAll('.rk-stage')].map((x) => x.textContent.replace(/\s/g, '')), hidden: document.querySelectorAll('.rk-card .pt-hide').length,
+        total: Order.seenSections().length, note: document.querySelector('.rk-note').textContent, end: document.querySelector('.rk-end').hidden };
+    });
+    ok(info.hash === '#cards/points/rank' && info.order.length > 30 && info.order.every((n, i) => n >= 5 && (!i || info.order[i - 1] >= n)) && info.hidden > 100 && info.end, `${T}: 出た数の多い順に、答えを隠した要点が並ぶ`, info);
+    const counts = info.stages.map((t) => Number(/0\/(\d+)節/.exec(t)[1]));
+    ok(counts.length === 4 && counts.reduce((a, b) => a + b, 0) === info.total && counts[0] === info.order.length, `${T}: 4つの段の節の数を合わせると、過去問に出た節の数になる`, info.stages);
+    ok(await overflow(page) <= 0, `${T}: よく出る順で横はみ出しなし`);
+    await page.screenshot({ path: path.join(OUT, `${name}-rank.png`) });
+    // 見直した印: 並びは変えずに数だけ進み、今日の分を終えると、メニューが完了になる
+    const key0 = await page.locator('.rk-card').first().getAttribute('data-key');
+    for (let i = 0; i < 8; i++) await page.locator('.rk-check').nth(i).click();
+    await page.locator('.rk-check').nth(7).click(); await page.locator('.rk-check').nth(7).click(); // 外して付け直しても、2回数えない
+    ok(await page.locator('.rk-card').first().getAttribute('data-key') === key0 && await page.locator('.rk-card.is-done').count() === 8
+      && (await page.locator('.rk-stage.is-active small').innerText()) === `8/${counts[0]}節`, `${T}: 見直した印を付けると、並びはそのままで、数が進む`);
+    await page.evaluate(() => App.goHome());
+    ok(/今日 8節 見直しました/.test(await task.innerText()) && await page.locator('.task-row[data-act="points"].is-done').count() === 1, `${T}: 今日の分を終えると、メニューが完了になる`, await task.innerText());
+    // 次に開くと、まだ見直していない節から始まる。読み込み直しても、印と画面が残る
+    await page.evaluate(() => { location.hash = '#cards/points/rank'; });
+    await page.waitForSelector('.rk-old');
+    await page.reload();
+    await page.waitForSelector('.rk-old');
+    ok(await page.locator('.rk-grid').first().locator('.rk-card').count() === counts[0] - 8 && /見直した節\(8\)/.test(await page.locator('.rk-old summary').innerText()), `${T}: 次は、まだ見直していない節から始まる(読み込み直しても残る)`);
+    // 段を変えて教材を開き、戻ると、見ていた段のまま
+    await page.locator('.rk-stage').nth(2).click();
+    const h = await page.locator('.rk-card .pt-unit-title span').first().evaluate((e) => e.firstChild.textContent);
+    await page.locator('.rk-card .pt-open').first().click();
+    await page.waitForSelector('#view-lesson .lesson-section.is-found');
+    ok((await page.locator('.lesson-section.is-found h3').innerText()) === h, `${T}: 「教材」を押すと、その節が開く`, h);
+    await page.goBack();
+    await page.waitForSelector('.rk-stage');
+    ok((await page.locator('.rk-stage.is-active b').innerText()) === '2問' && await page.locator('.rk-n').first().innerText() === '2問', `${T}: 教材から戻ると、見ていた段のまま`);
+    // 絞り込みは、すべての段から探す
+    await page.fill('#pt-search', 'RAID');
+    await page.waitForFunction(() => document.querySelectorAll('.rk-card').length > 0 && document.querySelectorAll('.rk-card').length < 12);
+    ok(await page.locator('.rk-card li').evaluateAll((ls) => ls.every((l) => /raid/i.test(l.textContent.normalize('NFKC')))), `${T}: 絞り込むと、すべての段から探す`);
+    await page.fill('#pt-search', '');
+    await page.waitForSelector('.rk-note');
+    // 段をすべて見直すと、次の段へ案内する。印を外して、もう一度見直せる
+    await page.evaluate(() => { document.querySelectorAll('.rk-stage')[3].click(); });
+    const last = await page.locator('.rk-card').count();
+    await page.evaluate(() => document.querySelectorAll('.rk-check').forEach((b) => b.click()));
+    ok(await page.locator('.rk-end').isVisible() && await page.locator('.rk-end [data-stage]').count() === 0 && (await page.locator('.rk-stage').nth(3).locator('small').innerText()) === `${last}/${last}節`, `${T}: 段を終えると、その案内が出る(最後の段には「次の段」がない)`);
+    await page.click('#rk-again');
+    ok(!(await page.locator('.rk-end').isVisible()) && (await page.locator('.rk-stage').nth(3).locator('small').innerText()) === `0/${last}節`, `${T}: 印を外して、もう一度見直せる`);
+
+    // 過去問ノート: 間違えた問題から、その論点を教えている節へ
+    await page.evaluate(() => { [3, 15, 53].forEach((no) => Store.setPastMark('r07a', no, 'w')); Store.setPastMark('r07s', 57, 'w'); Store.setPastMark('r03a', 5, 'w'); PastNote.open('r03a'); });
+    ok(await page.locator('.pn-item').count() === 1 && await page.locator('.pn-lesson, .pn-topic').count() === 0, `${T}: 直近8回より前の回には、教材への案内を出さない`);
+    await page.evaluate(() => PastNote.open('r07a'));
+    const want = await page.evaluate(() => [3, 15, 53].map((no) => Order.sectionAt(`r07a-${no}`).sec.h));
+    ok((await page.locator('.pn-item .pn-lesson').allInnerTexts()).every((t, i) => t.includes(want[i])) && await page.locator('.pn-item .pn-lesson').count() === 3, `${T}: 間違えた問題ごとに、読む教材の節が出る`, want);
+    const tops = await page.evaluate(() => PastNote.topics().map((t) => [t.miss, t.x.tags.length]));
+    ok(tops.every((t, i) => !i || tops[i - 1][0] > t[0] || (tops[i - 1][0] === t[0] && tops[i - 1][1] >= t[1])) && await page.locator('.pn-topic').count() === 3, `${T}: 先に読み直す教材は、間違いの多い順・よく出る順`, tops);
+    ok(await overflow(page) <= 0, `${T}: 過去問ノートで横はみ出しなし`);
+    await page.locator('.pn-item .pn-lesson').nth(1).click();
+    await page.waitForSelector('#view-lesson .lesson-section.is-found');
+    ok((await page.locator('.lesson-section.is-found h3').innerText()) === want[1], `${T}: 押すと、その節が開く`);
+    await page.goBack();
+    await page.waitForSelector('.pn-wrap');
+    await page.evaluate(() => App.navigate('stats'));
+    ok(await page.locator('#past-topics .pn-topic').count() === 3 && await overflow(page) <= 0, `${T}: 成績にも、先に読み直す教材が出る`);
+    await page.evaluate(() => {
+      Cards.open('points', 'rank'); App.show('cards');
+      document.querySelectorAll('.rk-stage')[Rank.stages().findIndex((s) => s.items.some((x) => x.tags.includes('r07a-15')))].click();
+    });
+    ok(await page.locator('.rk-miss').count() >= 1, `${T}: よく出る順に、過去問で間違えた論点の印が付く`);
+
+    // 模試: 分野ごとの出題数が、本番(基礎7・コンピュータ18・DB5・NW5・セキュリティ10・開発5・マネジメント10・ストラテジ20)と同じ
+    const mix = await page.evaluate(() => {
+      const count = (i) => { let got = null; const go = Quiz.start; Quiz.start = (c) => { got = c.questions; }; App.navigate('exam'); document.querySelector(`[data-plan="${i}"]`).click(); Quiz.start = go; return AP.parts.map((p) => got.filter((q) => q.partId === p.id).length); };
+      return [0, 1, 2].map(count);
+    });
+    ok(mix[2].join() === '7,18,5,5,10,5,10,20' && [20, 40].every((n, i) => mix[i].reduce((a, b) => a + b, 0) === n && mix[i].every((x, k) => Math.abs(x - (mix[2][k] * n) / 80) < 1)), `${T}: 模試の分野ごとの出題数が、本番の並びと同じ割合になる`, mix);
+    await ctx.close();
+  }
+  });
+
   // ---- G. Service Worker: 2回目からはバージョン付きのファイルをキャッシュから読み、オフラインでも開ける ----
   await section('G', async () => {
   {

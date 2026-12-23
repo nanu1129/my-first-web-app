@@ -278,6 +278,52 @@ test('新しいテーマ: 全分野にあり、どの節にも出た回の番号
   assert.ok(AP.terms.every((t) => !t.unit || ids.has(t.unit)), '用語の unit が、実在しないユニットを指している');
 });
 
+test('過去問と教材の対応: 直近8回の640問が、どれもちょうど1つの節に対応し、番号は新しい順で、節には見直す要点がある', () => {
+  const exams = ['r07a', 'r07s', 'r06a', 'r06s', 'r05a', 'r05s', 'r04a', 'r04s']; // 新しい順
+  const rank = (t) => { const [id, no] = t.split('-'); return exams.indexOf(id) * 100 + Number(no); };
+  const at = new Map();
+  for (const u of units) {
+    const heads = u.sections.map((s) => s.h);
+    assert.equal(new Set(heads).size, heads.length, `${u.id}: 同じ見出しの節がある(見直した節の印は、見出しで区別する)`);
+    for (const s of u.sections) {
+      const tags = (s.seen || '').split(' ').filter(Boolean), where = `${u.id}/${s.h}`;
+      assert.equal(tags.join(' '), [...tags].sort((a, b) => rank(a) - rank(b)).join(' '), `${where}: 出た回が新しい順でない`);
+      assert.ok(!tags.length || (s.points || []).length >= 2, `${where}: 過去問に出た節なのに、要点が2つ未満`);
+      for (const t of tags) { assert.ok(!at.has(t), `${t} が ${at.get(t)} と ${where} の両方にある`); at.set(t, where); }
+    }
+  }
+  const missing = exams.flatMap((id) => Array.from({ length: 80 }, (_, i) => `${id}-${i + 1}`)).filter((t) => !at.has(t));
+  assert.equal(missing.length, 0, `どの節にも対応していない問題: ${missing}`);
+  assert.equal(at.size, 640, '回や番号のおかしい印がある');
+  // 対応表(data/seen.js)の見出しが、いまの教材にすべてある(見出しを直したら、対応表も直す)
+  const lost = Object.entries(AP.seenTags).flatMap(([id, secs]) => Object.keys(secs).filter((h) => !units.some((u) => u.id === id && u.sections.some((s) => s.h === h))).map((h) => `${id}/${h}`));
+  assert.equal(lost.length, 0, `対応表にあって、教材にない節: ${lost}`);
+});
+
+test('分野ごとの出題数: 問題番号の範囲が1〜80をすき間なく覆い、教材が教えている割合の合計が、どの分野も100%になる', () => {
+  let next = 1;
+  for (const p of AP.parts) { assert.equal(AP.examRange[p.id][0], next, `${p.id}: 番号の範囲がつながっていない`); next = AP.examRange[p.id][1] + 1; }
+  assert.equal(next, 81);
+  assert.ok(Math.abs(Object.values(AP.examWeights).reduce((a, b) => a + b, 0) - 1) < 1e-9);
+  ctx.Store = { pref: (k, d) => d, isUnitCleared: () => true };
+  vm.runInContext(`${fs.readFileSync(path.join(ROOT, 'js', 'order.js'), 'utf8')}\nthis.Order = Order;`, ctx, { filename: 'js/order.js' });
+  const { Order } = ctx;
+  for (const p of AP.parts) {
+    const base = Order.baseShare(p.id), trend = Order.trendShare(p.id);
+    assert.ok(Math.abs(base + trend - 1) < 1e-9, `${p.id}: 基礎 ${base} + 新しいテーマ ${trend}`);
+    assert.ok(base >= 0.5, `${p.id}: 基礎の教材で教えている論点が半分に満たない(${base})`);
+  }
+  // 番号の範囲が、実際の問題の並びと合っている(8割以上が、その分野の節に対応する)
+  for (const p of AP.parts) {
+    const [from, to] = AP.examRange[p.id];
+    let same = 0, all = 0;
+    Order.seenSections().forEach((x) => x.tags.forEach((t) => { const no = Number(t.split('-')[1]); if (no >= from && no <= to) { all += 1; if (x.partId === p.id) same += 1; } }));
+    assert.ok(same / all >= 0.75, `${p.id}: 問${from}〜${to} のうち、この分野の節に対応するのは ${same}/${all}`);
+  }
+  assert.equal(Order.sectionAt('r07a-12').unit.id, 'computer-5');
+  assert.equal(Order.sectionAt('r03a-12'), null);
+});
+
 test('問題と教材の対応づけ(Relate): 一問一答は必ず自分のユニットの節に、本番レベルの問題は9割以上が関係する節に対応する', () => {
   vm.runInContext(`${fs.readFileSync(path.join(ROOT, 'js', 'relate.js'), 'utf8')}\nthis.Relate = Relate;`, ctx, { filename: 'js/relate.js' });
   const { Relate } = ctx;

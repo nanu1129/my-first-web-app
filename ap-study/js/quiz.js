@@ -498,7 +498,8 @@ const Quiz = (() => {
     const lessonBtn = (q) => {
       const rel = typeof Relate !== 'undefined' ? Relate.find(q) : null;
       if (!rel) return '';
-      return `<button class="btn-mini rv-lesson" data-unit="${rel.unit.id}" ${rel.sec ? `data-sec="${rel.idx}"` : ''}>教材で確認: ${esc(rel.sec ? rel.sec.h : rel.unit.title)} →</button>`;
+      const n = rel.sec ? Order.tagsOf(rel.sec).length : 0;
+      return `<button class="btn-mini rv-lesson" data-unit="${rel.unit.id}" ${rel.sec ? `data-sec="${rel.idx}"` : ''}>教材で確認: ${esc(rel.sec ? rel.sec.h : rel.unit.title)} →</button>${n ? `<span class="rv-asked">直近8回で${n}問 出た論点</span>` : ''}`;
     };
     const item = ({ q, a, i }) => `
       <div class="review-item">
