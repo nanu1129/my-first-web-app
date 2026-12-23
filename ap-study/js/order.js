@@ -9,9 +9,28 @@ const Order = (() => {
   function setMode(m) { Store.setPref('courseOrder', m); }
   const active = () => mode() === 'udemy';
 
-  // 全ユニットを学習順に並べる
+  // 基礎の教材とは別のまとまり「新しいテーマ」(trend): 直近の試験に出て、基礎の教材になかった論点。基礎を一周したあとに学ぶ。
+  // 基礎の進み具合・パートの演習の解放・計画の遅れの判定には数えない(あとからユニットを足しても、学習の記録が後戻りしないように)
+  // 並びは、試験に出た数の多い順(時間が足りなくなっても、効果の大きいものから学べるように)
+  let trendList = null;
+  function trendUnits() {
+    if (!trendList) trendList = AP.lessons.filter((l) => l.trend).flatMap((l) => l.units).sort((a, b) => seenOf(b) - seenOf(a));
+    return trendList;
+  }
+  const isTrend = (unitId) => trendUnits().some((u) => u.id === unitId);
+  // そのユニットの論点が出た問題の数(直近8回の試験。節の seen: 'r07a-52 r06a-53')
+  const EXAMS = 8;
+  const seenOf = (u) => new Set(u.sections.flatMap((s) => (s.seen ? s.seen.split(' ') : []))).size;
+  // 直近8回の試験でその分野に出た問題のうち、「新しいテーマ」の終えたユニットで学んだ論点の割合(合格予測と、模試の出題に使う)
+  function trendShare(partId) {
+    const asked = (AP.examWeights[partId] || 0) * 80 * EXAMS;
+    const learned = trendUnits().filter((u) => partIdOf(u.id) === partId && Store.isUnitCleared(u.id)).reduce((n, u) => n + seenOf(u), 0);
+    return asked ? learned / asked : 0;
+  }
+
+  // 基礎の全ユニットを学習順に並べる
   function units() {
-    const base = AP.lessons.flatMap((l) => l.units);
+    const base = AP.lessons.filter((l) => !l.trend).flatMap((l) => l.units);
     if (!active()) return base;
     const byId = new Map(base.map((u) => [u.id, u]));
     const ordered = AP.udemy.sections.flatMap((s) => (s.units || []).map((id) => byId.get(id)).filter(Boolean));
@@ -59,5 +78,5 @@ const Order = (() => {
     };
   }
 
-  return { MODES, mode, setMode, active, units, unitsOfPart, parts, partIdOf, sectionOf, watched, setWatched, pastStatus, sameDay };
+  return { MODES, mode, setMode, active, units, trendUnits, isTrend, seenOf, trendShare, unitsOfPart, parts, partIdOf, sectionOf, watched, setWatched, pastStatus, sameDay };
 })();

@@ -301,6 +301,7 @@ const Afternoon = (() => {
       <p class="view-lead">科目B(旧午後)と同じ「長文を読んで設問に答える」形式です。このサイトの演習(選択式 + 記述式)で解き方に慣れ、<b>IPAの過去問</b>で仕上げましょう。</p>
       ${nextBox(next)}
       ${guide()}
+      ${Write.guide()}
       ${fieldPanel()}
       <section class="pm-panel" id="pm-cases">
         <div class="pm-head"><h3>このサイトの午後演習(${AP.cases.length}題)</h3><span class="pm-count">クリア ${AP.cases.filter(isCleared).length}</span></div>
@@ -531,7 +532,9 @@ const Afternoon = (() => {
           ${revealed ? '' : '<button class="btn btn-primary" id="write-reveal">解答例を見る</button>'}
         </div>
       </div>
+      ${revealed ? '' : Write.hint(q)}
       ${revealed ? `
+        ${Write.checkBox(q, draft)}
         <div class="model-box">
           <p class="model-label">解答例</p>
           <p class="model-text">${esc(q.model)}</p>

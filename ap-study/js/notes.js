@@ -178,7 +178,10 @@ const Notes = (() => {
   let pointPart = 'all'; // 'all' | 'marked'(見直しの印を付けたものだけ)| 分野
   let pointQuiz = false;
   const norm = (s) => String(s || '').normalize('NFKC').toLowerCase();
-  const allUnits = () => Order.parts().flatMap((p) => Order.unitsOfPart(p.id));
+  // 分野(パート)と、そのユニット。「新しいテーマ」は、分野の並びの最後に1つのまとまりとして出す
+  const groups = () => [...Order.parts(), { id: 'trend', name: '新しいテーマ' }];
+  const unitsOf = (id) => (id === 'trend' ? Order.trendUnits() : Order.unitsOfPart(id));
+  const allUnits = () => groups().flatMap((p) => unitsOf(p.id));
   // いまある要点に付いている印の数(文を直した要点の古い印は、数えない)
   const markCount = () => allUnits().reduce((n, u) => {
     const marks = Store.pointMarks(u.id);
@@ -186,7 +189,7 @@ const Notes = (() => {
   }, 0);
 
   function pointsHtml() {
-    const parts = Order.parts();
+    const parts = groups();
     const q = norm(pointQuery).trim();
     const stars = markCount();
     if (pointPart === 'marked' && !stars) pointPart = 'all';
@@ -197,7 +200,7 @@ const Notes = (() => {
       return ok;
     };
     const blocks = parts.filter((p) => pointPart === 'all' || pointPart === 'marked' || p.id === pointPart).map((p) => {
-      const units = Order.unitsOfPart(p.id).map((u) => {
+      const units = unitsOf(p.id).map((u) => {
         const list = unitPoints(u, pointQuiz, keep);
         if (!list) return '';
         return `

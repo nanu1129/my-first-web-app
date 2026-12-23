@@ -289,6 +289,13 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
   padding-left: 12px; border-left: 4px solid var(--accent); line-height: 1.5;
 }
 .lesson-section p { margin-bottom: 12px; font-size: 15.5px; line-height: 1.9; }
+/* その節の論点が出た過去問(押すと解説のページへ) */
+.lesson-section .sec-seen { display: flex; flex-wrap: wrap; gap: 5px 7px; align-items: center; margin: -2px 0 10px; font-size: 11.5px; line-height: 1.5; color: var(--ink-3); }
+.sec-seen span { font-weight: 700; }
+.sec-seen a {
+  color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; white-space: nowrap;
+}
+.sec-seen a:hover { color: var(--accent); border-color: var(--accent); }
 /* 本文の箇条書き(「・」の行)と手順(①②…の行) */
 .lesson-list { list-style: none; margin: -2px 0 14px; padding: 0; }
 .lesson-list li {
@@ -665,6 +672,7 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 .stat-tile .st-label { font-size: 11.5px; color: var(--ink-3); font-weight: 700; }
 .stat-tile .st-value { font-size: 26px; font-weight: 700; font-family: var(--font-display); font-variant-numeric: tabular-nums; line-height: 1.35; }
 .stat-tile .st-value small { font-size: 13px; color: var(--ink-3); font-weight: 700; }
+.stat-tile .st-sub { font-size: 11.5px; color: var(--ink-3); }
 
 .panel {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
@@ -930,6 +938,21 @@ button.history-item .hi-date { color: var(--accent); font-weight: 700; }
 .guide-box summary { font-weight: 700; font-size: 13.5px; cursor: pointer; color: var(--accent); }
 .guide-list { margin: 10px 0 2px 18px; font-size: 13px; line-height: 1.85; color: var(--ink-2); }
 .guide-list li { margin-bottom: 6px; }
+.guide-box + .guide-box { margin-top: -10px; }
+.guide-foot { margin-top: 8px; font-size: 12.5px; color: var(--ink-3); }
+/* 記述式: 書く前のヒントと、書いた答案の形のチェック */
+.write-hint { margin-top: 12px; font-size: 13px; }
+.write-hint summary { width: fit-content; padding: 4px 0; font-weight: 700; color: var(--accent); cursor: pointer; }
+.write-hint ul { list-style: none; margin: 4px 0 0; padding: 10px 14px; background: var(--surface-2); border-radius: 10px; line-height: 1.8; color: var(--ink-2); }
+.write-hint li { display: flex; gap: 10px; }
+.write-hint li b { flex: 0 0 6.5em; color: var(--ink); }
+.form-check { margin-top: 14px; padding: 12px 16px; background: var(--surface-2); border-radius: 12px; }
+.form-check ul { list-style: none; margin: 5px 0 0; padding: 0; font-size: 13px; line-height: 1.75; }
+.form-check li { position: relative; padding-left: 22px; color: var(--ink-2); }
+.form-check li::before { position: absolute; left: 0; font-weight: 900; }
+.form-check li.ok::before { content: '✓'; color: var(--ok); }
+.form-check li.ng::before { content: '△'; color: var(--gold); }
+.form-check li.ng { color: var(--ink); }
 .guide-list .pill { margin: 2px 0; }
 
 /* 学習カレンダー */
@@ -1334,10 +1357,18 @@ details.trace-desc > summary { cursor: pointer; font-size: 12px; color: var(--in
   }
   .lesson-table.is-stack td { border: none; padding: 3px 0; }
   .lesson-table.is-stack td:first-child { font-weight: 700; font-size: 14px; }
+  /* 見出しを左、中身を右にそろえると、カードどうしを見比べやすく、縦にも短くなる */
+  .lesson-table.is-stack td:not(:first-child) { display: grid; grid-template-columns: 84px 1fr; column-gap: 8px; align-items: baseline; }
   .lesson-table.is-stack td:not(:first-child)::before {
-    content: attr(data-label); display: block; font-size: 11px; font-weight: 700; color: var(--ink-3);
+    content: attr(data-label); font-size: 11px; line-height: 1.45; font-weight: 700; color: var(--ink-3); white-space: normal;
   }
   .lesson-table.is-stack td:empty { display: none; }
+  /* 記述式の答え方の表: 聞かれ方と終わり方を1行に並べ、その下に例を置く */
+  .lesson-table.write-table td:nth-child(1), .lesson-table.write-table td:nth-child(2) { display: inline; width: auto; }
+  .lesson-table.write-table td:nth-child(1) { margin-right: 6px; }
+  .lesson-table.write-table td:nth-child(2)::before { content: '→ '; display: inline; font-size: 13px; }
+  .lesson-table.write-table td:nth-child(3) { display: block; color: var(--ink-2); }
+  .lesson-table.write-table td:nth-child(3)::before { content: '例 '; display: inline; }
   .lesson-table th, .lesson-table td { padding: 6px 8px; }
   /* 狭い画面では見出しも折り返す。短い言葉のマス(nw)は途中で切らない */
   .lesson-table:not(.is-stack) th { white-space: normal; }
@@ -1410,6 +1441,10 @@ details.trace-desc > summary { cursor: pointer; font-size: 12px; color: var(--in
 .al-text { flex: 1; min-width: 220px; }
 .al-actions { display: flex; gap: 10px; align-items: center; margin-left: auto; }
 .al-actions .btn-mini { margin-left: 0; }
+/* この回が最後の応用情報技術者試験であることのお知らせ */
+.last-exam { font-size: 12.5px; line-height: 1.7; color: var(--ink-2); background: var(--gold-soft); border-radius: 10px; padding: 9px 12px; margin: 8px 0 4px; }
+.apply-line .last-exam { flex: 1 0 100%; margin: 0; padding: 8px 0 0; background: none; border-top: 1px dashed var(--line); border-radius: 0; }
+.last-exam a { color: var(--accent); text-decoration: underline; }
 
 .plan-detail { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 10px; }
 .plan-detail > summary {
@@ -1441,6 +1476,16 @@ details.part-card[open] .part-chevron { transform: rotate(-135deg); margin-top: 
   display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px;
   background: var(--accent-soft); color: var(--accent); margin-right: 2px;
 }
+/* 「新しいテーマ」のカード: 直近の試験に出て、基礎の教材にない論点 */
+.trend-card { margin-top: 26px; }
+.trend-card .part-icon { background: var(--gold-soft); color: var(--gold); }
+.trend-card .part-meter-fill { background: var(--gold); }
+.trend-note { font-size: 12.5px; line-height: 1.75; color: var(--ink-2); padding: 12px 20px 2px; }
+.trend-tag {
+  display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; margin-right: 6px;
+  background: var(--surface-2); color: var(--ink-2);
+}
+.trend-card .unit-row-sub b { color: var(--ink-2); }
 @media (max-width: 560px) {
   .today-card { padding: 16px; }
   .today-head { gap: 12px; align-items: flex-start; }

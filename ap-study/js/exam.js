@@ -16,7 +16,7 @@ const Exam = (() => {
 
   function render() {
     Nav.at('exam', '模擬試験');
-    const total = AP.allQuestions.length;
+    const total = AP.allQuestions.filter(ready).length;
     // 中断した模試(この端末に保存)。教材の更新で問題が合わなくなったものは、再開できないので片づける
     const saved = Quiz.loadMock();
     const stale = !saved && Quiz.hasSavedMock();
@@ -44,7 +44,7 @@ const Exam = (() => {
             <p class="eo-desc">${p.desc}</p>
           </button>`).join('')}
       </div>
-      <p class="exam-note">本番はCBT方式で、パソコンの画面で解答します。この模試も画面で解くので、そのまま本番の練習になります。<br>出題するのは、本番レベルの問題と一問一答の計${total}問(科目A・旧午前の頻出テーマをもとに作成した演習問題)です。途中で中断しても、この端末で続きから再開できます(時計は止まります)。
+      <p class="exam-note">本番はCBT方式で、パソコンの画面で解答します。この模試も画面で解くので、そのまま本番の練習になります。<br>出題するのは、本番レベルの問題と一問一答の計${total}問(科目A・旧午前の頻出テーマをもとに作成した演習問題)です。「新しいテーマ」の問題は、終えたユニットの分だけが、本番に近い割合で加わります。途中で中断しても、この端末で続きから再開できます(時計は止まります)。
         本物の過去問題は <a href="https://www.ipa.go.jp/shiken/" target="_blank" rel="noopener">IPA 公式サイト</a> で公開されています。仕上げに解いておきましょう。</p>
       ${MockLog.html()}
       ${pmBox()}`;
@@ -99,14 +99,19 @@ const Exam = (() => {
   // 配分比(AP.examWeights)に沿って各パートから抽出する。
   // 最近解いていない問題から順に選ぶので、何回受けても同じ問題ばかりにならない。
   // 各パートの3割ほどは、教材の一問一答からも出す(出題の幅を広げる)
-  const CHECK_SHARE = 0.3;
+  // 「新しいテーマ」の問題は、終えたユニットの分だけを、本番に出ている割合に合わせて混ぜる(1つの分野の4割まで)
+  const CHECK_SHARE = 0.3, TREND_MAX = 0.4;
+  const isTrend = (q) => !!q.unitId && Order.isTrend(q.unitId);
+  const ready = (q) => !isTrend(q) || Store.isUnitCleared(q.unitId);
   function pickQuestions(count) {
     const fresh = (list) => Quiz.shuffle(list).sort((a, b) => Store.lastSeen(a.qid) - Store.lastSeen(b.qid));
     const asMock = (q) => Object.assign({}, q, { source: `一問一答「${q.unitTitle}」` });
-    const bank = {}, checks = {};
+    const bank = {}, checks = {}, trend = {};
     AP.parts.forEach((p) => {
+      const chk = (AP.allQuestions || []).filter((q) => q.partId === p.id && /^chk-/.test(q.qid));
       bank[p.id] = fresh(AP.questions.filter((q) => q.partId === p.id));
-      checks[p.id] = fresh((AP.allQuestions || []).filter((q) => q.partId === p.id && /^chk-/.test(q.qid))).map(asMock);
+      checks[p.id] = fresh(chk.filter((q) => !isTrend(q))).map(asMock);
+      trend[p.id] = fresh(chk.filter((q) => isTrend(q) && ready(q))).map(asMock);
     });
     // パートごとの問題数(最大剰余法で、合計がちょうど count 問になるように配分する)
     const quota = AP.parts.map((p) => {
@@ -129,9 +134,11 @@ const Exam = (() => {
     };
     const picked = [];
     quota.forEach(({ id, n: want }) => {
-      const nCheck = Math.min(checks[id].length, Math.round(want * CHECK_SHARE));
-      const fromBank = take(bank[id], want - nCheck);
-      picked.push(...fromBank, ...take(checks[id], want - fromBank.length));
+      const fromTrend = take(trend[id], Math.round(want * Math.min(TREND_MAX, Order.trendShare(id))));
+      const base = want - fromTrend.length;
+      const nCheck = Math.min(checks[id].length, Math.round(base * CHECK_SHARE));
+      const fromBank = take(bank[id], base - nCheck);
+      picked.push(...fromTrend, ...fromBank, ...take(checks[id], base - fromBank.length));
     });
     // 端数調整: 不足分は残りから(最近解いていない順に)、超過分は削る
     const rest = fresh(Object.values(bank).flat()).concat(fresh(Object.values(checks).flat()));

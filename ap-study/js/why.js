@@ -1,5 +1,5 @@
 // 選択肢ごとのひとこと: 答え合わせのあと、不正解の選択肢に「それは何か・なぜ違うか」を添える
-// 探す順: 問題ごとの説明(AP.choiceNotes) → 用語の意味(AP.choiceGloss) → 用語カード(AP.terms)
+// 探す順: 問題ごとの説明(問題に書いた why か、AP.choiceNotes) → 用語の意味(AP.choiceGloss) → 用語カード(AP.terms)
 const Why = (() => {
   function esc(s) {
     return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -42,7 +42,7 @@ const Why = (() => {
   // q: 出題中の問題(選択肢は並べ替えられていることがある) / i: 画面での選択肢の番号
   function note(q, i) {
     if (i === q.answer) return '';
-    const own = (AP.choiceNotes || {})[q.qid];
+    const own = q.why || (AP.choiceNotes || {})[q.qid];
     const at = q._order ? q._order[i] : i; // データ上の並びでの番号
     return (own && own[at]) || meaning(q.choices[i], q.partId);
   }

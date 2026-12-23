@@ -962,7 +962,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       '既定は「マナビットだけで学ぶ」(試験範囲の順で基礎理論から。Udemy講座の表示なし)');
     await page.selectOption('#order-mode', 'udemy');
     const partsOrder = await page.locator('details.part-card').evaluateAll((ds) => ds.map((d) => d.dataset.part));
-    ok(partsOrder.join(',') === 'dev,management,basics,computer,database,network,security,strategy', 'Udemy順: 学習マップは講座の順', partsOrder);
+    ok(partsOrder.join(',') === 'dev,management,basics,computer,database,network,security,strategy,trend', 'Udemy順: 学習マップは講座の順', partsOrder);
     const basicsUnits = await page.locator('#part-basics .unit-row').evaluateAll((rs) => rs.map((r) => r.dataset.unit));
     ok(basicsUnits.join(',') === 'basics-3,basics-1,basics-2,basics-5,basics-4', 'Udemy順: 基礎理論はアルゴリズム → 基礎理論 → 応用数学の順', basicsUnits);
     ok((await page.locator('#part-dev .udemy-tag').first().innerText()) === 'Udemy §2', 'ユニットに対応するセクションを表示');
@@ -2856,6 +2856,139 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       ok(await page.locator('#ls-points .pt-hide').count() === 0, '教材のまとめ: 答えをすべて表示に戻せる');
     }
     await ctx.close();
+  });
+
+  // ---- T. 新しいテーマ(直近の試験で増えた論点)と、記述式の答え方 ----
+  await section('T', async () => {
+  for (const [name, vp] of VPS) {
+    const now = new Date('2026-12-23T09:00:00').getTime(); // 科目Aの45日前
+    const st = seeded(now);
+    Object.assign(st.prefs, { courseOrder: 'site', examDate: '2027-02-06', examBDate: '2027-03-03' });
+    const { ctx, page } = await newPage(browser, vp, st, errors, `trend-${name}`);
+    await page.clock.setFixedTime(new Date(now));
+    await page.goto(BASE);
+    await page.waitForSelector('.trend-card');
+    const T = `新しいテーマ(${name})`;
+    // 基礎の途中: 一覧には出すが、開かず、今日のメニューにも入れない
+    ok(!(await page.locator('.trend-card').getAttribute('open') !== null) && await page.locator('.task-row[data-act="trend"]').count() === 0,
+      `${T}: 基礎の教材が残っているうちは、たたんでおき、今日のメニューに出さない`);
+    ok(/ユニット 10\/35 .*新しいテーマ 0\/14/.test(await page.locator('.map-progress').innerText()), `${T}: 進み具合は、基礎の35ユニットと分けて数える`, await page.locator('.map-progress').innerText());
+    // 基礎を一周すると、今日のメニューに入る
+    await page.evaluate(() => { Order.units().forEach((u) => Store.setUnitResult(u.id, u.checks.length, u.checks.length, true)); App.goHome(); });
+    const row = page.locator('.task-row[data-act="trend"]');
+    ok(await row.count() === 1 && await page.locator('.trend-card[open]').count() === 1, `${T}: 基礎を一周したら、今日のメニューに入り、一覧も開く`);
+    const asked = await page.locator('.trend-card .unit-row').evaluateAll((rs) => rs.map((r) => Number(/直近8回で(\d+)問/.exec(r.textContent.replace(/\s/g, ''))[1])));
+    ok(asked.length === 14 && asked.every((n, i) => !i || asked[i - 1] >= n), `${T}: 出た数の多い順に並ぶ`, asked);
+    const total = asked.reduce((a, b) => a + b, 0);
+    ok((await page.locator('.trend-note').innerText()).includes(`合わせて${total}問`), `${T}: 説明にある問題の数が、一覧の合計と合う`, total);
+    ok(await overflow(page) <= 0, `${T}: ホームで横はみ出しなし`);
+    await row.click();
+    await page.waitForSelector('#view-lesson .sec-seen');
+    const lesson = await page.evaluate(() => {
+      const v = document.querySelector('#view-lesson');
+      const a = v.querySelector('.sec-seen a');
+      return { tag: v.querySelector('.lesson-part-tag').textContent, text: a.textContent, href: a.href, target: a.target,
+        secs: v.querySelectorAll('.lesson-section').length, hash: location.hash, next: (v.querySelector('.lesson-pager') || v).textContent.includes('次のユニット') };
+    });
+    ok(/^新しいテーマ/.test(lesson.tag) && /^#lesson\/trend-/.test(lesson.hash) && lesson.secs >= 4, `${T}: 今日のメニューから教材が開く`, lesson);
+    ok(/^令和[4-7]年[春秋] 問\d+$/.test(lesson.text) && /^https:\/\/www\.ap-siken\.com\/kakomon\/0[4-7]_(haru|aki)\/q\d+\.html$/.test(lesson.href) && lesson.target === '_blank',
+      `${T}: 節に、出た回と、解説ページへのリンクが付く`, lesson);
+    ok(await overflow(page) <= 0, `${T}: 教材で横はみ出しなし`);
+    if (name === 'sp') await page.screenshot({ path: path.join(OUT, 'sp-trend-lesson.png'), fullPage: true });
+    // 文章の多い表は、スマホではカードに並べ替える。どのユニットにも、数文字ごとに折り返す表がない
+    if (name === 'sp') {
+      const now2 = await page.evaluate(() => location.hash);
+      const tables = await page.evaluate(async () => {
+        const bad = []; let n = 0, cards = 0;
+        for (const u of AP.lessons.flatMap((l) => l.units)) {
+          Course.openLesson(u.id);
+          await new Promise((next) => setTimeout(next, 5));
+          document.querySelectorAll('#view-lesson .lesson-table').forEach((t) => {
+            n += 1; if (t.classList.contains('is-stack')) cards += 1;
+            t.querySelectorAll('td, th').forEach((c) => {
+              if (!c.offsetParent) return;
+              if (t.classList.contains('is-stack') && getComputedStyle(c, '::before').whiteSpace === 'nowrap' && c !== c.parentNode.firstElementChild) bad.push(`${u.id}: 見出しが中身に重なる ${c.dataset.label}`);
+              const range = document.createRange(); range.selectNodeContents(c);
+              const lines = Math.round(range.getBoundingClientRect().height / (parseFloat(getComputedStyle(c).lineHeight) || 20));
+              if (lines >= 4 && [...c.textContent].length / lines < 6) bad.push(`${u.id}: ${c.textContent}`);
+            });
+          });
+        }
+        return { n, cards, bad };
+      });
+      ok(tables.n >= 45 && tables.cards >= 25 && tables.bad.length === 0, 'スマホ: 文章の多い表はカードに並べ替え、数文字ごとに折り返す表がない', tables);
+      await page.evaluate((h) => { location.hash = h; }, now2);
+      await page.waitForFunction((h) => location.hash === h && document.querySelector('#view-lesson .sec-seen'), now2);
+    }
+    // 確認テスト: 間違えると、選択肢ごとの説明が付く。合格すると、新しいテーマだけが1つ進む
+    const unit = await page.evaluate(() => location.hash.split('/')[1]);
+    await page.click('#lesson-to-check');
+    await answer(page, false);
+    ok(await page.locator('#view-quiz .choice-note').count() >= 1, `${T}: 確認テストで、不正解の選択肢に説明が付く`);
+    await page.click('#quiz-next-btn');
+    await finishQuiz(page, () => true);
+    ok(await page.evaluate((u) => Store.isUnitCleared(u), unit), `${T}: 確認テストに合格すると、ユニットが完了になる`);
+    await page.evaluate(() => App.goHome());
+    ok(/ユニット 35\/35 .*新しいテーマ 1\/14/.test(await page.locator('.map-progress').innerText()), `${T}: 基礎の数はそのままで、新しいテーマだけが進む`, await page.locator('.map-progress').innerText());
+    ok(/今日 1ユニット 完了\(残り13\)/.test(await row.innerText()) && await page.locator('.task-row[data-act="trend"].is-done').count() === 1, `${T}: 1つ終えると、今日の分は完了になる`, await row.innerText());
+    // 用語カード・要点・検索・合格予測にも入る
+    await page.evaluate(() => App.navigate('cards'));
+    const term = await page.locator('.card-face.front .cf-term').innerText();
+    ok(await page.evaluate(([t, u]) => AP.terms.some((x) => x.term === t && x.unit === u), [term, unit]), `${T}: 終えたユニットの用語が、新しいカードの先頭に来る`, term);
+    await page.evaluate(() => { location.hash = '#cards/points'; });
+    await page.waitForFunction(() => /新しいテーマ/.test(document.querySelector('#view-cards').textContent), null, { timeout: 4000 }).catch(() => {});
+    ok(/新しいテーマ/.test(await page.locator('#view-cards').innerText()), `${T}: 要点まとめに「新しいテーマ」がある`);
+    await page.evaluate(() => { location.hash = '#search/' + encodeURIComponent('タックマンモデル'); });
+    await page.waitForFunction(() => /タックマンモデル/.test(document.querySelector('#view-search').textContent), null, { timeout: 4000 }).catch(() => {});
+    ok(/チームの育ち方/.test(await page.locator('#view-search').innerText()), `${T}: 検索で見つかる`);
+    const score = async () => { await page.evaluate(() => { App.goHome(); App.navigate('stats'); }); return Number((await page.locator('.forecast-score').innerText()).match(/\d+/)[0]); };
+    await page.evaluate(() => { AP.parts.forEach((p) => { for (let i = 0; i < 60; i++) Store.recordAnswer(p.id, i % 5 > 0); }); });
+    const s1 = await score();
+    await page.evaluate(() => Order.trendUnits().forEach((u) => Store.setUnitResult(u.id, u.checks.length, u.checks.length, true)));
+    const s2 = await score();
+    // 模試: 新しいテーマの問題は、終えたユニットの分だけが、本番に近い割合で混ざる
+    const mock = (cleared) => page.evaluate((ids) => {
+      const keep = Store.isUnitCleared; let got = null; const go = Quiz.start;
+      Store.isUnitCleared = (id) => (Order.isTrend(id) ? ids.includes(id) : keep(id));
+      Quiz.start = (c) => { got = c.questions; };
+      App.navigate('exam'); document.querySelector('[data-plan="2"]').click();
+      Quiz.start = go; Store.isUnitCleared = keep;
+      const t = got.filter((q) => q.unitId && Order.isTrend(q.unitId));
+      return { n: new Set(got.map((q) => q.qid)).size, t: t.length, other: t.filter((q) => !ids.includes(q.unitId)).length };
+    }, cleared);
+    const none = await mock([]), one = await mock(['trend-dx']), all = await mock(await page.evaluate(() => Order.trendUnits().map((u) => u.id)));
+    ok(none.t === 0 && one.t >= 1 && one.t <= 6 && one.other === 0 && all.t >= 16 && all.t <= 26 && [none, one, all].every((x) => x.n === 80),
+      `${T}: 模試には、終えたユニットの問題だけが、本番に近い割合で混ざる`, { none, one, all });
+    ok(s2 >= s1 + 3 && s2 <= s1 + 12, `${T}: すべて終えると、合格予測が、出た問題の割合に応じて上がる`, [s1, s2]);
+    ok((await page.locator('.st-sub').innerText()) === '新しいテーマ 14/14', `${T}: 成績に、終えた数が出る`);
+    await page.evaluate(() => App.goHome());
+    ok(await page.locator('.trend-card .part-status').innerText() === '完了' && await page.locator('.task-row[data-act="trend"].is-done').count() === 1, `${T}: すべて終えたら、完了と表示する`);
+    // この回が最後の試験であることを、試験日の設定に載せる
+    ok((await page.locator('.last-exam').first().textContent()).includes('最後の回'), `${T}: いまの試験が最後の回であることを、試験日の設定に載せている`);
+
+    // 記述式の答え方: 説明・書く前のヒント・答案の形のチェック
+    await page.evaluate(() => { location.hash = '#practice/cases'; });
+    await page.waitForSelector('#write-guide');
+    await page.click('#write-guide > summary');
+    ok(await page.locator('#write-guide tbody tr').count() === 6 && await overflow(page) <= 0, `記述式(${name}): 聞かれ方ごとの答え方が、表で見られる`);
+    await page.evaluate(() => Afternoon.start('case-db', true));
+    for (let i = 0; i < 5; i++) {
+      const a = await page.evaluate((n) => AP.cases.find((c) => c.id === 'case-db').questions[n].answer, i);
+      await page.click(`.case-q .choice[data-i="${a}"]`);
+      await page.click('#case-next');
+    }
+    await page.waitForSelector('#write-input');
+    ok(await page.locator('.write-hint[open]').count() === 0, `記述式(${name}): ヒントは、開くまで見せない`);
+    await page.click('.write-hint > summary');
+    ok(/理由[\s\S]*「〜から」か「〜ため」で終える[\s\S]*24字くらい/.test(await page.locator('.write-hint').innerText()), `記述式(${name}): 設問に合わせたヒントが出る`, await page.locator('.write-hint').innerText());
+    await page.fill('#write-input', '単価が変わることがある');
+    await page.click('#write-reveal');
+    ok(await page.locator('.form-check li.ng').count() === 2 && await page.locator('.write-hint').count() === 0, `記述式(${name}): 短すぎる答案と、文の終わり方が合わない答案を知らせる`, await page.locator('.form-check').innerText());
+    await page.evaluate(() => { const q = AP.cases.find((c) => c.id === 'case-db').questions[5]; window.__box = [Write.checkBox(q, q.model), Write.checkBox(q, '')]; });
+    ok(await page.evaluate(() => !/class="ng"/.test(window.__box[0]) && /class="ok"/.test(window.__box[0]) && window.__box[1] === ''), `記述式(${name}): 解答例はチェックを通り、何も書かなければ出さない`);
+    ok(await overflow(page) <= 0, `記述式(${name}): 横はみ出しなし`);
+    await ctx.close();
+  }
   });
 
   // ---- G. Service Worker: 2回目からはバージョン付きのファイルをキャッシュから読み、オフラインでも開ける ----

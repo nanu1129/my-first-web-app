@@ -20,7 +20,7 @@ const AP = vm.runInContext('AP', ctx);
 const widgetIds = [...fs.readFileSync(path.join(ROOT, 'js', 'widgets.js'), 'utf8')
   .matchAll(/^ {4}'?([a-z][a-z0-9-]*)'?: \{\s*\n\s+render\(/gm)].map((m) => m[1]);
 
-const units = AP.lessons.flatMap((l) => l.units.map((u) => Object.assign({ partId: l.partId }, u)));
+const units = AP.lessons.flatMap((l) => l.units.map((u) => Object.assign({ partId: l.partId, trend: !!l.trend }, u)));
 const allQ = [
   ...units.flatMap((u) => u.checks.map((c, i) => Object.assign({ src: `chk-${u.id}-${i}`, partId: u.partId }, c))),
   ...AP.questions.map((q, i) => Object.assign({ src: `${q.partId}-${i}` }, q)),
@@ -138,7 +138,7 @@ test('選択肢ごとのひとこと: 科目Aと科目Bの全問で、すべて�
       if (i === q.answer) { assert.equal(note, '', `${q.src}: 正解の選択肢に説明が付いている`); return; }
       // 科目Bの演習は本文に沿った説明を、数値の選択肢は「どこを間違えるとその値になるか」を、問題ごとに書いてある。
       // 用語の意味に頼ると、「200」のような選択肢に別の問題の説明が付くことがある
-      const own = (AP.choiceNotes[q.qid] || [])[i];
+      const own = (q.why || AP.choiceNotes[q.qid] || [])[i]; // 「新しいテーマ」の問題は、問題の中に why として書いてある
       if (caseQ.includes(q0)) assert.equal(note, own, `${q.src}: 「${c}」の、本文に沿った説明がない(data/case-notes.js に足す)`);
       else if (isNumeric(q) || /^[\d.,]+$/.test(c)) assert.equal(note, own, `${q.src}: 「${c}」の、計算の間違え方の説明がない(data/choice-notes.js に足す)`);
       n++;
@@ -158,7 +158,14 @@ test('選択肢ごとのひとこと: 問題ごとの説明は、実在する問
     assert.equal(notes[q.answer], '', `${id}: 正解の位置に説明がある(選択肢の順番がずれていないか)`);
     assert.ok(notes.some(Boolean), `${id}: 説明が1つもない`);
   }
-  for (const text of [...Object.values(AP.choiceGloss), ...Object.values(AP.choiceNotes).flat().filter(Boolean)]) {
+  // 問題の中に書いた説明(why)も、同じ決まりを守る
+  const inline = [...allQ, ...caseQ].filter((q) => q.why);
+  for (const q of inline) {
+    assert.ok(!AP.choiceNotes[q.src], `${q.src}: 説明が、問題の中と data/choice-notes.js の両方にある`);
+    assert.equal(q.why.length, q.choices.length, `${q.src}: 説明の数が選択肢の数と違う`);
+    assert.equal(q.why[q.answer], '', `${q.src}: 正解の位置に説明がある(選択肢の順番がずれていないか)`);
+  }
+  for (const text of [...Object.values(AP.choiceGloss), ...Object.values(AP.choiceNotes).flat().filter(Boolean), ...inline.flatMap((q) => q.why).filter(Boolean)]) {
     assert.ok(!text.endsWith('。') && text.length <= 62, `ひとことの形がそろっていない: ${text}`);
   }
 });
@@ -234,12 +241,41 @@ test('午後演習: IDの重複がなく、どの分野にも4題以上あり、
 
 test('Udemy講座の対応表: 全ユニットがちょうど1回ずつ、セクションは1〜24の順', () => {
   const ids = AP.udemy.sections.flatMap((s) => s.units || []);
-  const all = units.map((u) => u.id);
+  const all = units.filter((u) => !u.trend).map((u) => u.id); // 「新しいテーマ」は、マナビットだけのユニット
   assert.equal(ids.length, all.length, '対応表のユニット数が全ユニット数と違う');
   assert.equal(new Set(ids).size, ids.length, '対応表に重複したユニットがある');
   const missing = all.filter((id) => !ids.includes(id));
   assert.equal(missing.length, 0, `対応表にないユニット: ${missing}`);
   assert.equal(AP.udemy.sections.map((s) => s.no).join(','), Array.from({ length: 24 }, (_, i) => i + 1).join(','));
+});
+
+test('新しいテーマ: 全分野にあり、どの節にも出た回の番号・要点が付き、用語カードと要点が自分のユニットにそろっている', () => {
+  const trend = units.filter((u) => u.trend);
+  assert.equal(new Set(units.map((u) => u.id)).size, units.length, 'ユニットのIDが重複している');
+  assert.ok(trend.every((u) => u.id.startsWith('trend-')) && units.every((u) => u.trend || !u.id.startsWith('trend-')), '新しいテーマのIDは trend- で始める');
+  assert.equal(new Set(trend.map((u) => u.partId)).size, AP.parts.length, '新しいテーマのユニットがない分野がある');
+  const seen = new Map(), untagged = [];
+  for (const u of trend) {
+    assert.ok(u.checks.length >= 10, `${u.id}: 確認テストが10問未満`);
+    assert.ok(AP.terms.filter((t) => t.unit === u.id && t.partId === u.partId).length >= 10, `${u.id}: 用語カードが10語未満`);
+    for (const s of u.sections) {
+      const where = `${u.id}/${s.h}`;
+      assert.ok(s.points && s.points.length >= 2, `${where}: 要点が2つ未満`);
+      const tags = (s.seen || '').split(' ').filter(Boolean);
+      if (!tags.length) untagged.push(where); // まだ出ていない論点(シラバスに加わったもの)の節には付けない
+      for (const t of tags) {
+        // r07a-52 = 令和7年 秋期 問52
+        const m = t.match(/^r0([4-7])([as])-(\d+)$/);
+        assert.ok(m && Number(m[3]) >= 1 && Number(m[3]) <= 80, `${where}: 出た回の書き方が違う(${t})`);
+        assert.ok(!seen.has(t), `${t} が ${seen.get(t)} と ${where} の両方にある`);
+        seen.set(t, where);
+      }
+    }
+  }
+  assert.ok(untagged.length <= 4, `出た回(seen)がない節が多い: ${untagged}`);
+  assert.ok(seen.size >= 180, `出た回の印が少なすぎる: ${seen.size}個`);
+  const ids = new Set(units.map((u) => u.id));
+  assert.ok(AP.terms.every((t) => !t.unit || ids.has(t.unit)), '用語の unit が、実在しないユニットを指している');
 });
 
 test('問題と教材の対応づけ(Relate): 一問一答は必ず自分のユニットの節に、本番レベルの問題は9割以上が関係する節に対応する', () => {
