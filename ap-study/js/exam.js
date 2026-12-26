@@ -35,8 +35,9 @@ const Exam = (() => {
     $view().innerHTML = `
       <h2 class="view-title">模擬試験</h2>
       <p class="view-lead">科目A(旧午前)の本番は80問・150分です。本番と同じ80問の模試と、短い20問・40問の版を受けられます。本番の分野配分に合わせて、最近解いていない問題から出題します。制限時間つき・採点は最後にまとめて行います(合格ライン60%)。</p>
-      <p class="exam-cbt"><span class="pill pill-accent">本番と同じ操作</span> 前後の問題への移動、「後で見直す」の印、問題一覧、答えの変更ができます。終了後は、1問ごとにかかった時間も分かります。結果はすべて記録され、あとから何度でも見直せます。</p>
+      <p class="exam-cbt"><span class="pill pill-accent">本番と同じ操作</span> 前後の問題への移動、「後で見直す」の印、問題一覧、答えの変更、画面の電卓とメモを使えます。終了後は、1問ごとにかかった時間も分かります。結果はすべて記録され、あとから何度でも見直せます。</p>
       ${resumeBox}
+      <button class="guide-link" data-guide><span><b>本番ガイド</b><small>申込み・持ち物・当日の流れ・画面の操作・時間の使い方</small></span><i aria-hidden="true">→</i></button>
       <div class="exam-options">
         ${PLANS.map((p, i) => `
           <button class="exam-option" data-plan="${i}">

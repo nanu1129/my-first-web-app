@@ -4037,6 +4037,114 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     }
   });
 
+  // ===== Z. 本番(CBT)に合わせた機能: 画面の電卓・メモ・本番ガイド・前日と当日のメニュー =====
+  await section('Z', async () => {
+    const cur = (page) => page.locator('.calc-cur').innerText();
+    const shown = (page) => page.evaluate(() => document.querySelectorAll('.tool-win:not([hidden])').length);
+    // 1. 模試(PC): キーボードと、つまんで動かす操作
+    {
+      const { ctx, page } = await newPage(browser, { width: 1280, height: 860 }, seeded(Date.now()), errors, 'Z-pc');
+      await page.goto(`${BASE}#exam`);
+      await page.waitForSelector('[data-plan]');
+      await page.click('[data-plan="0"]');
+      await page.click('[data-tool="calc"]');
+      await page.keyboard.type('12.5*4=');
+      ok(await cur(page) === '50' && await page.locator('.choice.is-picked').count() === 0, '電卓: キーボードで打て、問題の選択肢は動かない', await cur(page));
+      const box = () => page.locator('.tool-win.is-calc').boundingBox();
+      const a = await box();
+      await page.mouse.move(a.x + 40, a.y + 15); await page.mouse.down(); await page.mouse.move(400, 300, { steps: 5 }); await page.mouse.up();
+      const b = await box();
+      ok(Math.abs(b.x - 360) < 3 && Math.abs(b.y - 285) < 3, '電卓: 見出しをつかんで動かせる', b);
+      await page.click('.tool-win.is-calc [data-ws-to="l"]');
+      const c = await box();
+      ok(c.width > b.width + 30, '電卓: 大きさを変えられる', [b.width, c.width]);
+      await page.mouse.move(c.x + 40, c.y + 15); await page.mouse.down(); await page.mouse.move(2000, 2000, { steps: 5 }); await page.mouse.up();
+      const d = await box();
+      ok(d.x + d.width <= 1280 && d.y + d.height <= 860, '電卓: 画面の外には出ない', d);
+      await page.click('.choice[data-i="1"]');
+      await page.keyboard.press('ArrowRight');
+      ok((await page.locator('.cbt-no').innerText()).startsWith('問2') && await shown(page) === 1, '電卓: 問題を押したあとは、キーで次の問題へ進める(電卓は開いたまま)');
+      await page.click('.tool-win.is-calc .tw-close');
+      ok(await shown(page) === 0 && await page.evaluate(() => document.activeElement.dataset.tool) === 'calc', '電卓: 閉じると、開いたボタンに戻る');
+      await page.click('[data-tool="memo"]');
+      await page.keyboard.type('1 2 3 A');
+      ok(await page.locator('.memo-text').inputValue() === '1 2 3 A' && await page.locator('.choice.is-picked').count() === 0, 'メモ: 書いても、問題の選択肢は動かない');
+      await page.click('#quiz-quit'); await page.click('#cbt-suspend');
+      ok(await shown(page) === 0, '模試を離れると、電卓とメモはしまわれる');
+      await page.click('#exam-resume-btn'); await page.click('[data-tool="memo"]');
+      ok(await page.locator('.memo-text').inputValue() === '1 2 3 A', 'メモ: 中断した模試を再開すると、残っている');
+      await page.click('#quiz-quit'); await page.click('#cbt-discard');
+      await page.click('[data-plan="0"]'); await page.click('[data-tool="memo"]');
+      ok(await page.locator('.memo-text').inputValue() === '', 'メモ: 新しい模試では、空から始まる');
+      await ctx.close();
+    }
+    // 2. スマホ: 計算問題・ドリル・科目B
+    {
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(Date.now()), errors, 'Z-sp');
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      await page.evaluate(() => Quiz.start({ title: '確認', mode: 'practice', questions: [AP.allQuestions.find(Pick.isCalc), AP.allQuestions.find((q) => !Pick.isCalc(q))], onBack: App.goHome, backLabel: '戻る', onFinish() {} }));
+      await page.click('[data-tool="calc"]');
+      for (const k of ['7', '*', '8', '=']) await page.click(`[data-calc="${k}"]`);
+      ok(await cur(page) === '56', '電卓: 一問一答の計算問題でも使える');
+      await page.evaluate(() => { document.querySelector('#view-quiz .choice').click(); document.getElementById('quiz-next-btn').click(); });
+      ok(await page.locator('#view-quiz [data-tool]').count() === 0 && await shown(page) === 0, '電卓: 計算でない問題には出さない');
+      await page.evaluate(() => { App.navigate('practice'); Drill.render('all'); });
+      ok(await page.locator('.drill-card [data-tool="calc"]').isVisible() && !(await page.locator('#view-practice').innerText()).includes('使えません'), '計算ドリル: 電卓を開ける(「電卓は使えない」という誤りを直した)');
+      await page.evaluate(() => { App.navigate('practice'); Paper.start(AP.papers[0].id); });
+      await page.click('[data-tool="memo"]');
+      const m = await page.locator('.tool-win.is-memo').boundingBox();
+      ok(m.x >= 0 && m.x + m.width <= 390 && m.y >= 0 && m.y + m.height <= 844 && await overflow(page) <= 0, '科目B: メモが、画面に収まって開く', m);
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.waitForTimeout(150);
+      ok(await page.evaluate(() => { const r = document.querySelector('.tool-win.is-memo').getBoundingClientRect(); return r.right <= 320 && r.left >= 0; }) && await overflow(page) <= 0, '科目B: 幅320pxでも、はみ出さない');
+      await ctx.close();
+    }
+    // 3. 本番ガイド
+    {
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(Date.now()), errors, 'Z-guide');
+      await page.goto(`${BASE}#exam/guide`);
+      await page.waitForSelector('.gd');
+      ok(await page.locator('.gd-card').count() === 6 && await overflow(page) <= 0, '本番ガイド: URL から開け、横にはみ出さない');
+      ok(await page.evaluate(() => Guide.TIME.every((x) => x.rows.reduce((n, r) => n + r[0], 0) === 150)), '本番ガイド: 時間の使い方が、合わせて150分になる');
+      await page.check('[data-pack="id"]');
+      await page.reload();
+      await page.waitForSelector('.gd');
+      ok(await page.isChecked('[data-pack="id"]') && (await page.locator('.gd-count').innerText()).startsWith('1 /'), '本番ガイド: 持ち物の印が残る');
+      await page.goto(`${BASE}#exam`);
+      await page.click('.guide-link');
+      ok(await page.locator('.gd').isVisible() && page.url().endsWith('#exam/guide'), '模試の画面から、本番ガイドを開ける');
+      await page.evaluate(() => Search.open('持ち物'));
+      await page.click('[data-page]');
+      ok(await page.locator('.gd').isVisible(), '検索: 「持ち物」で、本番ガイドが見つかる');
+      await page.evaluate(() => Search.open('ダークモード'));
+      await page.click('[data-page]');
+      ok(await page.locator('#disp-panel').isVisible(), '検索: 「ダークモード」で、表示の設定が開く');
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => Search.open('フェールソフト'));
+      await page.click('.is-exact [data-pair]');
+      ok(await page.locator('.pr-item[data-pair="fail"][open]').count() === 1, '検索: 用語から、似た用語とくらべる表へ進める');
+      await ctx.close();
+    }
+    // 4. 試験が近い日のホーム
+    for (const [day, want] of [['2027-02-01', 'apply'], ['2027-02-11', 'late'], ['2027-02-12', 'eve'], ['2027-02-13', 'day'], ['2027-03-09', 'dayB']]) {
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, Object.assign(seeded(Date.now()), { prefs: { examDate: '2027-02-13', examBDate: '2027-03-09' } }), errors, `Z-${want}`);
+      await page.clock.setFixedTime(new Date(`${day}T09:00:00`));
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      const acts = await page.evaluate(() => [...document.querySelectorAll('.task-row')].map((r) => r.dataset.act));
+      const near = await page.locator('.near-line').count();
+      if (want === 'apply') ok(acts[0] === 'apply' && (await page.locator('.task-row').first().innerText()).includes('2月10日まで') && near === 0, 'ホーム: 申込みは、受ける日の3日前までと案内する', acts);
+      if (want === 'late') ok(!acts.includes('apply') && near === 1 && acts.length > 2, 'ホーム: 3日前を過ぎたら申込みは出さず、持ち物と当日の流れを案内する', [acts, near]);
+      if (/eve|day/.test(want)) {
+        ok(acts[0] === 'guide' && acts.every((a) => ['guide', 'review', 'points', 'cards'].includes(a)) && near === 0, `ホーム: 試験の前日・当日は、持ち物の確認と復習だけにする(${want})`, acts);
+        await page.click('.task-row[data-act="guide"]');
+        ok(await page.locator('.gd').isVisible(), `ホーム: そこから本番ガイドを開ける(${want})`);
+      }
+      await ctx.close();
+    }
+  });
+
   await section('G', async () => {
   {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });

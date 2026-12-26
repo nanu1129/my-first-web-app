@@ -12,6 +12,7 @@ const App = (() => {
     if (view !== 'quiz') Quiz.leave();
     if (view !== 'practice') Afternoon.leave();
     Paper.leave();
+    Tools.leave();
     if (view !== 'lesson') Course.leaveLesson();
     currentView = view;
     VIEWS.forEach((v) => {
@@ -58,6 +59,7 @@ const App = (() => {
     if (top === 'cards') { Cards.open(a, b); show('cards'); return; }
     if (top === 'stats' && a === 'note') { navigate('stats', 'past'); PastNote.open(b); return; }
     if (top === 'exam' && a === 'b') { navigate('exam'); Paper.openMock(); return; }
+    if (top === 'exam' && a === 'guide') { Guide.open(); return; }
     if (top === 'exam' && a && MockLog.open(Number(a))) return;
     if (top === 'exam' || top === 'stats') { navigate(top, a); return; }
     if (top === 'search') { Search.open(place.slice('search/'.length)); return; }

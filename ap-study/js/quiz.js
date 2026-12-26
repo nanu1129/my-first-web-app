@@ -61,7 +61,8 @@ const Quiz = (() => {
       // 本番のCBTと同じく、答えはいつでも変えられ、前後の問題へ自由に移動できる
       const n = config.questions.length;
       Object.assign(state, { picks: Array(n).fill(null), flags: new Set(), times: Array(n).fill(0), enteredAt: Date.now(), panel: null, done: false });
-      if (restore) {
+      if (!restore) Tools.clearMemo('mock');
+      else {
         Object.assign(state, { picks: restore.picks.slice(), flags: new Set(restore.flags), times: restore.times.slice(), idx: restore.idx, remainSec: restore.remainSec });
       }
     } else if (restore) {
@@ -130,13 +131,15 @@ const Quiz = (() => {
       ? `<button class="recall-toggle ${state.recall ? 'on' : ''}" id="recall-toggle" role="switch" aria-checked="${state.recall}">
            <span class="rt-dot"></span>想起モード</button>`
       : '';
+    const calc = Pick.isCalc(q); // 計算問題では、本番と同じように電卓を使える
+    if (!calc) Tools.leave();
 
     $view().innerHTML = `
       <div class="quiz-shell">
         ${header()}
         ${state.resumed ? `<p class="quiz-resumed" role="status">前回の続き(${idx + 1}問目)から始めています。<button class="btn-text" id="quiz-restart">はじめから解く</button></p>` : ''}
         <div class="q-card">
-          <div class="q-card-top"><span class="q-from">${Field.tag(q.partId)}${sourceOf(q)}</span>${toggle}</div>
+          <div class="q-card-top"><span class="q-from">${Field.tag(q.partId)}${sourceOf(q)}</span><span class="q-tools">${calc ? Tools.buttons(['calc']) : ''}${toggle}</span></div>
           <p class="q-text">${Wrap.keep(esc(q.q))}</p>
           ${hidden
             ? `<div class="recall-prompt">
@@ -475,6 +478,7 @@ const Quiz = (() => {
   function renderResult(r) {
     const { cfg } = state;
     mockUi(false);
+    Tools.leave();
     // 分野別内訳(模試用)
     let breakdown = '';
     if (cfg.mode === 'mock') {
@@ -713,6 +717,7 @@ const Quiz = (() => {
         <div class="q-card">
           <div class="q-card-top">
             <span class="cbt-no">問${idx + 1}<small> / ${total}</small></span>
+            ${Tools.buttons(['calc', 'memo'], 'mock')}
             <button class="cbt-flag ${flags.has(idx) ? 'on' : ''}" id="cbt-flag" aria-pressed="${flags.has(idx)}">${flags.has(idx) ? '見直しの印あり' : '後で見直す'}</button>
           </div>
           <p class="q-text">${Wrap.keep(esc(q.q))}</p>

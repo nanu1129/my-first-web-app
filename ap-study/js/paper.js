@@ -98,6 +98,7 @@ const Paper = (() => {
     writeSaved(o);
   }
   function drop(key) {
+    Tools.clearMemo(`paper-${key}`);
     const o = readSaved();
     delete o[key];
     writeSaved(o);
@@ -333,7 +334,7 @@ const Paper = (() => {
           ${isMock() ? tabsHtml() : ''}
           <div class="pq-bar-row">
             <div class="pq-sides" id="paper-sides" role="group" aria-label="問題文と設問の切り替え">${sidesHtml()}</div>
-            <span class="pq-clock" id="paper-clock" title="アプリを離れている間は止まります"></span>
+            <span class="pq-right">${s.stage === 'solve' ? Tools.buttons(['calc', 'memo'], `paper-${s.key}`) : ''}<span class="pq-clock" id="paper-clock" title="アプリを離れている間は止まります"></span></span>
           </div>
         </div>
         <article class="pq-text" id="paper-text"></article>
@@ -341,7 +342,7 @@ const Paper = (() => {
       </div>`;
     const el = document.getElementById('paper-clock');
     if (s.stage === 'solve') paintClock(el, clock.ms());
-    else el.textContent = '';
+    else { el.textContent = ''; Tools.leave(); }
     paintText();
     bind();
   }

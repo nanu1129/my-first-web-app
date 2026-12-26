@@ -327,10 +327,13 @@ const Course = (() => {
             <span class="cd-date">${p.jp(p.target)}${examDay ? ' がんばれ!' : ''}</span>
           </div>
           <div class="today-head-main">
-            <p class="plan-phase"><span class="pill pill-accent">いま ${esc(p.phase.name)}</span> ${esc(p.phaseIdx === 0 && !p.unitsRemaining && p.unitsTotal ? '全ユニットを一周しました。新しいテーマと本番レベル演習に進みましょう' : p.phase.desc)}</p>
+            <p class="plan-phase"><span class="pill pill-accent">いま ${esc(p.phase.name)}</span> ${esc(examDay ? '新しいことには手を付けず、要点だけを見て出かけましょう'
+              : p.daysLeft === 1 ? '新しい範囲には手を付けず、いつもの復習だけで早めに終えましょう'
+                : p.phaseIdx === 0 && !p.unitsRemaining && p.unitsTotal ? '全ユニットを一周しました。新しいテーマと本番レベル演習に進みましょう' : p.phase.desc)}</p>
             ${p.stage === 'A' && p.phaseIdx === 0 ? `<p class="plan-track ${p.onTrack}">${esc(trackText)}</p>` : ''}
           </div>
         </div>
+        ${p.daysLeft <= 3 ? Guide.nearHtml(p) : ''}
         <div class="today-menu">
           <div class="tm-head">
             <h2 class="tm-title">今日のメニュー</h2>
@@ -346,6 +349,7 @@ const Course = (() => {
         ${renderPace(p)}
         ${renderWeeks(p)}
         ${renderApply(p)}
+        ${p.daysLeft > 3 ? Guide.nearHtml(p) : ''}
         ${renderPlanDetail(p, false)}
       </section>`;
   }
@@ -489,8 +493,9 @@ const Course = (() => {
     return `
       <div class="apply-line ${a.open && !a.done ? 'is-open' : ''}">
         <span class="pill ${a.done ? 'pill-ok' : 'pill-accent'}">${a.done ? '申込み済み' : '申込み'}</span>
-        <span class="al-text">${esc(a.name)}の申込受付は <b>${p.jp(a.from)}〜${p.jp(a.to)}</b>。CBT方式なので、科目A(${p.jp(a.aRange[0])}〜${p.jp(a.aRange[1])})・科目B(${p.jp(a.bRange[0])}〜${p.jp(a.bRange[1])})の期間から会場と日時を予約します。</span>
+        <span class="al-text">${esc(a.name)}の申込受付は <b>${p.jp(a.from)}〜${p.jp(a.to)}</b>。CBT方式なので、科目A(${p.jp(a.aRange[0])}〜${p.jp(a.aRange[1])})・科目B(${p.jp(a.bRange[0])}〜${p.jp(a.bRange[1])})の期間から、受けたい日の3日前までに会場と日時を予約します。</span>
         <span class="al-actions">
+          <button class="btn-text" data-guide>流れと持ち物</button>
           <a class="plan-ipa" href="${Plan.IPA_URL}" target="_blank" rel="noopener">IPAで確認</a>
           <button class="btn-mini" id="apply-done" data-key="${esc(a.key)}" data-v="${a.done ? '0' : '1'}">${a.done ? '取り消す' : '申込み済みにする'}</button>
         </span>
@@ -595,6 +600,7 @@ const Course = (() => {
     if (act === 'cards') return App.navigate('cards');
     if (act === 'points') { Cards.open('points', 'rank', true); return App.show('cards'); }
     if (act === 'apply') return window.open(Plan.IPA_URL, '_blank', 'noopener');
+    if (act === 'guide') return Guide.open();
     if (act === 'udemy') {
       udemyOpen = true;
       renderHome();
