@@ -185,7 +185,7 @@ const Notes = (() => {
   const norm = (s) => String(s || '').normalize('NFKC').toLowerCase();
   // 分野(パート)と、そのユニット。「新しいテーマ」は、分野の並びの最後に1つのまとまりとして出す
   const groups = () => [...Order.parts(), { id: 'trend', name: '新しいテーマ' }];
-  const unitsOf = (id) => (id === 'trend' ? Order.trendUnits() : Order.unitsOfPart(id));
+  const unitsOf = (id) => (id === 'trend' ? [...Order.trendUnits(), ...Order.freshUnits()] : Order.unitsOfPart(id));
   const allUnits = () => groups().flatMap((p) => unitsOf(p.id));
   // いまある要点に付いている印の数(文を直した要点の古い印は、数えない)
   const markCount = () => allUnits().reduce((n, u) => {

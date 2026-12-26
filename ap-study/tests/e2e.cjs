@@ -2930,10 +2930,12 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await page.evaluate(() => { Order.units().forEach((u) => Store.setUnitResult(u.id, u.checks.length, u.checks.length, true)); App.goHome(); });
     const row = page.locator('.task-row[data-act="trend"]');
     ok(await row.count() === 1 && await page.locator('.trend-card[open]').count() === 1, `${T}: 基礎を一周したら、今日のメニューに入り、一覧も開く`);
-    const asked = await page.locator('.trend-card .unit-row').evaluateAll((rs) => rs.map((r) => Number(/直近8回で(\d+)問/.exec(r.textContent.replace(/\s/g, ''))[1])));
+    const rows = await page.locator('.trend-card .unit-row').evaluateAll((rs) => rs.map((r) => r.textContent.replace(/\s/g, '')));
+    const asked = rows.filter((t) => /直近8回で/.test(t)).map((t) => Number(/直近8回で(\d+)問/.exec(t)[1]));
+    ok(rows.length === 18 && rows.slice(14).every((t) => /まだ出ていない論点/.test(t)), `${T}: まだ出ていない新しい論点の4ユニットを、出た論点とは別に、最後に並べる`, rows.slice(14));
     ok(asked.length === 14 && asked.every((n, i) => !i || asked[i - 1] >= n), `${T}: 出た数の多い順に並ぶ`, asked);
     const total = asked.reduce((a, b) => a + b, 0);
-    ok((await page.locator('.trend-note').innerText()).includes(`合わせて${total}問`), `${T}: 説明にある問題の数が、一覧の合計と合う`, total);
+    ok((await page.locator('.trend-note').first().innerText()).includes(`合わせて${total}問`), `${T}: 説明にある問題の数が、一覧の合計と合う`, total);
     ok(await overflow(page) <= 0, `${T}: ホームで横はみ出しなし`);
     await row.click();
     await page.waitForSelector('#view-lesson .sec-seen');
@@ -3016,6 +3018,14 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok((await page.locator('.st-sub').first().innerText()) === '新しいテーマ 14/14', `${T}: 成績に、終えた数が出る`);
     await page.evaluate(() => App.goHome());
     ok(await page.locator('.trend-card .part-status').innerText() === '完了' && await page.locator('.task-row[data-act="trend"].is-done').count() === 1, `${T}: すべて終えたら、完了と表示する`);
+    // 出た論点を終えると、まだ出ていない新しい論点を「時間があれば」にすすめる(今日の分には数えない)
+    const extra = page.locator('.task-row.is-extra[data-act="trend"]');
+    ok(await extra.count() === 1 && /^新しい論点/.test(await extra.locator('.tr-label').innerText()) && !(await page.evaluate(() => Plan.compute().tasks.find((t) => !t.done && !t.optional && t.act === 'trend'))),
+      `${T}: 出た論点を終えたら、新しい論点を「時間があれば」にすすめる`);
+    await extra.click();
+    await page.waitForSelector('#view-lesson .lesson-meta');
+    ok(/直近8回には出ていない、新しい論点/.test(await page.locator('.lesson-meta').innerText()) && await page.locator('#view-lesson .sec-seen').count() === 0, `${T}: 新しい論点の教材には、出た回の代わりに、その旨を書く`);
+    await page.evaluate(() => App.goHome());
     // この回が最後の試験であることを、試験日の設定に載せる
     ok((await page.locator('.last-exam').first().textContent()).includes('最後の回'), `${T}: いまの試験が最後の回であることを、試験日の設定に載せている`);
 
@@ -3055,9 +3065,10 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await page.goto(BASE);
     await page.waitForSelector('.part-card');
     const num = (t) => Number(/直近8回(?:の試験)?で(\d+)問/.exec(String(t).replace(/\s/g, ''))[1]);
-    // 学習マップ: どのユニットにも、出た問題の数が付く(1問は1つのユニットにだけ数えるので、合計は640問)
+    // 学習マップ: 出たことのあるユニットには、どれも出た問題の数が付く(1問は1つのユニットにだけ数えるので、合計は640問)
     const rows = await page.locator('.unit-row').evaluateAll((rs) => rs.map((r) => r.textContent));
-    ok(rows.length === 49 && rows.reduce((n, t) => n + num(t), 0) === 640, `${T}: 全ユニットに出た問題の数が付き、合計が8回分の640問になる`, rows.length);
+    const fresh = rows.filter((t) => t.includes('まだ出ていない論点')), asked = rows.filter((t) => !fresh.includes(t));
+    ok(fresh.length === 4 && asked.length === 49 && asked.reduce((n, t) => n + num(t), 0) === 640, `${T}: 出たことのある全ユニットに出た問題の数が付き、合計が8回分の640問になる`, `${asked.length}+${fresh.length}`);
     await page.evaluate(() => document.querySelectorAll('.part-card').forEach((d) => { d.open = true; }));
     ok(await overflow(page) <= 0, `${T}: 学習マップで横はみ出しなし`);
     ok(await page.locator('.task-row[data-act="points"]').count() === 0, `${T}: 基礎固めの時期は、よく出る順の見直しをメニューに入れない`);

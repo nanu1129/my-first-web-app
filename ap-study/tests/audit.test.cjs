@@ -94,6 +94,21 @@ test('問題はすべて4択で、正解の位置・解説がそろっている'
   }
 });
 
+test('いちばん長い選択肢を選ぶだけでは当たらない(正解だけが詳しく長い問題を作らない)', () => {
+  const len = (s) => [...String(s)].length;
+  const all = [...AP.questions.map((q, i) => [`${q.partId}-${i}`, q]), ...AP.lessons.flatMap((l) => l.units.flatMap((u) => u.checks.map((q, i) => [`chk-${u.id}-${i}`, q])))]
+    .filter(([, q]) => Math.max(...q.choices.map(len)) >= 12); // 短い用語や数値だけの問題は対象外
+  const tooLong = [];
+  let hit = 0;
+  all.forEach(([id, q]) => {
+    const ls = q.choices.map(len), longest = Math.max(...ls), others = Math.max(...ls.filter((_, i) => i !== q.answer));
+    if (ls[q.answer] === longest) hit += 1 / ls.filter((l) => l === longest).length;
+    if (ls[q.answer] - others >= 8) tooLong.push(`${id}: ${ls[q.answer]}字(ほかは${others}字まで)`);
+  });
+  assert.deepEqual(tooLong, [], '正解だけが8字以上長い問題がある');
+  assert.ok(hit / all.length < 0.33, `いちばん長い選択肢を選ぶと${(hit / all.length * 100).toFixed(1)}%当たる(当てずっぽうは25%)`);
+});
+
 test('問題文の重複がない', () => {
   const seen = new Map();
   for (const q of allQ) {
@@ -265,6 +280,8 @@ test('新しいテーマ: 全分野にあり、どの節にも出た回の番号
       const where = `${u.id}/${s.h}`;
       assert.ok(s.points && s.points.length >= 2, `${where}: 要点が2つ未満`);
       const tags = (s.seen || '').split(' ').filter(Boolean);
+      // fresh = 2025〜2026年の制度や技術で、まだ試験に出ていないユニット。出たことが分かったら、fresh を外して seen を付ける
+      if (u.fresh) { assert.equal(tags.length, 0, `${where}: 出たことのある論点なのに、「まだ出ていない」ユニットに入っている`); continue; }
       if (!tags.length) untagged.push(where); // まだ出ていない論点(シラバスに加わったもの)の節には付けない
       for (const t of tags) {
         // r07a-52 = 令和7年 秋期 問52

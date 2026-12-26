@@ -329,7 +329,7 @@ const Course = (() => {
           <div class="today-head-main">
             <p class="plan-phase"><span class="pill pill-accent">いま ${esc(p.phase.name)}</span> ${esc(examDay ? '新しいことには手を付けず、要点だけを見て出かけましょう'
               : p.daysLeft === 1 ? '新しい範囲には手を付けず、いつもの復習だけで早めに終えましょう'
-                : p.phaseIdx === 0 && !p.unitsRemaining && p.unitsTotal ? '全ユニットを一周しました。新しいテーマと本番レベル演習に進みましょう' : p.phase.desc)}</p>
+                : p.phaseIdx === 0 && !p.unitsRemaining && p.unitsTotal ? `全ユニットを一周しました。${p.trend.left ? '新しいテーマと' : ''}本番レベル演習に進みましょう` : p.phase.desc)}</p>
             ${p.stage === 'A' && p.phaseIdx === 0 ? `<p class="plan-track ${p.onTrack}">${esc(trackText)}</p>` : ''}
           </div>
         </div>
@@ -396,7 +396,7 @@ const Course = (() => {
         ['今日までの目安', `${k.expUnits}<small> / ${p.unitsTotal}ユニット</small>`, k.expSec ? `${sec(k.expSec)}まで` : 'これから始める時期'],
         ['いまの進み具合', `${p.unitsDone}<small> / ${p.unitsTotal}ユニット</small>`, k.nowSec ? `次は ${sec(k.nowSec)}` : ''],
         ['これからのペース', p.unitsRemaining ? `週 ${perWeek}<small> ユニット</small>` : '一周完了',
-          p.unitsRemaining ? `1日あたり 約${round1(k.perDay)}ユニット ・ 約${k.dailyMins}分(復習・カードを含む)` : ''],
+          p.unitsRemaining ? `<span class="nb">1日 約${round1(k.perDay)}ユニット</span><span class="nb">(約${k.dailyMins}分)</span>` : ''],
       ];
       notes = [
         p.unitsRemaining ? `教材は <b>${md(k.aEnd)}</b> までに一周するのが目標です(あと${p.unitsRemaining}ユニット)。` : '',
@@ -645,7 +645,7 @@ const Course = (() => {
           <span class="unit-row-main">
             <span class="unit-row-title">${esc(u.title)}</span>${pos === null ? '' : ` <span class="read-tag">${pos < u.sections.length ? '読みかけ' : '読了・テスト前'}</span>`}<br>
             <span class="unit-row-sub">${tag || ''}<span class="nb">教材 約${u.minutes}分</span> + <span class="nb">一問一答${u.checks.length}問</span>${
-              st && !cleared ? ` ・ 前回 ${st.best}/${st.total}` : ''}<span class="asked"><i> ・ </i>直近8回で<b>${Order.seenOf(u)}問</b></span></span>
+              st && !cleared ? ` ・ 前回 ${st.best}/${st.total}` : ''}<span class="asked"><i> ・ </i>${u.fresh ? 'まだ出ていない論点' : `直近8回で<b>${Order.seenOf(u)}問</b>`}</span></span>
           </span>
           <span class="unit-row-cta">${cleared ? Mastery.mini(u) : pos !== null ? '続きから →' : isNext ? '学習する →' : ''}</span>
         </button>`;
@@ -659,8 +659,8 @@ const Course = (() => {
     const next = p.trend.now ? p.trend.next : null;
     const asked = units.reduce((n, u) => n + Order.seenOf(u), 0);
     const status = done === units.length ? '完了' : (next || done ? '学習中' : '');
-    const rows = units.map((u, i) => unitRow(u, i + 1, next && next.id === u.id,
-      Field.tag(Order.partIdOf(u.id)))).join('');
+    const list = (us) => us.map((u, i) => unitRow(u, i + 1, next && next.id === u.id, Field.tag(Order.partIdOf(u.id)))).join('');
+    const fresh = Order.freshUnits();
     return `
       <details class="part-card trend-card" id="part-trend" data-part="trend" data-f="trend" ${next || openParts.has('trend') ? 'open' : ''}>
         <summary class="part-head">
@@ -676,7 +676,10 @@ const Course = (() => {
           <span class="part-chevron" aria-hidden="true"></span>
         </summary>
         <p class="trend-note">令和4〜7年度の8回(640問)を調べて、上の${Order.units().length}ユニットで扱っていなかった論点や、説明の足りなかった論点を集めました。合わせて${asked}問、1回の試験で約${Math.round(asked / 8)}問がここから出ています。基礎を一周したあとに、1日1ユニットを目安に進めましょう(先に読んでも構いません)。</p>
-        <div class="unit-list">${rows}</div>
+        <div class="unit-list">${list(units)}</div>
+        ${fresh.length ? `<h4 class="trend-sub">2025〜2026年の新しい論点</h4>
+        <p class="trend-note">最近始まった制度と、広まってきた技術です。直近8回の試験には出ていないので、上の${units.length}ユニットを終えたあと、時間のある日に読みましょう。</p>
+        <div class="unit-list">${list(fresh)}</div>` : ''}
       </details>`;
   }
 
@@ -819,7 +822,7 @@ const Course = (() => {
 
   // 前後のユニット(学習する順)
   function renderPager(unit) {
-    const all = Order.isTrend(unit.id) ? Order.trendUnits() : Order.units(), i = all.findIndex((u) => u.id === unit.id);
+    const all = Order.isTrend(unit.id) ? [...Order.trendUnits(), ...Order.freshUnits()] : Order.units(), i = all.findIndex((u) => u.id === unit.id);
     const link = (u, cls, label) => (u ? `<button class="${cls}" data-unit="${u.id}"><small>${label}</small><span>${esc(u.title)}</span></button>` : '<span></span>');
     return `<nav class="lesson-pager" aria-label="前後のユニット">${link(all[i - 1], 'lp-prev', '← 前のユニット')}${link(all[i + 1], 'lp-next', '次のユニット →')}</nav>`;
   }
@@ -851,7 +854,7 @@ const Course = (() => {
       <article class="lesson-paper">
         <span class="lesson-part-tag">${esc(place)}</span>
         <h2 class="lesson-title">${esc(unit.title)}</h2>
-        <p class="lesson-meta">読了目安 約${unit.minutes}分 ・ 確認テスト ${unit.checks.length}問(80%で合格) ・ 直近8回の試験で${Order.seenOf(unit)}問${cleared ? ' ・ 完了済み' : ''}</p>
+        <p class="lesson-meta">読了目安 約${unit.minutes}分 ・ 確認テスト ${unit.checks.length}問(80%で合格) ・ ${unit.fresh ? '直近8回には出ていない、新しい論点' : `直近8回の試験で${Order.seenOf(unit)}問`}${cleared ? ' ・ 完了済み' : ''}</p>
         ${Number.isInteger(secIdx) ? '' : renderContinue(unit, half, cleared)}
         ${unit.story ? `<div class="story-box"><p class="sb-label">たとえると…</p><p>${esc(unit.story)}</p></div>` : ''}
         ${Order.active() && Order.sectionOf(unit.id) ? `
@@ -1069,9 +1072,10 @@ const Course = (() => {
         : `合格ラインは${Math.round(AP.PASS_RATE * 100)}%。間違えた問題の解説と教材を見直して、もう一度挑戦しましょう。`),
       nextActions: (r) => {
         if (!r.pass) return [{ label: '教材を読み直す', primary: true, fn: () => openLesson(unit.id) }];
-        // 同じまとまり(基礎 / 新しいテーマ)の残りを先に。基礎が終わったら「新しいテーマ」へ
+        // 同じまとまり(基礎 / 新しいテーマ)の残りを先に。基礎が終わったら「新しいテーマ」へ。まだ出ていない新しい論点は最後
         const left = (list) => list.find((u) => !Store.isUnitCleared(u.id));
-        const next = Order.isTrend(unit.id) ? left(Order.trendUnits()) || left(Order.units()) : left(Order.units()) || left(Order.trendUnits());
+        const [a, b] = Order.isTrend(unit.id) ? [Order.trendUnits(), Order.units()] : [Order.units(), Order.trendUnits()];
+        const next = (unit.fresh && left(Order.freshUnits())) || left(a) || left(b) || left(Order.freshUnits());
         if (!next) return [];
         const now = Order.active() ? Order.sectionOf(unit.id) : null;
         const sec = Order.active() ? Order.sectionOf(next.id) : null;

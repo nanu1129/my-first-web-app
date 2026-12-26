@@ -1932,6 +1932,8 @@ details.part-card[open] .part-chevron { transform: rotate(-135deg); margin-top: 
 /* 「新しいテーマ」のカード: 直近の試験に出て、基礎の教材にない論点 */
 .trend-card { margin-top: 26px; }
 .trend-note { font-size: calc(13.5px * var(--fs)); line-height: 1.75; color: var(--ink-2); padding: 12px 20px 2px; }
+.trend-sub { font-size: calc(15px * var(--fs)); margin: 10px 20px 0; padding-top: 18px; border-top: 1px solid var(--line); }
+.trend-sub + .trend-note { padding-top: 4px; }
 .unit-row-sub .f-tag { font-size: calc(11.5px * var(--fs)); padding: 0 8px; margin-right: 6px; }
 .unit-row-sub .asked { white-space: nowrap; }
 .unit-row-sub .asked i { font-style: normal; }

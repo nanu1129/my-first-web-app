@@ -12,12 +12,18 @@ const Order = (() => {
   // 基礎の教材とは別のまとまり「新しいテーマ」(trend): 直近の試験に出て、基礎の教材になかった論点。基礎を一周したあとに学ぶ。
   // 基礎の進み具合・パートの演習の解放・計画の遅れの判定には数えない(あとからユニットを足しても、学習の記録が後戻りしないように)
   // 並びは、試験に出た数の多い順(時間が足りなくなっても、効果の大きいものから学べるように)
-  let trendList = null;
+  let trendList = null, freshList = null;
+  const inTrend = (fresh) => AP.lessons.filter((l) => l.trend).flatMap((l) => l.units).filter((u) => !!u.fresh === fresh);
   function trendUnits() {
-    if (!trendList) trendList = AP.lessons.filter((l) => l.trend).flatMap((l) => l.units).sort((a, b) => seenOf(b) - seenOf(a));
+    if (!trendList) trendList = inTrend(false).sort((a, b) => seenOf(b) - seenOf(a));
     return trendList;
   }
-  const isTrend = (unitId) => trendUnits().some((u) => u.id === unitId);
+  // 「新しいテーマ」のうち、2025〜2026年の制度や技術で、まだ試験に出ていないもの。計画の数には入れず、時間があるときにすすめる
+  function freshUnits() {
+    if (!freshList) freshList = inTrend(true);
+    return freshList;
+  }
+  const isTrend = (unitId) => [...trendUnits(), ...freshUnits()].some((u) => u.id === unitId);
 
   // ---- 直近8回の試験(640問)と、教材の節の対応 ----
   // 節の seen: その節の論点が出た問題(新しい順。'r07a-52 r06a-53' = 令和7年秋 問52・令和6年秋 問53)。1問は1つの節にだけ対応する
@@ -98,5 +104,5 @@ const Order = (() => {
     };
   }
 
-  return { MODES, EXAMS, mode, setMode, active, units, trendUnits, isTrend, tagsOf, seenOf, seenSections, sectionAt, baseShare, trendShare, unitsOfPart, parts, partIdOf, sectionOf, watched, setWatched, pastStatus, sameDay };
+  return { MODES, EXAMS, mode, setMode, active, units, trendUnits, freshUnits, isTrend, tagsOf, seenOf, seenSections, sectionAt, baseShare, trendShare, unitsOfPart, parts, partIdOf, sectionOf, watched, setWatched, pastStatus, sameDay };
 })();

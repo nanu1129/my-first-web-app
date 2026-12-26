@@ -55,7 +55,7 @@ const Mastery = (() => {
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   function groups() {
     const list = AP.parts.map((p) => ({ id: p.id, name: p.name, units: Order.unitsOfPart(p.id) }));
-    const trend = Order.trendUnits();
+    const trend = [...Order.trendUnits(), ...Order.freshUnits()];
     return trend.length ? list.concat({ id: 'trend', name: '新しいテーマ', units: trend }) : list;
   }
   // はじめに詳しく出すユニット: 始めたものの中で、いちばん定着の浅いもの。まだなら、最初のユニット

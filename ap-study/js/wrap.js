@@ -5,9 +5,11 @@
 //     (次の行が記号で始まるほうが、式の続きだと分かりやすい)
 //   ・「約95%」「第3正規形」「問9」「3か月」は、数字との間で切らない。
 //     文節で折り返すブラウザ(style.css の word-break: auto-phrase)が、ここを取り違えて「約 / 95%」と切ることがあるため
+//   ・「E-R図」「SHA-256」「J-CSIP」のような短い名前は、ハイフンの後ろで切らない
 // 文字は変えないので、検索や★の印には影響しない
 const Wrap = (() => {
   const SHORT = 13.2; // ここまでは、どの画面の幅でも1行に入る(全角の文字数)
+  const NAME = 8; // ハイフンでつながる名前は、ここまでをひとまとまりにする
   const WIDE = 16; // かっこの中の式は、ここまでをひとまとまりにする。入りきらない幅では、中で折り返す
 
   const WORD = '[A-Za-z0-9.,%!/√\\u00B2\\u00B3\\u00B9\\u2070-\\u209C\\u1D43-\\u1DBF\\u0391-\\u03C9ァ-ヶー一-龠々]';
@@ -19,6 +21,7 @@ const Wrap = (() => {
     `([${OPS}] ${TERM}(?:${NEXT})*|${TERM}(?:${NEXT})+)`, // 式
     `(${PAREN})(。?)`,
     '(?:約|第|問)\\d[\\d.,]*%?|\\d+か[所月国年条]',
+    '([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+図?)', // ハイフンでつながる名前
   ].join('|'), 'g');
   const LEAD = new RegExp(`^[${OPS}] (?:${WORD}+(?:\\([A-Za-z0-9]+\\))?|${PAREN})(?=\\()`);
   const GROUP = new RegExp(PAREN, 'g'), HAS_OP = new RegExp(`[${OPS}]`);
@@ -48,8 +51,9 @@ const Wrap = (() => {
   const lead = (s) => { const m = s.match(LEAD); return m && piece(m[0]) ? piece(m[0]) + groups(s.slice(m[0].length)) : groups(s); };
   const formula = (s) => piece(s) || split(s, EQ).map((side) => piece(side) || split(side, OPS).map((x) => piece(x) || lead(x)).join(' ')).join(' ');
 
-  const text = (s) => s.replace(SPOT, (m, calc, paren, end, at) => {
+  const text = (s) => s.replace(SPOT, (m, calc, paren, end, name, at) => {
     if (paren) return group(paren, end);
+    if (name) return width(name) <= NAME ? nb(name) : name;
     if (!calc) return nb(m);
     // 「待ち時間 + …」のように、ひらがなをはさむ言葉の後ろ半分から始まったときは、記号から後ろだけをつなぐ
     if (/^[一-龠々]/.test(calc) && /[ぁ-ん]/.test(s[at - 1] || '')) {

@@ -204,6 +204,8 @@ const Plan = (() => {
       now: stage === 'A' && (phaseIdx >= 1 || unitsRemaining === 0),
       days: Math.max(1, Math.round((trendEnd - today) / DAY)),
     };
+    // まだ試験に出ていない新しい論点: 出たことのある論点をすべて終えたら、「時間があれば」にすすめる
+    const freshLeft = Order.freshUnits().filter((u) => !Store.isUnitCleared(u.id));
     // 今日の復習: 上限(limit)から、今日すでに復習した問題数を引いた残り(left)が「今日の分」。終えたら、期限の来た問題が残っていても完了にする
     const reviewed = acts.review || 0;
     const review = { due: dueCount, limit: reviewLimit(phaseIdx) };
@@ -295,6 +297,12 @@ const Plan = (() => {
           sub: `${n > 1 ? `次: ${trend.next.title}。` : ''}直近8回の試験で${Order.seenOf(trend.next)}問 出た論点(残り${trend.left}ユニット)`,
         });
       }
+    }
+    if (trend.now && !trend.left && freshLeft.length) {
+      add({
+        act: 'trend', id: freshLeft[0].id, optional: true, mins: siteTime(freshLeft[0]), label: `新しい論点: ${freshLeft[0].title}`,
+        sub: `2025〜2026年の制度や技術。まだ試験に出ていないので、時間のある日に(残り${freshLeft.length}ユニット)`,
+      });
     }
     // パートを終えたら、基礎固めの時期でも一度は本番レベル演習に挑戦する(覚えた直後に本番形式で確かめる)
     if (stage === 'A' && nextPart && (phaseIdx >= 1 || !Store.partExamState(nextPart.id))) {
@@ -420,7 +428,7 @@ const Plan = (() => {
       let used = 0;
       tasks.forEach((t) => { if (always.has(t.act) || t === main) { t.core = true; used += t.mins || 0; } });
       tasks.forEach((t) => {
-        if (t.core) return;
+        if (t.core || t.optional) return;
         if (used + (t.mins || 0) <= budget) { t.core = true; used += t.mins || 0; } else t.optional = true;
       });
     }
