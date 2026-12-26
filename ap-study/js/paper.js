@@ -269,6 +269,7 @@ const Paper = (() => {
         <p class="pq-exp">${esc(x.it.exp)}</p>
         <button type="button" class="btn-text pq-evbtn" data-ev="${x.key}">根拠を本文で見る</button>
         ${fix ? `<button type="button" class="btn-text" data-fix="${x.key}">${m ? '× に戻す' : '書き方の違いだけなら ○ にする'}</button>` : ''}
+        ${Hands.slot(`${p.id}:${x.key}`)}
         ${write && filled(v) ? `<div class="grade-btns" role="group" aria-label="${x.label}の自己採点">${GRADES.map((g) => `<button type="button" class="grade-btn ${g.cls}${m === g.v ? ' is-on' : ''}" data-grade="${g.v}" data-key="${x.key}" aria-pressed="${m === g.v}">${g.label}</button>`).join('')}</div>` : ''}
       </div>`;
   }
@@ -350,7 +351,7 @@ const Paper = (() => {
     const root = document.getElementById('paper'), p = paper();
     root.addEventListener('click', (e) => {
       const b = e.target.closest('button');
-      if (!b) return;
+      if (!b || b.closest('.hands')) return;
       const d = b.dataset;
       if (d.back !== undefined) back();
       else if (d.no !== undefined) go(Number(d.no));
@@ -473,8 +474,8 @@ const Paper = (() => {
     const wasDone = s.stage === 'done', left = sum(todoOf);
     if (wasDone) { Store.setCaseResult(p.id, pctOf(p), pctOf(p) >= PASS); keepMock(); } else if (!left) complete();
     save();
-    const y = window.scrollY;
-    document.getElementById('paper-sheet').innerHTML = sheetHtml();
+    const y = window.scrollY, sheet = document.getElementById('paper-sheet');
+    Hands.keep(sheet, () => { sheet.innerHTML = sheetHtml(); });
     if (isMock()) document.querySelector('.pq-tabs').outerHTML = tabsHtml();
     // 採点し終えたら、結果が見えるところへ
     window.scrollTo(0, !wasDone && s.stage === 'done' ? 0 : y);

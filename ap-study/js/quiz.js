@@ -148,6 +148,7 @@ const Quiz = (() => {
               </div>`}
           <div id="quiz-feedback"></div>
         </div>
+        <div id="quiz-hands"></div>
         <div class="quiz-next">
           <span class="kbd-hint">キーボード: 1〜4キーで解答 ・ Enterキーで次へ</span>
           <button class="btn btn-ghost" id="quiz-quit">${esc(cfg.backLabel || 'やめる')}</button>
@@ -258,6 +259,7 @@ const Quiz = (() => {
     nextWrap.classList.add('is-next'); // 解説が長くても、いつでも進めるように画面の下に固定する
     const btn = document.getElementById('quiz-next-btn');
     btn.addEventListener('click', next);
+    Hands.show(document.getElementById('quiz-hands'), q.qid, nextWrap); // ハンズオンのある問題なら、正解でも不正解でも出す
     settle($view().querySelector('.choices'), document.getElementById('quiz-feedback'), btn);
   }
 
@@ -510,6 +512,7 @@ const Quiz = (() => {
         <p class="rv-exp">${esc(q.exp || '')}</p>
         ${a && !a.correct ? Why.review(q, a.picked) : ''}
         ${lessonBtn(q)}
+        ${Hands.slot(q.qid)}
       </div>`;
     const lists = { wrong, marked, every };
     const chip = (key, label) => `<button class="chip ${key === state.list ? 'is-active' : ''}" data-list="${key}" aria-pressed="${key === state.list}" ${lists[key].length ? '' : 'disabled'}>${label} ${lists[key].length}</button>`;
@@ -552,10 +555,10 @@ const Quiz = (() => {
     const listEl = document.getElementById('review-list');
     if (listEl) listEl.addEventListener('click', (e) => {
       const b = e.target.closest('button');
-      if (!b) return;
+      if (!b || b.closest('.hands')) return;
       if (b.dataset.list) {
         state.list = b.dataset.list;
-        listEl.innerHTML = reviewHtml();
+        Hands.keep(listEl, () => { listEl.innerHTML = reviewHtml(); });
         listEl.querySelector('.rv-filter .is-active').focus({ preventScroll: true });
       } else if (b.dataset.unit) Course.openLesson(b.dataset.unit, b.dataset.sec === undefined ? undefined : Number(b.dataset.sec));
     });
