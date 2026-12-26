@@ -3949,6 +3949,8 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       ok(n > 0 && n <= 10 && await page.evaluate(() => Mastery.unit(AP.lessons[0].units[0]).pct) > 10, '定着マップ: 浅い順に最大10問を解くと、定着度が上がる', n);
       await page.evaluate(() => App.goHome());
       ok(/定着 \d+%/.test(await page.locator('.unit-row[data-unit="basics-1"]').textContent()), '学習マップ: 終えたユニットに、定着度が出る');
+      await page.evaluate(() => Course.openLesson('trend-guard'));
+      ok(await page.locator('.crumb').evaluate((e) => e.offsetHeight) < 30 && !(await page.locator('.crumb').innerText()).includes('ランサムウェア'), '教材: スマホでは、道すじが1行に収まる(題名は、すぐ下の見出しに出る)');
       await ctx.close();
     }
     // 5. 条件を選んで解く

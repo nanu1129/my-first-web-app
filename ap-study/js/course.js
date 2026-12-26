@@ -68,7 +68,7 @@ const Course = (() => {
       </div>
       <div class="map-head">
         <h2 class="map-title">学習マップ</h2>
-        <span class="map-progress">ユニット <b>${doneUnits}/${allUnits}</b> ・ 本番レベル演習 <b>${clearedExams}/${AP.parts.length}</b>${trends.length ? ` ・ 新しいテーマ <b>${doneTrends}/${trends.length}</b>` : ''}</span>
+        <span class="map-progress"><span class="nb">ユニット <b>${doneUnits}/${allUnits}</b></span> ・ <span class="nb">本番レベル演習 <b>${clearedExams}/${AP.parts.length}</b></span>${trends.length ? ` ・ <span class="nb">新しいテーマ <b>${doneTrends}/${trends.length}</b></span>` : ''}</span>
         ${AP.udemy ? `<label class="order-select"><span>並び順</span>
           <select id="order-mode" aria-label="学習の並び順">
             ${Object.entries(Order.MODES).map(([k, v]) => `<option value="${k}" ${Order.mode() === k ? 'selected' : ''}>${v}</option>`).join('')}
@@ -842,7 +842,7 @@ const Course = (() => {
 
     // 広い画面(PC)では、左に目次(読んでいる節に印が付く)、右に本文を並べる。狭い画面では目次は本文の中にだけ出す
     $lesson().innerHTML = `
-      <div class="crumb"><button data-home>学習マップ</button> › ${esc(place)} › ${esc(unit.title)}</div>
+      <div class="crumb"><button data-home>学習マップ</button> › ${esc(place)}<span class="crumb-here"> › ${esc(unit.title)}</span></div>
       <div class="lesson-layout" data-f="${part.id}">
       <aside class="lesson-side" aria-label="このユニットの目次">
         <p class="ls-part">${esc(place)}</p>
@@ -854,7 +854,8 @@ const Course = (() => {
       <article class="lesson-paper">
         <span class="lesson-part-tag">${esc(place)}</span>
         <h2 class="lesson-title">${esc(unit.title)}</h2>
-        <p class="lesson-meta">読了目安 約${unit.minutes}分 ・ 確認テスト ${unit.checks.length}問(80%で合格) ・ ${unit.fresh ? '直近8回には出ていない、新しい論点' : `直近8回の試験で${Order.seenOf(unit)}問`}${cleared ? ' ・ 完了済み' : ''}</p>
+        <p class="lesson-meta">${[`読了目安 約${unit.minutes}分`, `確認テスト ${unit.checks.length}問(80%で合格)`, unit.fresh ? '直近8回には出ていない、新しい論点' : `直近8回の試験で${Order.seenOf(unit)}問`]
+          .concat(cleared ? '完了済み' : []).map((x) => `<span class="nb">${x}</span>`).join(' ・ ')}</p>
         ${Number.isInteger(secIdx) ? '' : renderContinue(unit, half, cleared)}
         ${unit.story ? `<div class="story-box"><p class="sb-label">たとえると…</p><p>${esc(unit.story)}</p></div>` : ''}
         ${Order.active() && Order.sectionOf(unit.id) ? `

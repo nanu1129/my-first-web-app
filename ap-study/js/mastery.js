@@ -30,6 +30,7 @@ const Mastery = (() => {
   // 学習マップの行に出す、小さな横棒と%
   function mini(u) {
     const m = unit(u);
+    if (!m.seen) return '復習する'; // 1問ずつの記録がない(0%ではなく、分からない)
     return `<span class="ms-mini" title="定着度 ${m.pct}%(${m.name})"><i data-step="${m.step}"><b style="width:${m.pct}%"></b></i>定着 ${m.pct}%</span>`;
   }
 
