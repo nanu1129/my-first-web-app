@@ -789,10 +789,10 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await ctx.close();
   }
   {
-    // 演習期: 科目Bの分野を決める → 週1回の午後の過去問 → 記録すると完了
+    // 演習期: 科目Bの分野を決める → 週1回、科目Bの長文 → 解き終えたら午後の過去問 → 記録すると完了
     const { ctx, page } = await at('2027-01-05T09:00:00', { planStart: '2026-10-01', examDate: '2027-02-06' });
     const acts0 = await page.locator('.task-row').evaluateAll((r) => r.map((x) => x.dataset.act));
-    ok(acts0.includes('pmfields') && !acts0.includes('pmpast'), '演習期: 「科目Bで解く分野を決める」がメニューに出る', acts0);
+    ok(acts0.includes('pmfields') && !acts0.includes('pmpast') && !acts0.includes('paper'), '演習期: 「科目Bで解く分野を決める」がメニューに出る', acts0);
     await page.click('.task-row[data-act="pmfields"]');
     await page.waitForSelector('#pm-fields');
     for (const f of ['db', 'nw', 'pm', 'sm', 'audit']) await page.click(`[data-field="${f}"]`);
@@ -801,6 +801,15 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       '科目B: 選べるのは5分野(4分野 + 予備)まで');
     await page.click('[data-field="audit"]');
     ok((await page.locator('#pm-fields .pm-count').innerText()).startsWith('4/4'), '科目B: 選んだ分野を外せる');
+    await page.evaluate(() => App.goHome());
+    const paperLabel = await page.locator('.task-row[data-act="paper"] .tr-label').innerText();
+    ok(paperLabel.includes('科目Bの長文: 取引先を装ったメール') && await page.locator('.task-row[data-act="pmpast"]').count() === 0, '演習期: 過去問の前に、本番サイズの「科目Bの長文」を問1から出す', paperLabel);
+    await page.click('.task-row[data-act="paper"]');
+    ok(await page.locator('#paper').count() === 1 && await page.evaluate(() => location.hash) === '#practice/paper/paper-sec1', '演習期: 今日のメニューから、その長文がすぐ始まる');
+    // 必須と選んだ分野の5問を、1週間より前に解き終えたことにする
+    await page.clock.setFixedTime(new Date('2026-12-28T09:00:00'));
+    await page.evaluate(() => ['sec1', 'nw1', 'db1', 'pm1', 'sm1'].forEach((id) => Store.setCaseResult(`paper-${id}`, 70, true)));
+    await page.clock.setFixedTime(new Date('2027-01-05T09:00:00'));
     await page.evaluate(() => App.goHome());
     const pmLabel = await page.locator('.task-row[data-act="pmpast"] .tr-label').innerText();
     ok(pmLabel.includes('令和7年度 秋期 問1(情報セキュリティ)'), '演習期: 午後の過去問は新しい回の問1から', pmLabel);
@@ -829,10 +838,17 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await ctx.close();
   }
   {
-    // 科目B期: 毎日の午後の過去問と、選んだ分野(+必須のセキュリティ)の午後演習
+    // 科目B期: 毎日1問(科目Bの長文 → 午後の過去問)と、選んだ分野(+必須のセキュリティ)の午後演習
     const { ctx, page } = await at('2027-02-20T09:00:00', { planStart: '2026-10-01', examDate: '2027-02-06', pmFields: ['db', 'nw', 'pm', 'sm'] });
-    const rows = await page.locator('.task-row').evaluateAll((r) => r.map((x) => `${x.dataset.act}:${x.dataset.id || ''}`));
-    ok(rows.some((r) => r.startsWith('pmpast:r07a-1')) && rows.includes('case:case-sec'), '科目B期: 午後の過去問と、セキュリティの午後演習が毎日のメニューに', rows);
+    const getRows = () => page.locator('.task-row').evaluateAll((r) => r.map((x) => `${x.dataset.act}:${x.dataset.id || ''}`));
+    const rows0 = await getRows();
+    ok(rows0.includes('paper:paper-sec1') && rows0.includes('case:case-sec') && !rows0.some((r) => r.startsWith('pmpast')), '科目B期: 科目Bの長文と、セキュリティの午後演習が毎日のメニューに', rows0);
+    await page.clock.setFixedTime(new Date('2027-02-19T09:00:00'));
+    await page.evaluate(() => ['sec1', 'nw1', 'db1', 'pm1', 'sm1'].forEach((id) => Store.setCaseResult(`paper-${id}`, 70, true)));
+    await page.clock.setFixedTime(new Date('2027-02-20T09:00:00'));
+    await page.evaluate(() => App.goHome());
+    const rows = await getRows();
+    ok(rows.some((r) => r.startsWith('pmpast:r07a-1')) && rows.includes('case:case-sec') && !rows.some((r) => r.startsWith('paper')), '科目B期: 5問の長文を解き終えたら、毎日のメニューは午後の過去問に替わる', rows);
     await page.evaluate(() => { AP.cases.filter((c) => c.fieldId === 'sec').forEach((c) => Store.setCaseResult(c.id, 80, true)); App.goHome(); });
     const next = await page.locator('.task-row[data-act="case"]').getAttribute('data-id');
     ok(next === 'case-nw', '科目B期: 次の午後演習は、選んだ分野の問題番号の順(ネットワーク)', next);
@@ -1325,9 +1341,15 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const pmText = (await page.locator('#pm-panel').innerText()).replace(/\s+/g, ' ');
     ok(pmText.includes('問1 情報セキュリティ') && pmText.includes('70%') && pmText.includes('全体の平均 55%') && pmText.includes('問10 サービスマネジメント'),
       '成績: 科目Bの過去問の分野別の平均を表示', pmText.slice(0, 200));
+    // 科目Bの長文も、同じ欄にまとめる(問1は 70% と 90% の平均)
+    await page.evaluate(() => { Store.setCaseResult('paper-sec1', 90, true); App.navigate('stats'); });
+    const pmText2 = (await page.locator('#pm-panel').innerText()).replace(/\s+/g, ' ');
+    ok(/問1 情報セキュリティ 80% 2問/.test(pmText2) && pmText2.includes('長文と過去問') && await page.locator('.stat-tile').nth(3).innerText().then((t) => t.includes('科目Bの長文 1/11')),
+      '成績: 科目Bの長文の点数も、過去問と合わせて分野ごとに平均する', pmText2.slice(0, 200));
     ok(await overflow(page) <= 0, '成績(科目Bの欄あり)で横はみ出しなし');
     await page.click('#pm-open');
-    ok(await page.locator('#pm-past #pm-form').count() === 1, '成績の科目Bの欄から、午後の過去問の記録へ移動できる');
+    const at = await page.evaluate(() => document.getElementById('pm-papers').getBoundingClientRect().top);
+    ok(at >= 0 && at < 200 && await page.locator('#pm-past #pm-form').count() === 1, '成績の科目Bの欄から、科目Bの長文と過去問のところへ移動できる', at);
 
     // 追加ユニット(労働・取引の法律と標準化)は、Udemy順で法務(strategy-3)の次
     const order = await page.evaluate(() => Order.unitsOfPart('strategy').map((u) => u.id).join());
@@ -1510,7 +1532,8 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     // 実践タブ: 午後演習の説明は収録している題数に合わせる
     await page.click('#main-nav [data-nav="practice"]');
     const desc = await page.locator('[data-go="afternoon"] .pc-desc').innerText();
-    ok(desc.includes(`必須のセキュリティ${await page.evaluate(() => AP.cases.filter((c) => c.fieldId === 'sec').length)}題`) && desc.includes(`計${await page.evaluate(() => AP.cases.length)}題`),
+    const have = await page.evaluate(() => ({ cases: AP.cases.length, papers: AP.papers.length, fields: AP.pmFields.length }));
+    ok(desc.includes(`演習${have.cases}題`) && desc.includes(`「科目Bの長文」${have.papers}問`) && desc.includes(`全${have.fields}分野`),
       '実践タブ: 午後演習の説明が、収録している題数と合っている', desc);
     await ctx.close();
   }
@@ -2083,6 +2106,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(/今週/.test(weeks[0]) && /教材と一問一答 \d+ユニット/.test(weeks[0]), `計画(${name}): 週ごとの予定は今週から。今週は教材の進め方`, weeks[0].slice(0, 80));
     ok(has(/本番レベル演習: /) && has(/模擬試験\(40問/) && has(/模擬試験\(80問/) && has(/科目A 受験/) && has(/科目B 受験/) && has(/午後演習/),
       `計画(${name}): 演習期・仕上げ・科目Bまで、週ごとにやることが並ぶ`);
+    ok(has(/科目Bの長文を1問/) && has(/科目Bの長文 → IPAの過去問/) && has(/科目Bの模試/), `計画(${name}): 科目Bは、長文 → 過去問 → 模試の順に週ごとの予定に入る`, weeks.map((w) => w.replace(/\s+/g, ' ').slice(0, 90)));
     ok(has(/受験の申込み/), `計画(${name}): 申込みの週に、受験の申込みが載る`);
     const unitsInWeeks = await page.evaluate(() => Plan.compute().weeks.reduce((n, w) => n + w.items.filter((i) => i.kind === 'input').reduce((m, i) => m + Number(/(\d+)ユニット/.exec(i.text)[1]), 0), 0));
     ok(unitsInWeeks === 25, `計画(${name}): 残りのユニットはすべて、どこかの週に入っている`, unitsInWeeks);
@@ -2187,6 +2211,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       ['トレース', 'practice/trace/bsearch', () => { App.navigate('practice'); Trace.start('bsearch'); }, '.trace-code, .trace-grid, #trace-next'],
       ['午後演習の一覧', 'practice/cases', () => { App.navigate('practice'); Afternoon.renderMenu(); }, '[data-case]'],
       ['午後演習', `practice/case/${caseId}`, () => { App.navigate('practice'); Afternoon.start(AP.cases[0].id); }, '.case-q'],
+      ['科目Bの長文', 'practice/paper/paper-sm1', () => { App.navigate('practice'); Paper.start('paper-sm1'); }, '#paper-text .pq-title'],
       ['公式集', 'cards/formulas', () => { App.navigate('cards'); document.querySelector('[data-section="formulas"]').click(); }, '.formula-card'],
       ['間違い直しノート', 'stats/note', () => PastNote.open(), '.pn-cell'],
     ]) {
@@ -2292,11 +2317,15 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     // すべてリセットで、途中経過も消える
     await startPart();
     await ans(true);
+    await run(() => { App.navigate('practice'); Paper.start('paper-nw1'); });
+    await page.locator('#paper-sheet .pq-input').first().evaluate((el) => { if (el.tagName === 'SELECT') el.value = '0'; else el.value = '1'; el.dispatchEvent(new Event('input', { bubbles: true })); });
     await tab('stats');
+    const PROGRESS = ['ap-quiz-progress', 'ap-case-progress', 'ap-mock-progress', 'ap-paper-progress'];
+    const kept = await page.evaluate((ks) => ks.filter((k) => localStorage.getItem(k)), PROGRESS);
     page.once('dialog', (d) => d.accept());
     await page.click('#reset-all');
     await wait();
-    ok(await page.evaluate(() => ['ap-quiz-progress', 'ap-case-progress', 'ap-mock-progress'].every((k) => !localStorage.getItem(k))), '再開: 「すべてリセット」で、途中経過も消える');
+    ok(kept.includes('ap-paper-progress') && kept.includes('ap-quiz-progress') && await page.evaluate((ks) => ks.every((k) => !localStorage.getItem(k)), PROGRESS), '再開: 「すべてリセット」で、途中経過も消える', kept);
     await ctx.close();
   });
 
@@ -2421,6 +2450,16 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       ok(await p3.evaluate(() => document.activeElement.id) === 'search-input', '検索: ヘッダのボタンから開き、すぐ入力できる');
       const r1 = await go('稼働率');
       ok(['教材', '用語', '公式', '午後演習', '問題'].every((x) => r1.includes(x)), '検索: 教材・用語・公式・午後演習・問題をまとめて探せる', r1);
+      // 科目Bの長文も、本文・表・プログラムの中まで探せて、そのまま開ける
+      const r2 = await go('shortestPath');
+      const hit = p3.locator('.search-hit[data-paper="paper-algo1"]');
+      const hitText = await hit.count() ? await hit.innerText() : '';
+      ok(r2.includes('午後演習') && hitText.includes('科目Bの長文 ・ 問3') && !/\[\[|__/.test(hitText), '検索: 科目Bの長文も見つかる(本文用の記号は出さない)', [r2, hitText]);
+      if (hitText) await hit.click();
+      await wait3(120);
+      ok(await p3.evaluate(() => location.hash) === '#practice/paper/paper-algo1' && await p3.locator('.pq-title').innerText() === '搬送ロボットの最短の経路を求めるプログラム', '検索: 科目Bの長文の結果から、その問題を開ける');
+      await p3.evaluate(() => { App.goHome(); });
+      await p3.click('#search-btn');
       // 色を付けた文字は、探した言葉そのもの(前は「…」のあとで2文字ずれていた)
       const drift = [];
       for (const q of ['稼働率', '暗号', 'キャッシュ', 'サーバ', '3']) {
@@ -2764,7 +2803,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       await page.evaluate(() => Plan.setPmChosen(['db', 'nw', 'pm', 'sm']));
       await menu();
       const height = () => page.evaluate(() => document.documentElement.scrollHeight);
-      ok(await height() < 3000 && await overflow(page) <= 0, '午後演習の一覧: スマホでも、一覧まで含めて3画面半ほどに収まる(前は8画面以上)', await height());
+      ok(await height() < 3600 && await overflow(page) <= 0, '午後演習の一覧: スマホでも、長文と過去問の一覧まで含めて4画面ほどに収まる(前は8画面以上)', await height());
       ok((await up()).includes('次に解く1題') && (await up()).includes('標的型攻撃への対応') && await opened() === 'sec', '午後演習の一覧: いちばん上で次の1題を案内し、その分野だけを開いておく', [await up(), await opened()]);
       ok((await page.locator('[data-case="case-sec2"].pick-row').innerText()).includes('脆弱性の名前と対策'), '午後演習の一覧: 各行に、問われることを出す');
       ok(await page.evaluate(() => !document.getElementById('pm-fields').open) && (await page.locator('.pf-sum').innerText()).includes('問5 ネットワーク・問6 データベース・問9'), '午後演習の一覧: 4分野を選んだあとは、分野の選択をたたんで名前だけを出す', await page.locator('.pf-sum').innerText());
@@ -2961,7 +3000,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(none.t === 0 && one.t >= 1 && one.t <= 6 && one.other === 0 && all.t >= 16 && all.t <= 26 && [none, one, all].every((x) => x.n === 80),
       `${T}: 模試には、終えたユニットの問題だけが、本番に近い割合で混ざる`, { none, one, all });
     ok(s2 >= s1 + 3 && s2 <= s1 + 12, `${T}: すべて終えると、合格予測が、出た問題の割合に応じて上がる`, [s1, s2]);
-    ok((await page.locator('.st-sub').innerText()) === '新しいテーマ 14/14', `${T}: 成績に、終えた数が出る`);
+    ok((await page.locator('.st-sub').first().innerText()) === '新しいテーマ 14/14', `${T}: 成績に、終えた数が出る`);
     await page.evaluate(() => App.goHome());
     ok(await page.locator('.trend-card .part-status').innerText() === '完了' && await page.locator('.task-row[data-act="trend"].is-done').count() === 1, `${T}: すべて終えたら、完了と表示する`);
     // この回が最後の試験であることを、試験日の設定に載せる
@@ -3114,6 +3153,341 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(mix[2].join() === '7,18,5,5,10,5,10,20' && [20, 40].every((n, i) => mix[i].reduce((a, b) => a + b, 0) === n && mix[i].every((x, k) => Math.abs(x - (mix[2][k] * n) / 80) < 1)), `${T}: 模試の分野ごとの出題数が、本番の並びと同じ割合になる`, mix);
     await ctx.close();
   }
+  });
+
+  // ---- R. 科目Bの長文(本番サイズの問題・11問) ----
+  // 表示中の問題の解答欄に、まとめて答えを入れる(正解か解答例。bad は違う答え、skip は空のまま)
+  const fillIn = (page, id, o) => page.evaluate(([pid, bad, skip]) => {
+    const put = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+    Paper.slots(AP.papers.find((p) => p.id === pid)).forEach((x) => {
+      if (skip.includes(x.key)) return;
+      const ng = bad.includes(x.key), box = document.getElementById(`pq-${x.key}`);
+      if (x.type === 'choice') {
+        const n = ng ? (x.it.answer + 1) % x.sub.group.length : x.it.answer;
+        if (box) put(box, String(n)); else document.querySelector(`#paper-sheet .choice[data-key="${x.key}"][data-pick="${n}"]`).click();
+      } else put(box, ng ? '99999' : x.type === 'write' ? x.it.model : x.type === 'num' ? String(x.it.num) : x.it.accept[0]);
+    });
+  }, [id, (o && o.bad) || [], (o && o.skip) || []]);
+  const setFields = (page, list) => page.evaluate((l) => Plan.setPmChosen(l), list);
+  const clockText = (page) => page.locator('#paper-clock').innerText();
+  const FIELDS = ['db', 'nw', 'pm', 'sm'];
+  const watch = (page) => { const seen = []; const on = { yes: true, seen }; page.on('dialog', (d) => { seen.push(d.message()); if (on.yes) d.accept(); else d.dismiss(); }); return on; };
+  const hashOf = (page) => page.evaluate(() => location.hash);
+  // 時間を進める。長い時間は一気に進め(1秒ごとの描き直しを省く)、最後の2秒だけ1秒ずつ動かして、画面の時計をそろえる
+  const pass = async (page, ms) => { if (ms > 5000) await page.clock.fastForward(ms - 2000); await page.clock.runFor(Math.min(ms, 2000)); };
+  await section('R', async () => {
+    // ---- 1問ずつ解く(スマホ) ----
+    {
+      const T0 = new Date('2027-01-16T09:00:00');
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(T0.getTime()), errors, 'paper-sp');
+      await page.clock.install({ time: T0 });
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      const dialog = watch(page);
+      const run = (ms) => pass(page, ms);
+      const y = () => page.evaluate(() => Math.round(window.scrollY));
+      const side = () => page.evaluate(() => ['text', 'sheet'].filter((k) => document.getElementById(`paper-${k}`).offsetHeight > 0).join());
+      const list = () => page.evaluate(() => { App.navigate('practice'); Afternoon.renderMenu({ focus: 'pm-papers' }); });
+      const state = (id) => page.locator(`#pm-papers [data-paper="${id}"] .pick-state`).innerText();
+      await setFields(page, FIELDS);
+      await list();
+      const menu = await page.evaluate(() => ({
+        head: document.querySelector('#pm-papers h3').textContent,
+        main: [...document.querySelectorAll('#pm-papers > .pick-list [data-paper]')].map((b) => b.dataset.paper).join(),
+        rest: document.querySelectorAll('#pm-papers .pq-others [data-paper]').length, open: document.querySelector('#pm-papers .pq-others').open,
+        top: document.getElementById('pm-papers').getBoundingClientRect().top,
+      }));
+      ok(menu.head.includes('11問') && menu.main === 'paper-sec1,paper-nw1,paper-db1,paper-pm1,paper-sm1' && menu.rest === 6 && !menu.open && menu.top >= 0 && menu.top < 200,
+        '長文の一覧: 必須と選んだ分野を問題番号の順に並べ、そのほかの分野はたたんでおく', menu);
+      await page.clock.pauseAt(new Date('2027-01-16T09:10:00')); // ここから先は run で進めた分だけ時間がたつ
+      await page.click('[data-paper="paper-nw1"]');
+      ok(await hashOf(page) === '#practice/paper/paper-nw1' && await side() === 'text' && await clockText(page) === '残り 30:00', '長文: 開くと問題文から始まり、残り時間を出す', [await hashOf(page), await side(), await clockText(page)]);
+      // 問題文と設問の行き来: それぞれの読んでいた位置に戻る
+      await page.evaluate(() => window.scrollTo(0, 1200));
+      await page.click('#paper-sides [data-side="sheet"]');
+      const s0 = [await side(), await y()];
+      await page.evaluate(() => window.scrollTo(0, 500));
+      await page.click('#paper-sides [data-side="text"]');
+      const s1 = [await side(), await y()];
+      await page.click('#paper-sides [data-side="sheet"]');
+      const s2 = [await side(), await y()];
+      ok(s0.join() === 'sheet,0' && s1.join() === 'text,1200' && s2.join() === 'sheet,500', '長文(スマホ): 問題文と設問を切り替えても、それぞれの読んでいた位置に戻る', [s0, s1, s2]);
+      // 設問の「下線①」「表2」から本文のその場所へ、本文の空欄から解答欄へ
+      const seen = (at) => page.evaluate((k) => {
+        const r = document.querySelector(`#paper-text [data-at="${k}"]`).getBoundingClientRect(), bar = document.querySelector('.pq-bar').getBoundingClientRect().bottom;
+        return r.top >= bar && r.top < innerHeight - 120;
+      }, at);
+      const jumps = [];
+      for (const at of ['①', '表2', 'i', '④']) {
+        await page.click('#paper-sides [data-side="sheet"]');
+        await page.locator(`#paper-sheet .pq-jump[data-to="${at}"]`).first().click();
+        jumps.push([at, await side(), await seen(at)].join());
+      }
+      ok(jumps.every((j) => j.endsWith('text,true')), '長文: 設問の「下線①」「表2」や空欄を押すと、本文のその場所が見える', jumps);
+      await page.locator('#paper-text .pq-blank[data-blank="d"]').first().click();
+      ok(await side() === 'sheet' && await page.evaluate(() => document.activeElement.id) === 'pq-1-1-0', '長文: 本文の空欄を押すと、その解答欄に入力できる', await page.evaluate(() => document.activeElement.id));
+      await page.keyboard.type('126');
+      const w0 = await page.locator('#pq-0-1-0').evaluate((el) => { el.value = 'あ'.repeat(36); el.dispatchEvent(new Event('input', { bubbles: true })); const c = document.querySelector('[data-count="0-1-0"]'); return [c.textContent, c.classList.contains('over')]; });
+      ok(await page.inputValue('#pq-1-1-0') === '126' && w0.join() === '36 / 35字,true' && (await page.locator('#paper-sides [data-side="sheet"]').innerText()).includes('2/13'), '長文: 字数を数え、超えたら色を変える。答えた数も出す', [w0, await page.locator('#paper-sides').innerText()]);
+      // 数字のキーは、解答欄の外では何もしない(4つの選択肢から選ぶ画面の操作が、混ざらない)
+      const ansNow = () => page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('ap-paper-progress') || '{}')['paper-sec1'].ans));
+      await page.evaluate(() => { Paper.start('paper-sec1'); });
+      await page.click('#paper-sides [data-side="sheet"]');
+      await page.locator('#paper-sheet .choice').first().click();
+      const keep = await ansNow();
+      await page.evaluate(() => document.activeElement.blur());
+      for (const k of ['2', '3', 'Enter']) await page.keyboard.press(k);
+      ok(await ansNow() === keep && await page.locator('#paper-sheet .choice.is-picked').count() === 1, '長文: 解答欄の外で数字のキーを押しても、答えは変わらない', [keep, await ansNow()]);
+      await page.evaluate(() => { Paper.drop('paper-sec1'); App.navigate('practice'); Paper.start('paper-nw1'); });
+      // 途中で離れる → 時計が止まり、ホームから続きを始められる
+      await run(5 * 60 * 1000);
+      const c0 = await clockText(page);
+      await page.click('#main-nav [data-nav="home"]');
+      const box = await page.locator('#resume-box').innerText();
+      await run(10 * 60 * 1000);
+      await page.click('#main-nav [data-nav="stats"]');
+      await page.click('#main-nav [data-nav="home"]');
+      const box2 = await page.locator('#resume-box').innerText();
+      await page.click('[data-resume="paper-nw1"]');
+      ok(c0 === '残り 25:00' && box.includes('科目Bの長文: 支店のネットワーク') && box.includes('13か所中 2か所まで解答') && box.includes('残り 約25分') && box2 === box && await clockText(page) === '残り 25:00',
+        '長文: 途中で離れると時計が止まり、ホームの「途中でやめた問題」から続きを始められる', [c0, box, box2, await clockText(page)]);
+      ok(await page.inputValue('#pq-1-1-0') === '126' && await hashOf(page) === '#practice/paper/paper-nw1', '長文: 続きから始めても、書いた答えが残っている');
+      await page.reload();
+      await page.waitForSelector('#paper');
+      ok(await page.inputValue('#pq-1-1-0') === '126' && (await clockText(page)).startsWith('残り 2'), '長文: 読み込み直しても、同じ問題の続き', await clockText(page));
+      await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 2000)));
+      await page.evaluate(() => history.back());
+      await page.waitForFunction(() => !document.getElementById('paper'));
+      await page.evaluate(() => history.forward());
+      await page.waitForSelector('#paper');
+      ok(await hashOf(page) === '#practice/paper/paper-nw1' && await page.inputValue('#pq-1-1-0') === '126', '長文: 「戻る」で前の画面へ、「進む」で続きに戻れる', await hashOf(page));
+      // 30分を過ぎても続けられる
+      await run(27 * 60 * 1000);
+      const late = await page.evaluate(() => { const c = document.getElementById('paper-clock'); return [c.textContent, c.classList.contains('is-late')]; });
+      ok(/^30分を過ぎました \+[12]:\d\d$/.test(late[0]) && late[1] && await page.locator('#paper-end').count() === 1, '長文: 30分を過ぎても打ち切らず、超えた時間を出す', late);
+      // 採点: 空欄が残っていれば確かめる。a は違う答え、g は空、h は書き方の違う答え
+      await fillIn(page, 'paper-nw1', { bad: ['0-0-0'], skip: ['2-0-1', '2-1-0', '3-1-0'] });
+      await page.locator('#pq-2-1-0').evaluate((el) => { el.value = 'ポート番号の値'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+      await page.click('#paper-sides [data-side="sheet"]');
+      dialog.yes = false;
+      await page.click('#paper-end');
+      const stay = await page.locator('#paper-end').count();
+      dialog.yes = true;
+      await page.click('#paper-end');
+      ok(dialog.seen.length === 2 && dialog.seen[0].includes('まだ答えていないところが2か所') && stay === 1, '長文: 空欄を残して採点しようとすると、確かめる(やめれば続けられる)', dialog.seen);
+      const marks = () => page.locator('#paper-sheet .pq-mark').allInnerTexts().then((t) => t.join(''));
+      const sum = () => page.locator('.pq-sum').innerText().then((t) => t.replace(/\s+/g, ' '));
+      const m0 = await marks();
+      ok(m0.replace(/未採点/g, '?') === '×○○??○○?○××○×' && (await sum()).includes('自分で採点するところが、あと3か所') && await page.locator('.pq-clock').innerText() === '',
+        '長文の採点: 選択・数値・語句は自動で、記述は自分で採点する(空の解答欄は×)', [m0, await sum()]);
+      // 書き方の違いだけなら、自分で○に直せる
+      const s3 = await sum();
+      await page.click('[data-fix="2-1-0"]');
+      const s4 = await sum(), m1 = await marks();
+      ok(/^7 \//.test(s3) && /^8 \//.test(s4) && m1.replace(/未採点/g, '?') === '×○○??○○?○×○○×' && await page.locator('[data-fix="2-1-0"]').innerText() === '× に戻す', '長文の採点: 「書き方の違いだけなら ○ にする」で、点に入る', [s3, s4, m1]);
+      // 根拠: 本文のその文に色が付き、解説の同じ位置に戻れる
+      await page.locator('[data-ev="1-2-0"]').scrollIntoViewIfNeeded();
+      const y1 = await y();
+      await page.click('[data-ev="1-2-0"]');
+      const evi = await page.evaluate(() => {
+        const m = [...document.querySelectorAll('#paper-text .pq-ev')], r = m[0].getBoundingClientRect();
+        const want = Paper.slots(AP.papers.find((p) => p.id === 'paper-nw1')).find((x) => x.key === '1-2-0').it.ev.map((t) => t.replace(/\[\[|\]\]|__/g, ''));
+        return { n: m.length, want: want.length, top: r.top, bar: document.querySelector('.pq-bar').getBoundingClientRect().bottom, h: innerHeight, back: document.querySelector('[data-side="sheet"]').textContent, bg: getComputedStyle(m[0]).backgroundColor };
+      });
+      ok(evi.n >= evi.want && evi.top >= evi.bar && evi.top < evi.h - 100 && evi.back === '← 解説に戻る' && evi.bg !== 'rgba(0, 0, 0, 0)', '長文の採点: 「根拠を本文で見る」で、答えのもとになる文に色が付いて見える', evi);
+      const filledIn = await page.locator('#paper-text .pq-blank[data-blank="d"]').first().evaluate((b) => b.querySelector('i').textContent + b.nextSibling.textContent.trim().slice(0, 2));
+      await page.click('#paper-sides [data-side="sheet"]');
+      ok(filledIn === '126個あ' && await y() === y1, '長文の採点: 本文の空欄には正解が入り(単位は重ねない)、「解説に戻る」で元の位置に戻る', [filledIn, y1, await y()]);
+      // 記述を自分で採点し終えると、結果が出て、記録が残る
+      const h0 = await page.evaluate(() => Store.history().length);
+      await page.click('.grade-btn[data-key="0-1-0"][data-grade="1"]');
+      await page.click('.grade-btn[data-key="1-0-0"][data-grade="0.5"]');
+      ok((await sum()).includes('あと1か所') && await page.evaluate(() => Store.caseState('paper-nw1')) === null, '長文の採点: 記述をすべて採点するまでは、記録しない', await page.evaluate(() => Store.caseState('paper-nw1')));
+      await page.click('.grade-btn[data-key="1-2-0"][data-grade="1"]');
+      const done = await page.evaluate(() => ({ st: Store.caseState('paper-nw1'), act: Store.actsToday().paper, h: Store.history()[0], n: Store.history().length, y: window.scrollY }));
+      ok(/^14 \/ 20点\(70%\) 合格ライン\(60%\)を超えました/.test(await sum()) && /かかった時間 3[12]分/.test(await sum()) && done.y === 0, '長文の採点: 採点し終えると、点数とかかった時間を上に出す', await sum());
+      ok(done.st.best === 70 && done.st.cleared && done.act === 1 && done.n === h0 + 1 && done.h.kind === '科目Bの長文' && done.h.score === 14 && done.h.total === 20 && done.h.pass, '長文の採点: 点数・今日の記録・学習履歴に残る', done);
+      await page.click('.grade-btn[data-key="1-0-0"][data-grade="0"]');
+      ok((await sum()).startsWith('13 / 20点') && await page.evaluate(() => Store.history().length) === h0 + 1 && await page.evaluate(() => Store.actsToday().paper) === 1, '長文の採点: あとから採点を直しても、記録は二重に増えない', await sum());
+      await page.click('#paper-menu');
+      ok(await state('paper-nw1') === '✓ 70%' && await page.evaluate(() => { const t = document.getElementById('pm-papers').getBoundingClientRect().top; return t >= 0 && t < 200; }), '長文: 一覧に戻ると、クリアの印とベストの点数が付く', await state('paper-nw1'));
+      await page.click('[data-paper="paper-nw1"]');
+      const again = (await sum()).startsWith('13 / 20点');
+      await page.click('#paper-retry');
+      ok(again && await clockText(page) === '残り 30:00' && await page.inputValue('#pq-1-1-0') === '' && await side() === 'text', '長文: 採点した答案はあとから開けて、「もう一度解く」で最初から解ける', [again, await clockText(page)]);
+      // 図は、スマホでは縮んで見えるので、拡大できる
+      const svg = () => page.locator('.pq-fig.is-art .pq-svg svg').first().evaluate((x) => Math.round(x.getBoundingClientRect().width));
+      const g0 = await svg();
+      await page.locator('.pq-fig.is-art .art-zoom').first().click();
+      const g1 = await svg(), wide = await overflow(page);
+      await page.locator('.pq-fig.is-art .art-zoom').first().click();
+      ok(g0 < 390 && g1 > g0 * 1.3 && wide <= 0 && await svg() === g0, '長文(スマホ): 図を拡大して、元に戻せる', [g0, g1, wide]);
+      // 短い演習の結果から、同じ分野の長文へ
+      await page.evaluate(() => { App.navigate('practice'); Afternoon.start('case-db', true); });
+      for (let n = 0; n < 60 && !(await page.locator('#view-practice .quiz-result').count()); n++) {
+        await page.evaluate(() => { const q = (s) => document.querySelector(`#view-practice ${s}`); (q('#case-next') || q('.choice:not([disabled])') || q('#write-reveal') || q('.grade-btn.mid')).click(); });
+      }
+      ok((await page.locator('#case-paper').innerText()).includes('本番サイズの長文'), '午後演習の結果: 同じ分野の長文をまだ解いていなければ、案内する');
+      await page.click('#case-paper');
+      ok(await hashOf(page) === '#practice/paper/paper-db1', '午後演習の結果: 案内から、同じ分野の長文が開く', await hashOf(page));
+      // 狭いスマホでも、11問の問題文と設問がはみ出さない
+      const over = [];
+      for (const w of [360, 320]) {
+        await page.setViewportSize({ width: w, height: 700 });
+        for (const id of await page.evaluate(() => AP.papers.map((p) => p.id))) {
+          await page.evaluate((x) => { Paper.start(x, true); }, id);
+          const a = await overflow(page);
+          await page.evaluate(() => document.querySelector('#paper-sides [data-side="sheet"]').click());
+          const b = await overflow(page);
+          if (a > 0 || b > 0) over.push([w, id, a, b]);
+        }
+      }
+      ok(over.length === 0, '長文(スマホ 360・320px): 11問とも、問題文も設問も横にはみ出さない', over);
+      await ctx.close();
+    }
+
+    // ---- PC: 左に問題文を固定し、右に設問を並べる ----
+    {
+      const { ctx, page } = await newPage(browser, { width: 1440, height: 900 }, seeded(Date.now()), errors, 'paper-pc');
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      watch(page);
+      await page.evaluate(() => { App.navigate('practice'); Paper.start('paper-sm1'); });
+      const lay = () => page.evaluate(() => {
+        const t = document.getElementById('paper-text').getBoundingClientRect(), h = document.getElementById('paper-sheet').getBoundingClientRect();
+        return { side: t.right <= h.left && t.width > 400 && h.width > 400, sides: document.getElementById('paper-sides').offsetHeight, fits: t.top >= 0 && t.bottom <= innerHeight, ty: document.getElementById('paper-text').scrollTop, wy: scrollY };
+      });
+      await page.evaluate(() => window.scrollTo(0, 900));
+      const l0 = await lay();
+      ok(l0.side && l0.sides === 0 && l0.fits && l0.wy === 900 && await overflow(page) <= 0, '長文(PC): 左に問題文、右に設問を並べ、設問を読み進めても問題文は画面に残る', l0);
+      await page.locator('#paper-sheet .pq-jump[data-to="①"]').first().evaluate((b) => b.click());
+      const l1 = await lay();
+      ok(l1.ty > 0 && l1.wy === l0.wy && l1.fits, '長文(PC): 設問の「下線①」を押すと、左の問題文だけが動く', [l0, l1]);
+      await page.locator('#paper-end').evaluate((b) => window.scrollBy(0, b.getBoundingClientRect().bottom - innerHeight + 120));
+      ok((await lay()).fits, '長文(PC): 最後の設問まで進んでも、問題文は画面に残る', await lay());
+      await fillIn(page, 'paper-sm1');
+      await page.click('#paper-end');
+      await page.evaluate(() => document.querySelectorAll('.grade-btn.ok').forEach((b) => document.querySelector(`.grade-btn.ok[data-key="${b.dataset.key}"]`).click()));
+      ok((await page.locator('.pq-sum').innerText()).replace(/\s+/g, ' ').startsWith('20 / 20点(100%)'), '長文(PC): 正解と解答例をすべて入れると、満点になる', await page.locator('.pq-sum').innerText());
+      await page.locator('#paper-sheet .pq-evbtn').last().click();
+      const l2 = await page.evaluate(() => { const r = document.querySelector('#paper-text .pq-ev').getBoundingClientRect(), t = document.getElementById('paper-text').getBoundingClientRect(); return r.top >= t.top && r.top < t.bottom - 40 && document.getElementById('paper-sheet').offsetHeight > 0; });
+      ok(l2, '長文(PC): 解説を出したまま、左に根拠の文を見せる');
+      // 満点の答案を、11問すべてで確かめる
+      const pts = await page.evaluate(async () => {
+        const out = [];
+        for (const p of AP.papers) {
+          Paper.start(p.id, true);
+          Paper.slots(p).forEach((x) => {
+            const box = document.getElementById(`pq-${x.key}`);
+            if (x.type === 'choice' && !box) document.querySelector(`#paper-sheet .choice[data-key="${x.key}"][data-pick="${x.it.answer}"]`).click();
+            else { box.value = x.type === 'choice' ? String(x.it.answer) : x.type === 'write' ? x.it.model : x.type === 'num' ? String(x.it.num) : x.it.accept[x.it.accept.length - 1]; box.dispatchEvent(new Event('input', { bubbles: true })); }
+          });
+          document.getElementById('paper-end').click();
+          for (let b; (b = document.querySelector('.pq-res.is-todo .grade-btn.ok'));) b.click();
+          out.push(`${p.id} ${document.querySelector('.pq-sum-score b').textContent} ${document.querySelectorAll('.form-check li.ng').length}`);
+        }
+        return out;
+      });
+      ok(pts.length === 11 && pts.every((x) => x.endsWith(' 20 0')), '長文(PC): 11問とも、正解と解答例を入れると20点満点で、答案の形の注意も出ない', pts);
+      await ctx.close();
+    }
+
+  });
+
+  // ---- V. 科目Bの模試(問1 + 選んだ4問・150分)と、計画とのつながり ----
+  await section('V', async () => {
+    {
+      const T1 = new Date('2027-02-27T09:00:00'); // 土曜。科目B(3/6)の1週間前
+      const st = seeded(T1.getTime());
+      Object.assign(st.prefs, { examDate: '2027-02-06', examBDate: '2027-03-06', planStart: '2026-12-01', pmFields: FIELDS });
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, st, errors, 'mock-b');
+      await page.clock.install({ time: T1 });
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      const dialog = watch(page);
+      const run = (ms) => pass(page, ms);
+      const rows = () => page.locator('.task-row').evaluateAll((r) => r.map((x) => x.dataset.act));
+      const r0 = await rows();
+      ok(r0.includes('mockb') && !r0.includes('case') && !r0.includes('paper') && (await page.locator('.task-row[data-act="mockb"]').innerText()).includes('5問・150分'), '計画: 科目Bの前の、時間の取れる日に「科目Bの模試」を出す(その日は、ほかの科目Bの問題を出さない)', r0);
+      await page.click('.task-row[data-act="mockb"]');
+      const top = await page.evaluate(() => document.getElementById('exam-b').getBoundingClientRect().top);
+      ok(await hashOf(page) === '#exam' && top >= 0 && top < 200, '計画: 押すと、模試タブの「科目Bの模試」へ', [await hashOf(page), top]);
+      const chips = () => page.locator('#exam-b-mock .chip.is-active').evaluateAll((c) => c.map((x) => x.dataset.mfield).join());
+      const c0 = await chips();
+      await page.click('[data-mfield="nw"]');
+      const off = [await chips(), await page.locator('#pq-mock-start').isDisabled(), await page.locator('.pq-pick-lead').innerText()];
+      await page.click('[data-mfield="audit"]');
+      const c1 = await chips();
+      await page.click('[data-mfield="algo"]');
+      const c2 = await chips();
+      ok(c0 === 'nw,db,pm,sm' && off[0] === 'db,pm,sm' && off[1] && off[2].includes('あと1分野') && c1.split(',').length === 4 && c1.includes('audit') && c2.split(',').length === 4 && c2.includes('algo'),
+        '科目Bの模試: 選んだ4分野で始められ、その場で選び直せる(4つそろうまで始められない)', [c0, off, c1, c2]);
+      await page.evaluate(() => { Plan.setPmChosen(['db', 'nw', 'pm', 'st']); Plan.setPmChosen(['db', 'nw', 'pm', 'sm']); App.navigate('exam'); });
+      // 計画で選んだ分野に戻す(選び直した分は、分野の選択を変えると使わない)
+      await page.evaluate(() => { Plan.setPmChosen(['arch', 'nw', 'db', 'pm']); App.navigate('exam'); });
+      ok(await chips() === 'arch,nw,db,pm', '科目Bの模試: 「科目Bで解く分野」を変えると、模試の分野もそろう', await chips());
+      await page.evaluate(() => { Plan.setPmChosen(['nw', 'db', 'pm', 'sm']); App.navigate('exam'); });
+      await page.clock.pauseAt(new Date('2027-02-27T09:10:00'));
+      await page.click('#pq-mock-start');
+      const tabs = () => page.locator('.pq-tabs button').allInnerTexts().then((t) => t.map((x) => x.replace(/\s+/g, ' ')).join('|'));
+      ok(await hashOf(page) === '#exam/b' && await tabs() === '問1 0/13|問5 0/13|問6 0/13|問9 0/13|問10 0/11' && await clockText(page) === '残り 150:00', '科目Bの模試: 問1と選んだ4問が並び、150分から数える', [await hashOf(page), await tabs(), await clockText(page)]);
+      // 1問目を解き、「次は 問5 へ」で進む
+      await fillIn(page, 'paper-sec1');
+      await page.click('#paper-sides [data-side="sheet"]');
+      const btns = await page.locator('.pq-end .btn').evaluateAll((b) => b.map((x) => `${x.textContent} ${x.classList.contains('btn-primary')}`));
+      ok(btns.join('|') === '試験を終えて採点する false|次は 問5 へ → true', '科目Bの模試: 設問の終わりで、次の問題へ進むボタンを目立たせる', btns);
+      await page.click('.pq-end [data-no]');
+      ok((await tabs()).startsWith('問1 13/13|問5 0/13') && (await page.locator('.pq-title').innerText()).includes('支店のネットワーク') && await page.evaluate(() => scrollY) === 0, '科目Bの模試: 次の問題の先頭から始まり、タブに答えた数を出す', await tabs());
+      // ほかの端末からの同期が届いても、解いている問題は消えない
+      await fillIn(page, 'paper-nw1', { skip: ['3-1-0'] });
+      await page.evaluate(() => App.refresh());
+      ok(await page.locator('#paper').count() === 1 && await page.inputValue('#pq-1-1-0') === '126', '科目Bの模試: 解いている間に同期が届いても、画面はそのまま');
+      // 100分で離れて、続きから
+      await run(100 * 60 * 1000);
+      await page.click('#main-nav [data-nav="home"]');
+      const half = await page.locator('#resume-box').innerText(), r1 = await rows();
+      await run(30 * 60 * 1000);
+      ok(half.includes('科目Bの模試') && half.includes('63か所中 25か所まで解答') && half.includes('残り 約50分') && r1.includes('mockb') && (await page.locator('.task-row[data-act="mockb"]').innerText()).includes('続き'), '科目Bの模試: 途中で離れると、ホームと今日のメニューから続きを始められる', [half, r1]);
+      dialog.yes = false;
+      await page.click('[data-resume-drop="mock"]');
+      const kept = await page.locator('[data-resume="mock"]').count();
+      dialog.yes = true;
+      ok(kept === 1 && dialog.seen.length === 1, '科目Bの模試: ホームの×は、確かめてから消す', dialog.seen);
+      await page.click('.task-row[data-act="mockb"]');
+      ok(await clockText(page) === '残り 50:00' && (await tabs()).startsWith('問1 13/13|問5 12/13') && (await page.locator('.pq-title').innerText()).includes('支店のネットワーク'), '科目Bの模試: 続きは、見ていた問題と残り時間から', [await clockText(page), await tabs()]);
+      // 150分で打ち切って採点へ
+      await run(51 * 60 * 1000);
+      await page.waitForSelector('.pq-sum');
+      const sum = () => page.locator('.pq-sum').innerText().then((t) => t.replace(/\s+/g, ' '));
+      ok((await sum()).includes('150分がたったので、ここまでの解答で採点しています') && await page.locator('#paper-end').count() === 0 && await tabs() === '問1 未採点 6|問5 未採点 3|問6 0点|問9 0点|問10 0点', '科目Bの模試: 150分たつと、そこまでの解答で採点に進む', [await sum(), await tabs()]);
+      const gradeAll = () => page.evaluate(() => { for (let b; (b = document.querySelector('.pq-res.is-todo .grade-btn.ok'));) b.click(); });
+      await gradeAll();
+      const nx = await page.locator('.pq-end').innerText();
+      await page.click('.pq-end [data-no]');
+      await gradeAll();
+      const got = await page.evaluate(() => ({ pref: Store.pref('pmMock', null), hist: Store.history()[0], act: Store.actsToday().paper, best: ['sec1', 'nw1', 'db1', 'pm1', 'sm1'].map((x) => Store.caseState(`paper-${x}`).best).join() }));
+      ok(nx.includes('次は 問5 の採点へ') && (await sum()).includes('37 / 100点(37%)') && (await sum()).includes('かかった時間 150分'), '科目Bの模試: 記述を採点し終えると、100点満点の結果が出る', [nx, await sum()]);
+      ok(got.pref.score === 37 && got.pref.total === 100 && got.act === 5 && got.best === '100,85,0,0,0' && got.hist.kind === '科目Bの模試' && got.hist.label === '問1・問5・問6・問9・問10' && got.hist.pass === false, '科目Bの模試: 結果を学習の記録に残す(1問ごとの点数も)', got);
+      ok(await overflow(page) <= 0, '科目Bの模試(スマホ): 横にはみ出さない');
+      await page.reload();
+      await page.waitForSelector('.pq-sum');
+      ok((await sum()).includes('37 / 100点') && await hashOf(page) === '#exam/b', '科目Bの模試: 読み込み直しても、採点した答案のまま');
+      await page.click('#paper-menu');
+      const lastText = await page.locator('#exam-b-mock .exam-b-next').innerText();
+      ok(lastText.includes('前回の模試: 37点 / 100点(2/27)') && lastText.includes('答案と解説を見る') && (await page.locator('.pq-pick-note').innerText()).includes('5問は、解いたことのある問題'), '科目Bの模試: 模試タブに、前回の点数と答案へのリンクを出す', lastText);
+      await page.click('#pq-mock-resume');
+      ok((await sum()).includes('37 / 100点'), '科目Bの模試: 前回の答案と解説を、あとから見られる');
+      await page.click('#main-nav [data-nav="home"]');
+      ok(await page.locator('.task-row[data-act="mockb"].is-done').count() === 1 && await page.locator('#resume-box').count() === 0, '計画: 模試を終えた日は、完了の印が付く', await rows());
+      await page.clock.setFixedTime(new Date('2027-02-28T09:00:00'));
+      await page.evaluate(() => App.goHome());
+      const r2 = await rows();
+      ok(!r2.includes('mockb') && r2.includes('pmpast') && r2.includes('case'), '計画: 模試は1回だけすすめて、次の日からは過去問と午後演習に戻る', r2);
+      // ほかの端末(答案がない)では、点数だけを出す
+      await page.evaluate(() => { localStorage.removeItem('ap-paper-progress'); App.navigate('exam'); });
+      ok((await page.locator('#exam-b-mock .exam-b-next').innerText()).includes('37点') && await page.locator('#pq-mock-resume').count() === 0, '科目Bの模試: 答案のない端末では、前回の点数だけを出す');
+      await ctx.close();
+    }
   });
 
   // ---- G. Service Worker: 2回目からはバージョン付きのファイルをキャッシュから読み、オフラインでも開ける ----

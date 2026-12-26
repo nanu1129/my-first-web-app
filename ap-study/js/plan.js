@@ -152,14 +152,15 @@ const Plan = (() => {
     };
     const partsDone = AP.parts.filter((p) => cleared(Store.partExamState(p.id))).length;
     const nextPart = AP.parts.find((p) => partUnlocked(p) && !cleared(Store.partExamState(p.id))) || null;
-    const cases = AP.cases || [];
-    const casesDone = cases.filter((c) => cleared(Store.caseState(c.id))).length;
     const caseToday = nextCase() || lowestCase();
     // 午後の過去問: 最後に記録した日
     const pmRecs = Store.pmExams();
     const pmLast = pmRecs.length ? Math.max(...pmRecs.map((r) => r.at)) : 0;
     const pmToday = pmRecs.filter((r) => fmt(new Date(r.at)) === todayStr).length;
     const pmNextQ = pmNext();
+    // 科目Bの長文(このサイトの、本番サイズの問題): 次の1問と、最後に解いた日
+    const paperNext = papersLeft()[0] || null;
+    const paperLast = Math.max(0, ...(AP.papers || []).map((x) => (Store.caseState(x.id) || {}).at || 0));
     const qids = (AP.allQuestions || []).map((q) => q.qid);
     const dueCount = Store.srsDue(qids).length;
     const acts = Store.actsToday();
@@ -177,7 +178,7 @@ const Plan = (() => {
       { key: 'input', name: '基礎固め', desc: udemy ? 'Udemyの講義(§2〜13)と一問一答で全範囲を一周し、復習で定着させる' : '教材と一問一答で全ユニットを一周し、復習で定着させる', end: aEnd },
       { key: 'drill', name: '演習期', desc: udemy ? '過去問とUdemyの解説・新しいテーマの教材・弱点ドリルで解く力をつける' : '新しいテーマの教材・本番レベル演習・弱点ドリルで解く力をつける', end: bEnd },
       { key: 'final', name: '科目A 仕上げ', desc: udemy ? '残りの過去問で時間配分を固め、弱点と復習をゼロに近づける' : '模試で時間配分を固め、弱点と復習をゼロに近づける', end: exam },
-      { key: 'b', name: '科目B 対策', desc: '選んだ分野の午後の過去問と午後演習(長文・記述)に集中する', end: examB },
+      { key: 'b', name: '科目B 対策', desc: '選んだ分野の長文・午後の過去問・午後演習で、読み取りと記述に集中する', end: examB },
     ];
     const phaseIdx = stage !== 'A' ? 3 : (today >= bEnd ? 2 : (today >= aEnd ? 1 : 0));
     const phase = phases[phaseIdx];
@@ -214,9 +215,9 @@ const Plan = (() => {
     const diff = unitsDone - expectedUnits;
     const onTrack = diff > 0 ? 'ahead' : (diff >= -2 ? 'ontrack' : 'behind');
 
-    // 申込みの案内(申込開始の3週間前から締切まで)
+    // 申込みの案内(申込開始の3週間前から締切まで)。科目Aを受けたあとは、申込みが済んでいるので出さない
     let apply = null;
-    if (sched) {
+    if (sched && stage === 'A') {
       const from = parse(sched.apply[0]), to = parse(sched.apply[1]);
       if (today <= to) {
         apply = {
@@ -348,22 +349,36 @@ const Plan = (() => {
       // マナビットだけで学ぶ場合の演習期: 週に1回、40問の模試で、解く力と時間の感覚を確かめる
       add({ act: 'mock', label: '模擬試験(40問・75分)', sub: '週に1回。全分野から本番と同じ形式で出題。間違えた問題は教材で確認', done: !!acts.mock, mins: 90 });
     }
-    // 科目B: 演習期に入ったら解く分野を決め、週に1問は午後の過去問で記述に慣れておく。科目B期は毎日
+    // 科目B: 演習期に入ったら解く分野を決め、週に1問は本番の長さの問題を解いて、記述に慣れておく。科目B期は毎日。
+    // はじめは、採点と解説の付く「科目Bの長文」。選んだ分野を一通り解いたら、IPAの午後の過去問へ進む
+    const lastB = Store.pref('pmMock', null); // 最後に解いた「科目Bの模試」 { at, score, total }
+    const mockBToday = !!lastB && fmt(new Date(lastB.at)) === todayStr, mockBDone = !!lastB && lastB.at > exam.getTime();
+    const mockB = stage === 'B' && !acts.paper && !pmToday ? mockBTask(daysLeft, longDay, mockBDone) : null;
     if (stage === 'B' || (stage === 'A' && phaseIdx >= 1)) {
+      const often = stage === 'B' ? '' : '週に1問。';
       if (!pmChosen().length) {
         add({ act: 'pmfields', label: '科目Bで解く分野を決める', sub: '問1(情報セキュリティ)は必須。残り10分野から得意な4分野を選ぶ', mins: 5 });
-      } else if (pmToday || (pmNextQ && (stage === 'B' || Date.now() - pmLast >= 7 * DAY))) {
-        add(pmToday
-          ? { act: 'pmpast', label: '午後の過去問', sub: `今日 ${pmToday}問 解きました`, done: true }
-          : {
+      } else if (acts.paper || pmToday) {
+        if (mockBToday) add({ act: 'mockb', label: '科目Bの模試', sub: `今日 ${lastB.score}点(${lastB.total}点満点)。×と△のところは、答えの根拠を本文で確かめる`, done: true });
+        else if (acts.paper) add({ act: 'paper', label: '科目Bの長文', sub: `今日 ${acts.paper}問 解きました`, done: true });
+        if (pmToday) add({ act: 'pmpast', label: '午後の過去問', sub: `今日 ${pmToday}問 解きました`, done: true });
+      } else if (mockB) {
+        add(mockB);
+      } else if (stage === 'B' || Date.now() - Math.max(pmLast, paperLast) >= 7 * DAY) {
+        if (paperNext) {
+          const f = (AP.pmFields || []).find((x) => x.id === paperNext.fieldId);
+          add({ act: 'paper', id: paperNext.id, label: `科目Bの長文: ${paperNext.title}`, sub: `${often}問${f.no}(${f.name})を30分で解き、答えの根拠を本文で確かめる`, mins: 45 });
+        } else if (pmNextQ) {
+          add({
             act: 'pmpast', id: pmNextQ.key,
             label: `午後の過去問: ${pmNextQ.exam.name} 問${pmNextQ.field.no}(${pmNextQ.field.name})`,
-            sub: stage === 'B' ? '30分で解き、IPAの解答例で自己採点して記録する' : '週に1問。30分で解き、IPAの解答例で自己採点して記録する',
+            sub: `${often}30分で解き、IPAの解答例で自己採点して記録する`,
             mins: 40,
           });
+        }
       }
     }
-    if (stage === 'B' || (stage === 'A' && phaseIdx === 2)) {
+    if ((stage === 'B' && !mockB && !mockBToday) || (stage === 'A' && phaseIdx === 2)) {
       if (caseToday) add({ act: 'case', id: caseToday.id, label: `午後演習: ${caseToday.title}`, sub: '長文から根拠を拾い、記述は字数内でまとめる', done: !!acts.case, mins: 30 });
     }
     if (stage === 'B' && udemy && (!Order.watched()[24] || Order.sameDay(Order.watched()[24]))) {
@@ -386,10 +401,10 @@ const Plan = (() => {
     // 復習・用語カード(忘れる前に見直すもの)と、その時期の中心になる課題1つは、必ず「今日やること」に入れる
     if (budget != null) {
       const always = new Set(['apply', 'review', 'cards', 'pmfields']);
-      // 中心になる課題: 教材 → 過去問・模試 → 週1回の午後の過去問 → 演習・ドリル の順で、今日あるものを1つ
+      // 中心になる課題: 教材 → 過去問・模試 → 週1回の科目Bの問題 → 演習・ドリル の順で、今日あるものを1つ
       const mainOrder = stage === 'B'
-        ? ['pmpast', 'case', 'udemy', 'trace']
-        : ['unit', 'udemy', 'mock', 'pmpast', 'trend', 'part', 'weak', 'drill', 'case'];
+        ? ['mockb', 'paper', 'pmpast', 'case', 'udemy', 'trace']
+        : ['unit', 'udemy', 'mock', 'paper', 'pmpast', 'trend', 'part', 'weak', 'drill', 'case'];
       const main = mainOrder.map((a) => tasks.find((t) => t.act === a)).find(Boolean) || null;
       let used = 0;
       tasks.forEach((t) => { if (always.has(t.act) || t === main) { t.core = true; used += t.mins || 0; } });
@@ -512,6 +527,8 @@ const Plan = (() => {
       const partName = (id) => (AP.parts.find((x) => x.id === id) || { name: id }).name;
       const chosen = pmChosen().length > 0;
       let askedFields = false;
+      let longLeft = papersLeft().length; // 科目Bの長文: 演習期と仕上げの時期は、週に1問ずつ
+      const mockWeek = weekOf(new Date(examB.getTime() - 5 * DAY)); // 科目Bの模試は、試験の5日ほど前まで
       // 申込みは、受け付けが始まる週(始まっていれば今週)に1回だけ載せる
       const applyWeek = apply && !apply.done ? weekOf(today > apply.from ? today : apply.from) : null;
       return list.map((w) => {
@@ -549,11 +566,16 @@ const Plan = (() => {
             add2('final', '間違えた問題の解き直しと、今日の復習をゼロに。用語カード・公式集で総仕上げ');
           }
         }
+        if ((w.phases.has(1) || w.phases.has(2)) && !examWeekA && longLeft > 0) {
+          add2('b', '科目Bの長文を1問(30分)。採点のあと、答えの根拠を本文で確かめる');
+          longLeft -= 1;
+        }
         if (examWeekA) add2('exam', `科目A 受験(${jp(exam)})`);
         if (w.phases.has(3)) {
           if (!chosen && !askedFields) { add2('b', '科目Bで解く分野を決める(問1+4分野)'); askedFields = true; }
-          if (examWeekB) add2('b', '試験の数日前に、本番と同じ150分で5問(問1+4分野)を通して解く。前日は解答例の言い回しを見直すだけに');
-          else add2('b', '科目B: 問1(情報セキュリティ)と選んだ分野の午後演習を1日1題。記述は解答例の言い回しをまねて書き直す');
+          if (!examWeekB) add2('b', `科目B: 問1(情報セキュリティ)と選んだ分野の問題を1日1問(${longLeft > 0 ? '科目Bの長文 → IPAの過去問の順' : 'IPAの過去問'})と、午後演習を1題。記述は解答例の言い回しをまねて書き直す`);
+          if (w === mockWeek && !mockBDone) add2('b', '模試タブの「科目Bの模試」(5問・150分)を1回。1問30分の時間配分を、本番の前に確かめる');
+          if (examWeekB) add2('b', '前日は解答例の言い回しを見直すだけにして、早く寝る');
         }
         if (examWeekB) add2('exam', `科目B 受験(${jp(examB)})`);
         return { from: w.from, to: w.to, current: today >= w.from && today <= w.to, phases: [...w.phases].sort(), items: it };
@@ -566,7 +588,7 @@ const Plan = (() => {
       passed: stage === 'done',
       phases, phase, phaseIdx,
       unitsTotal, unitsDone, unitsRemaining, nextUnit, trend,
-      partsDone, casesDone, dueCount, review,
+      partsDone, dueCount, review, papersLeft: papersLeft().length, mockBDone,
       paceLabel, recommended, onTrack, diff, expectedUnits,
       tasks, nextTask, apply, jp, udemy, pace, budget, holiday,
     };
@@ -603,6 +625,18 @@ const Plan = (() => {
   function lowestCase() {
     const best = (c) => (Store.caseState(c.id) || {}).best || 0;
     return AP.cases.slice().sort((x, y) => best(x) - best(y))[0] || null;
+  }
+  // 科目Bの長文(1分野に1問)のうち、本番で解く分野(問1 + 選んだ分野)の、まだ解いていないもの。問題番号の順
+  function papersLeft() {
+    const mine = pmChosen().length ? pmTargets().map((f) => f.id) : null;
+    return (AP.papers || []).filter((x) => (!mine || mine.includes(x.fieldId)) && !Store.caseState(x.id));
+  }
+  // 科目Bの模試(問1+4問・150分): 科目Aのあと、試験の10日前から2日前までの、時間の取れる日に1回。途中のものがあれば、その続き
+  function mockBTask(daysLeft, longDay, taken) {
+    const half = Paper.partials().find((x) => x.id === 'mock');
+    if (half) return { act: 'mockb', label: '科目Bの模試の続き', sub: `中断したところから再開(${half.sub})`, mins: Math.max(10, half.left) };
+    if (!longDay || daysLeft > 10 || daysLeft < 2 || pmChosen().length < 4 || taken) return null;
+    return { act: 'mockb', label: '科目Bの模試(5問・150分)', sub: '本番の前に1回。問1と選んだ4問を続けて解き、1問30分の時間配分を体で覚える', mins: 180 };
   }
   // 新しい試験から順に、1回分(問1 + 選んだ分野)を通して解いていく
   function pmNext() {

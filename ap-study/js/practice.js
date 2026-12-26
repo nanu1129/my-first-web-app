@@ -9,9 +9,7 @@ const Practice = (() => {
       const s = Store.caseState(c.id);
       return s && s.cleared;
     }).length;
-    // 題数は収録している演習から数える(演習を足しても説明が古くならないように)
-    const nSec = AP.cases.filter((c) => c.fieldId === 'sec').length;
-    const nFields = new Set(AP.cases.map((c) => c.fieldId).filter((f) => f !== 'sec')).size;
+    const clearedPapers = AP.papers.filter((x) => (Store.caseState(x.id) || {}).cleared).length;
 
     $view().innerHTML = `
       <h2 class="view-title">実践トレーニング</h2>
@@ -29,8 +27,8 @@ const Practice = (() => {
         </button>
         <button class="practice-card" data-go="afternoon">
           <span class="pc-title">午後演習(科目B形式)</span>
-          <span class="pc-desc">科目B(旧午後)と同じ形式の長文シナリオを読み、選択式と記述式の設問に答える演習。必須のセキュリティ${nSec}題と、選択する${nFields}分野をあわせて計${AP.cases.length}題。</span>
-          <span class="pc-cta">${clearedCases} / ${AP.cases.length} 題クリア →</span>
+          <span class="pc-desc">科目B(旧午後)と同じように、文章を読んで選択式と記述式の設問に答えます。短い文章で解き方をつかむ演習${AP.cases.length}題と、本番に近い長さの「科目Bの長文」${AP.papers.length}問。どちらも全11分野。</span>
+          <span class="pc-cta">演習 ${clearedCases} / ${AP.cases.length} 題 ・ 長文 ${clearedPapers} / ${AP.papers.length} 問クリア →</span>
         </button>
       </div>`;
 
