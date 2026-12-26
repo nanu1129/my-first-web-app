@@ -140,7 +140,7 @@ const Stats = (() => {
       : all >= 60 ? `平均は目安の60%を超えています。${weakest && weakest.avg < 60 ? `「${weakest.f.name}」が弱めなので、重点的に。` : 'この調子で、記述の書き方を固めていきましょう。'}`
         : `目安の60%まであと${60 - all}ポイント。${weakest ? `まずは「${weakest.f.name}」から、解答例の書き方をまねて書き直してみましょう。` : ''}`;
     return `
-      <div class="panel" id="pm-panel">
+      <div class="panel is-wide" id="pm-panel">
         <h3>科目B(午後)の長文と過去問</h3>
         <p class="panel-note">このサイトの「科目Bの長文」と、IPAの午後の過去問の得点率を、分野別に平均しています(問1と、選んだ分野)。${chosen.length ? '' : '解く分野がまだ決まっていません。'}</p>
         <div class="acc-bars pm-bars">${rows}</div>
@@ -167,7 +167,7 @@ const Stats = (() => {
       mode: 'practice',
       passRate: 0.6,
       backLabel: '成績へ戻る',
-      onBack: () => App.navigate('stats'),
+      onBack: () => App.navigate('stats', 'review'),
       resultNote: (r) => (r.pass
         ? '正解できた問題は復習リストから消えました。'
         : unit ? '教材の該当する節を読み直してから、もう一度解いてみましょう。' : 'まだ苦手が残っています。解説を読んでもう一周しましょう。'),
@@ -175,8 +175,39 @@ const Stats = (() => {
     };
   });
 
-  function render() {
-    Nav.at('stats', '成績');
+  // ---------- 画面: 4つのタブに分けて、見たいものへすぐ着けるようにする ----------
+  const TABS = [['power', '実力'], ['past', '過去問'], ['review', '復習'], ['log', '記録']];
+  let tab = 'power';
+
+  // 間違えたままの問題
+  function wrongQuestions() {
+    const wrong = new Set(Store.wrongIds());
+    return (AP.allQuestions || AP.questions).filter((q) => wrong.has(q.qid));
+  }
+
+  // name を省くと、いま開いているタブを描き直す(同期で記録が変わったときなど)
+  function render(name) {
+    if (name) tab = TABS.some(([id]) => id === name) ? name : 'power';
+    const label = TABS.find(([id]) => id === tab)[1];
+    Nav.at(tab === 'power' ? 'stats' : `stats/${tab}`, tab === 'power' ? '成績' : `成績: ${label}`);
+    const badge = { past: PastNote.summary().redo.left, review: wrongQuestions().length };
+    const [html, bind] = { power, past, review, log }[tab]();
+    $view().innerHTML = `
+      <h2 class="view-title">成績</h2>
+      <div class="memo-tabs st-tabs" role="tablist" aria-label="成績の種類">${TABS.map(([id, text]) => `
+        <button class="memo-tab ${id === tab ? 'is-active' : ''}" role="tab" data-tab="${id}" aria-selected="${id === tab}">${text}${badge[id] ? `<small aria-label="残り${badge[id]}問">${badge[id]}</small>` : ''}</button>`).join('')}
+      </div>
+      ${html}`;
+    $view().querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+      render(b.dataset.tab);
+      $view().querySelector('[data-tab].is-active').focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }));
+    bind();
+  }
+
+  // 実力: 集計・合格予測・分野別の正答率・ユニットごとの定着度
+  function power() {
     const answers = Store.answerStats();
     const totals = Object.values(answers).reduce(
       (acc, a) => ({ c: acc.c + a.correct, t: acc.t + a.total }), { c: 0, t: 0 });
@@ -194,22 +225,9 @@ const Stats = (() => {
       .filter((x) => x && x.rate < 0.6)
       .sort((a, b) => a.rate - b.rate)[0];
 
-    const history = Store.history();
-    const wrongIds = Store.wrongIds();
-    const wrongSet = new Set(wrongIds);
-    const wrongQs = (AP.allQuestions || AP.questions).filter((q) => wrongSet.has(q.qid));
-    // 間違えたままの一問一答が多いユニット(教材に戻って見直す目安)
-    const weakUnits = AP.lessons.flatMap((l) => l.units)
-      .map((u) => ({ u, w: u.checks.filter((c) => wrongSet.has(c.qid)) }))
-      .filter((x) => x.w.length)
-      .sort((a, b) => b.w.length - a.w.length || b.w.length / b.u.checks.length - a.w.length / a.u.checks.length)
-      .slice(0, 5);
     const fc = forecast(answers);
-
-    $view().innerHTML = `
-      <h2 class="view-title">成績</h2>
-      <p class="view-lead">これまでの解答をもとに、分野別の正答率と学習履歴を表示します(同期を設定すると全端末の合計になります)。</p>
-
+    return [`
+      <div class="st-col">
       <div class="stat-tiles">
         <div class="stat-tile"><p class="st-label">総解答数</p><p class="st-value">${totals.t}<small> 問</small></p></div>
         <div class="stat-tile"><p class="st-label">総合正答率</p><p class="st-value">${totals.t ? rate + '%' : '—'}</p></div>
@@ -217,8 +235,8 @@ const Stats = (() => {
         <div class="stat-tile"><p class="st-label">午後演習のクリア</p><p class="st-value">${clearedOf(AP.cases)}<small> / ${AP.cases.length}題</small></p><p class="st-sub">科目Bの長文 ${clearedOf(AP.papers)}/${AP.papers.length}</p></div>
       </div>
 
-      <div class="panel is-wide">
-        <h3>合格予測(科目A・旧午前のシミュレーション)</h3>
+      <div class="panel">
+        <h3>合格予測(科目A)</h3>
         <p class="panel-note">これまでの分野別正答率と、本サイトの出題カバー範囲をもとにした「いま本番の科目Aを受けたら」の推定です。学習の目安としてどうぞ。${trends.length ? '「新しいテーマ」を終えると、カバー範囲が広がった分だけ上がります。' : ''}</p>
         <div class="forecast-row">
           <p class="forecast-score">${fc.score}<small> 点 / 100</small></p>
@@ -227,7 +245,7 @@ const Stats = (() => {
               <div class="meter-fill ${fc.score >= 60 ? 'is-pass' : ''}" style="width:${Math.min(100, fc.score)}%"></div>
               <div class="meter-mark" style="left:60%"><span>合格ライン 60</span></div>
             </div>
-            <p class="forecast-comment">${pastSummary() ? 'この点数は、サイトで解いた問題の正答率からの推定です。下の「本物の過去問」の結果のほうを優先して判断しよう。' : forecastComment(fc.score, totals.t)}</p>
+            <p class="forecast-comment">${pastSummary() ? 'この点数は、サイトで解いた問題の正答率からの推定です。「過去問」タブの結果のほうを優先して判断しよう。' : forecastComment(fc.score, totals.t)}</p>
           </div>
         </div>
         ${(() => {
@@ -235,25 +253,13 @@ const Stats = (() => {
           return ps ? `<p class="forecast-real"><span class="pill ${ps.avg >= 60 ? 'pill-ok' : 'pill-ng'}">本物の過去問</span>
             直近${ps.recent.length}回の平均 <b>${ps.avg}点</b>。こちらのほうが実力に近い目安です。</p>` : '';
         })()}
-        <div class="forecast-parts">
-          ${fc.parts.map((x) => `
-            <div class="fp-row">
-              <span class="fp-name">${esc(x.part.name)}</span>
-              <span class="fp-num">${x.expected.toFixed(1)} / ${x.n}問</span>
-              <span class="fp-note">${x.samples < 5 ? 'データ少' : `実測 ${Math.round((x.acc) * 100)}%`}</span>
-            </div>`).join('')}
-        </div>
+      </div>
       </div>
 
-      ${pastPanel()}
-      ${pmPanel()}
-
-      ${calendarPanel()}
-
       <div class="panel">
-        <h3>分野別正答率</h3>
-        <p class="panel-note">一問一答・本番レベル演習・模擬試験など、すべての解答の累積です。</p>
-        ${totals.t ? accuracyBars(answers) : '<p class="chart-empty">まだ解答がありません。ホームの学習マップから始めましょう。</p>'}
+        <h3>分野別の正答率</h3>
+        <p class="panel-note">一問一答・演習・模試など、すべての解答の累積です。「予想」は、いま本番を受けたら、その分野で何問正解できそうかの目安です(まだ少ししか解いていない分野は、低めに見積もります)。</p>
+        ${totals.t ? accuracyBars(answers, '未学習', fc) : '<p class="chart-empty">まだ解答がありません。ホームの学習マップから始めましょう。</p>'}
         ${weak ? `
           <div class="weak-callout">
             <span><span class="pill pill-ng">弱点</span> <b>${esc(weak.part.name)}</b> が苦手みたい(正答率 ${Math.round(weak.rate * 100)}%)。間違えた問題や定着が浅い問題を集中的に解こう。</span>
@@ -261,86 +267,7 @@ const Stats = (() => {
           </div>` : ''}
       </div>
 
-      <div class="panel">
-        <h3>間違えた問題の復習</h3>
-        <p class="panel-note">一問一答・本番レベル演習・模擬試験で間違えた問題は自動でここに溜まります。正解し直すとリストから消えます。</p>
-        ${wrongQs.length ? `
-          <div class="weak-callout" style="background:var(--accent-soft)">
-            <span><span class="pill pill-accent">復習</span> 復習待ちの問題が <b style="color:var(--accent)">${wrongQs.length}問</b> あります。</span>
-            <button class="btn btn-primary" id="review-start">復習を始める</button>
-          </div>
-          ${weakUnits.length ? `
-          <div class="weak-units">
-            <p class="wu-title">間違えたままの問題が多いユニット</p>
-            ${weakUnits.map(({ u, w }) => `
-              <div class="wu-row">
-                <span class="wu-name">${esc(u.title)}<small>一問一答 ${w.length} / ${u.checks.length}問</small></span>
-                <button class="btn-mini ghost" data-wu-lesson="${u.id}">教材</button>
-                <button class="btn-mini" data-wu-retry="${u.id}">解き直す</button>
-              </div>`).join('')}
-          </div>` : ''}` : '<p class="chart-empty">復習待ちの問題はありません。間違えた問題があるとここに表示されます。</p>'}
-      </div>
-
-      ${(() => {
-        const rc = Store.reasonCounts();
-        const total = (rc.careless || 0) + (rc.knowledge || 0) + (rc.guess || 0);
-        if (!total) return '';
-        const labels = { careless: 'ケアレスミス', knowledge: '知識不足', guess: 'あてずっぽう' };
-        const advice = {
-          careless: '問題文を落ち着いて読み直す習慣を。特に「正しくないものはどれか」に注意。',
-          knowledge: '該当分野の教材に戻るのが近道。あわせて間隔反復で定着を。',
-          guess: '消去法で選択肢を2つまで絞る練習を。用語カードも効果的。',
-        };
-        const top = ['careless', 'knowledge', 'guess'].sort((a, b) => (rc[b] || 0) - (rc[a] || 0))[0];
-        return `
-          <div class="panel">
-            <h3>間違いの内訳</h3>
-            <p class="panel-note">一問一答・本番レベル演習で「なぜ間違えたか」を記録した集計です。傾向に合った対策を。</p>
-            <div class="reason-stats">
-              ${['careless', 'knowledge', 'guess'].map((k) => {
-                const pct = Math.round(((rc[k] || 0) / total) * 100);
-                return `<div class="rs-row">
-                  <span class="rs-name">${labels[k]}</span>
-                  <span class="rs-bar"><span class="rs-fill" style="width:${pct}%"></span></span>
-                  <span class="rs-num">${rc[k] || 0}件 (${pct}%)</span>
-                </div>`;
-              }).join('')}
-            </div>
-            <p class="rs-advice"><span class="pill pill-accent">アドバイス</span> ${advice[top]}</p>
-          </div>`;
-      })()}
-
-      <div class="panel">
-        <h3>学習履歴</h3>
-        <p class="panel-note">直近${Math.min(history.length, 10)}件</p>
-        ${history.length ? `
-          <div class="history-list">
-            ${history.slice(0, 10).map((h) => `
-              <${Store.mock(h.at) ? `button data-mock="${h.at}"` : 'div'} class="history-item">
-                <span class="hi-kind">${esc(h.kind)}</span>
-                <span class="hi-label">${esc(h.label)}</span>
-                <span class="hi-score ${h.pass ? 'pass' : 'fail'}">${h.score}/${h.total}</span>
-                <span class="hi-date">${fmtDate(h.at)}${Store.mock(h.at) ? ' 見直す →' : ''}</span>
-              </${Store.mock(h.at) ? 'button' : 'div'}>`).join('')}
-          </div>` : '<p class="chart-empty">まだ履歴がありません。</p>'}
-      </div>
-
-      <div class="panel">
-        <h3>データのバックアップ</h3>
-        <p class="panel-note">学習データをファイルに書き出して保管したり、別の端末で読み込んだりできます。
-          読み込みは今のデータを消さずに<b>統合</b>します(クリア状況や解答数は二重に数えられません)。</p>
-        <div class="btn-row">
-          <button class="btn btn-ghost" id="backup-export">ファイルに書き出す</button>
-          <button class="btn btn-ghost" id="backup-import">ファイルから読み込む</button>
-          <input type="file" id="backup-file" accept="application/json,.json,text/plain,.txt" hidden>
-        </div>
-        <p class="backup-msg" id="backup-msg" role="status"></p>
-      </div>
-
-      <div class="danger-zone">
-        <button id="reset-all">学習データをすべてリセットする</button>
-      </div>`;
-
+      ${Mastery.panel()}`, () => {
     const weakBtn = document.getElementById('weak-review');
     if (weakBtn) {
       weakBtn.addEventListener('click', () => {
@@ -348,12 +275,13 @@ const Stats = (() => {
         Coach.drillOrStudy(partId, () => App.navigate('stats'));
       });
     }
-    const reviewBtn = document.getElementById('review-start');
-    if (reviewBtn) reviewBtn.addEventListener('click', () => Quiz.open('wrong'));
-    $view().querySelectorAll('[data-mock]').forEach((b) => b.addEventListener('click', () => MockLog.open(Number(b.dataset.mock))));
-    // ユニットごとの見直し: 教材へ / そのユニットの間違えた問題だけを解き直す
-    $view().querySelectorAll('[data-wu-lesson]').forEach((b) => b.addEventListener('click', () => Course.openLesson(b.dataset.wuLesson)));
-    $view().querySelectorAll('[data-wu-retry]').forEach((b) => b.addEventListener('click', () => Quiz.open('wrong', b.dataset.wuRetry)));
+      Mastery.bind($view());
+    }];
+  }
+
+  // 過去問: 科目A(80問)の記録と間違い直し、科目Bの分野別の平均
+  function past() {
+    return [`${pastPanel()}${pmPanel()}`, () => {
     const pmOpen = document.getElementById('pm-open');
     if (pmOpen) pmOpen.addEventListener('click', () => {
       App.navigate('practice');
@@ -377,6 +305,118 @@ const Stats = (() => {
     PastNote.bindLessons($view());
     if (noteOpen) noteOpen.addEventListener('click', () => PastNote.open());
     $view().querySelectorAll('[data-note]').forEach((b) => b.addEventListener('click', () => PastNote.open(b.dataset.note)));
+    }];
+  }
+
+  // 復習: 期限の来た問題・間違えたままの問題・間違え方の傾向
+  function review() {
+    const wrongQs = wrongQuestions();
+    const wrongSet = new Set(wrongQs.map((q) => q.qid));
+    // 間違えたままの一問一答が多いユニット(教材に戻って見直す目安)
+    const weakUnits = AP.lessons.flatMap((l) => l.units)
+      .map((u) => ({ u, w: u.checks.filter((c) => wrongSet.has(c.qid)) }))
+      .filter((x) => x.w.length)
+      .sort((a, b) => b.w.length - a.w.length || b.w.length / b.u.checks.length - a.w.length / a.u.checks.length)
+      .slice(0, 5);
+    const due = Plan.compute().review.due;
+    const reasons = reasonPanel();
+    return [`
+      ${due ? `<div class="panel is-wide st-due">
+        <p><b>今日の復習</b>忘れかけの問題が <b class="st-num">${due}問</b> あります。1日の分をまとめて出します。</p>
+        <button class="btn btn-primary" id="due-start">今日の復習を始める</button>
+      </div>` : ''}
+      <div class="panel ${reasons ? '' : 'is-wide'}">
+        <h3>間違えた問題の復習</h3>
+        <p class="panel-note">一問一答・本番レベル演習・模擬試験で間違えた問題は自動でここに溜まります。正解し直すとリストから消えます。</p>
+        ${wrongQs.length ? `
+          <div class="weak-callout" style="background:var(--accent-soft)">
+            <span><span class="pill pill-accent">復習</span> 復習待ちの問題が <b style="color:var(--accent)">${wrongQs.length}問</b> あります。</span>
+            <button class="btn btn-primary" id="review-start">復習を始める</button>
+          </div>
+          ${weakUnits.length ? `
+          <div class="weak-units">
+            <p class="wu-title">間違えたままの問題が多いユニット</p>
+            ${weakUnits.map(({ u, w }) => `
+              <div class="wu-row">
+                <span class="wu-name">${esc(u.title)}<small>一問一答 ${w.length} / ${u.checks.length}問</small></span>
+                <button class="btn-mini ghost" data-wu-lesson="${u.id}">教材</button>
+                <button class="btn-mini" data-wu-retry="${u.id}">解き直す</button>
+              </div>`).join('')}
+          </div>` : ''}` : '<p class="chart-empty">復習待ちの問題はありません。間違えた問題があるとここに表示されます。</p>'}
+      </div>
+      ${reasons}`, () => {
+      const dueBtn = document.getElementById('due-start');
+      if (dueBtn) dueBtn.addEventListener('click', () => Coach.startReview(() => App.navigate('stats', 'review')));
+    const reviewBtn = document.getElementById('review-start');
+    if (reviewBtn) reviewBtn.addEventListener('click', () => Quiz.open('wrong'));
+    // ユニットごとの見直し: 教材へ / そのユニットの間違えた問題だけを解き直す
+    $view().querySelectorAll('[data-wu-lesson]').forEach((b) => b.addEventListener('click', () => Course.openLesson(b.dataset.wuLesson)));
+    $view().querySelectorAll('[data-wu-retry]').forEach((b) => b.addEventListener('click', () => Quiz.open('wrong', b.dataset.wuRetry)));
+    }];
+  }
+  function reasonPanel() {
+    const rc = Store.reasonCounts();
+    const total = (rc.careless || 0) + (rc.knowledge || 0) + (rc.guess || 0);
+    if (!total) return '';
+    const labels = { careless: 'ケアレスミス', knowledge: '知識不足', guess: 'あてずっぽう' };
+    const advice = {
+      careless: '問題文を落ち着いて読み直す習慣を。特に「正しくないものはどれか」に注意。',
+      knowledge: '該当分野の教材に戻るのが近道。あわせて間隔反復で定着を。',
+      guess: '消去法で選択肢を2つまで絞る練習を。用語カードも効果的。',
+    };
+    const top = ['careless', 'knowledge', 'guess'].sort((a, b) => (rc[b] || 0) - (rc[a] || 0))[0];
+    return `
+      <div class="panel">
+        <h3>間違いの内訳</h3>
+        <p class="panel-note">一問一答・本番レベル演習で「なぜ間違えたか」を記録した集計です。傾向に合った対策を。</p>
+        <div class="reason-stats">
+          ${['careless', 'knowledge', 'guess'].map((k) => {
+            const pct = Math.round(((rc[k] || 0) / total) * 100);
+            return `<div class="rs-row">
+              <span class="rs-name">${labels[k]}</span>
+              <span class="rs-bar"><span class="rs-fill" style="width:${pct}%"></span></span>
+              <span class="rs-num">${rc[k] || 0}件 (${pct}%)</span>
+            </div>`;
+          }).join('')}
+        </div>
+        <p class="rs-advice"><span class="pill pill-accent">アドバイス</span> ${advice[top]}</p>
+      </div>`;
+  }
+
+  // 記録: カレンダー・履歴・バックアップ・リセット
+  function log() {
+    const history = Store.history();
+    return [`
+      ${calendarPanel()}
+      <div class="panel">
+        <h3>学習履歴</h3>
+        <p class="panel-note">直近${Math.min(history.length, 10)}件</p>
+        ${history.length ? `
+          <div class="history-list">
+            ${history.slice(0, 10).map((h) => `
+              <${Store.mock(h.at) ? `button data-mock="${h.at}"` : 'div'} class="history-item">
+                <span class="hi-kind">${esc(h.kind)}</span>
+                <span class="hi-label">${esc(h.label)}</span>
+                <span class="hi-score ${h.pass ? 'pass' : 'fail'}">${h.score}/${h.total}</span>
+                <span class="hi-date">${fmtDate(h.at)}${Store.mock(h.at) ? ' 見直す →' : ''}</span>
+              </${Store.mock(h.at) ? 'button' : 'div'}>`).join('')}
+          </div>` : '<p class="chart-empty">まだ履歴がありません。</p>'}
+      </div>
+      <div class="panel is-wide">
+        <h3>データのバックアップ</h3>
+        <p class="panel-note">学習データをファイルに書き出して保管したり、別の端末で読み込んだりできます。
+          読み込みは今のデータを消さずに<b>統合</b>します(クリア状況や解答数は二重に数えられません)。</p>
+        <div class="btn-row">
+          <button class="btn btn-ghost" id="backup-export">ファイルに書き出す</button>
+          <button class="btn btn-ghost" id="backup-import">ファイルから読み込む</button>
+          <input type="file" id="backup-file" accept="application/json,.json,text/plain,.txt" hidden>
+        </div>
+        <p class="backup-msg" id="backup-msg" role="status"></p>
+      </div>
+      <div class="danger-zone">
+        <button id="reset-all">学習データをすべてリセットする</button>
+      </div>`, () => {
+    $view().querySelectorAll('[data-mock]').forEach((b) => b.addEventListener('click', () => MockLog.open(Number(b.dataset.mock))));
     document.getElementById('backup-export').addEventListener('click', exportBackup);
     const fileInput = document.getElementById('backup-file');
     document.getElementById('backup-import').addEventListener('click', () => fileInput.click());
@@ -399,6 +439,7 @@ const Stats = (() => {
       else Store.resetAll();
       render();
     });
+    }];
   }
 
   function fmtDate(ts) {
@@ -406,18 +447,20 @@ const Stats = (() => {
     return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
+  const expect = (x) => `<span class="acc-expect">予想 ${x.expected.toFixed(1)} / ${x.n}問</span>`;
   // 分野別正答率の横棒(HTML。スマホでも文字が小さくならない)
-  // none: まだ解いていない分野に出す言葉
-  function accuracyBars(answers, none = '未学習') {
+  // none: まだ解いていない分野に出す言葉 / fc: 合格予測。渡すと「予想 7.7 / 18問」も出す
+  function accuracyBars(answers, none = '未学習', fc) {
     return `<div class="acc-bars" role="list">${AP.parts.map((p) => {
       const a = answers[p.id];
       const pct = a && a.total ? Math.round((a.correct / a.total) * 100) : null;
       const cls = pct === null ? '' : pct >= 80 ? 'is-good' : pct >= 60 ? '' : 'is-weak';
       return `
         <div class="acc-row" role="listitem">
-          <span class="acc-name">${esc(p.name)}</span>
+          <span class="acc-name">${Field.label(p.id)}</span>
           <span class="acc-bar"><span class="acc-fill ${cls}" style="width:${pct || 0}%"></span><span class="acc-pass" title="合格ライン60%"></span></span>
           <span class="acc-val">${pct === null ? `<span class="acc-none">${none}</span>` : `<b>${pct}%</b> <small>${a.correct}/${a.total}</small>`}</span>
+          ${fc ? expect(fc.parts.find((x) => x.part.id === p.id)) : ''}
         </div>`;
     }).join('')}</div>`;
   }
@@ -433,7 +476,7 @@ const Stats = (() => {
 
   function importBackup(file) {
     Backup.read(file).then(() => {
-      render();
+      render('log');
       backupMsg('読み込みました。今のデータと統合しています。', true);
     }).catch((e) => backupMsg(`読み込めませんでした: ${e.message}`, false));
   }

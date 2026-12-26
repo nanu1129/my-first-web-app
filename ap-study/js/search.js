@@ -202,7 +202,7 @@ const Search = (() => {
       </section>` : ''}
       ${group('lesson', '教材', '件', lessons, (x) => `
         <button class="search-hit" data-unit="${x.unit.id}" data-sec="${x.i}">
-          <span class="sh-where">${esc(partName(x.partId))} › ${esc(x.unit.title)}</span>
+          <span class="sh-where">${Field.label(x.partId)} › ${esc(x.unit.title)}</span>
           <span class="sh-head">${mark(x.sec.h, ws)}</span>
           <span class="sh-text">${excerpt(x.lines, ws)}</span>
         </button>`)}

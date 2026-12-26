@@ -215,6 +215,8 @@ function fakeCloud() {
   };
 }
 
+// 表示の設定で、画面の明るさを選ぶ('' は自動)
+const setTheme = async (page, v) => { await page.click('#theme-toggle'); await page.click(`[data-kind="theme"][data-v="${v}"]`); await page.click('#theme-toggle'); };
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 (async () => {
@@ -1177,6 +1179,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(m1.srcs.some((t) => t.startsWith('一問一答')) && m1.srcs.some((t) => t.startsWith('科目A')), '模試: 本番レベルの問題に、教材の一問一答も混ざる', m1.srcs.slice(0, 6));
     // 成績: 間違えたままの問題が多いユニット → そのユニットだけ解き直す
     await page.click('#main-nav [data-nav="stats"]');
+    await page.click('[data-tab="review"]');
     const wu = await page.locator('.wu-row').count();
     ok(wu > 0, '成績: 間違えたままの問題が多いユニットを表示', wu);
     if (wu) {
@@ -1285,11 +1288,13 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 
     // 本物の過去問の得点(成績の記録欄・Udemyのカード)
     await page.click('#main-nav [data-nav="stats"]');
+    await page.click('[data-tab="past"]');
     ok((await page.inputValue('#past-id')) === 'r07a', '過去問: まだ記録のない一番新しい回(令和7年秋)が選ばれている');
     ok(await page.locator('#pm-panel').count() === 0, '成績: 科目Bの欄は、分野を決めるか記録するまで出さない');
     await page.fill('#past-score', '52');
     await page.click('#past-form button[type="submit"]');
     ok(await page.locator('.past-row').count() === 1 && (await page.inputValue('#past-id')) === 'r07s', '過去問: 記録すると一覧に出て、次の回が選ばれる');
+    await page.click('[data-tab="power"]');
     ok((await page.locator('.forecast-real').innerText()).includes('65点'), '過去問: 合格予測に本物の過去問の結果(52/80問 → 100点満点で65点)が出る');
     await page.evaluate(() => App.goHome());
     await page.click('#udemy-progress summary');
@@ -1297,6 +1302,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await page.locator('input[data-past="r07s"]').dispatchEvent('change');
     ok(await page.evaluate(() => Store.pastExams().map((r) => `${r.id}:${r.score}`).join()) === 'r07a:52,r07s:46', '過去問: Udemyのカードからも得点を記録できる');
     await page.click('#main-nav [data-nav="stats"]');
+    await page.click('[data-tab="past"]');
     page.once('dialog', (d) => d.accept());
     await page.click('.past-del[data-del="r07a"]');
     ok(await page.locator('.past-row').count() === 1, '過去問: 記録を削除できる');
@@ -1338,15 +1344,18 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     // 成績: 科目B(午後)の過去問の分野別の平均
     await page.evaluate(() => { Plan.setPmChosen(['db', 'nw', 'pm', 'sm']); Store.setPmExam('r07a-1', 70); Store.setPmExam('r07a-5', 40); });
     await page.click('#main-nav [data-nav="stats"]');
+    await page.click('[data-tab="past"]');
     const pmText = (await page.locator('#pm-panel').innerText()).replace(/\s+/g, ' ');
     ok(pmText.includes('問1 情報セキュリティ') && pmText.includes('70%') && pmText.includes('全体の平均 55%') && pmText.includes('問10 サービスマネジメント'),
       '成績: 科目Bの過去問の分野別の平均を表示', pmText.slice(0, 200));
     // 科目Bの長文も、同じ欄にまとめる(問1は 70% と 90% の平均)
-    await page.evaluate(() => { Store.setCaseResult('paper-sec1', 90, true); App.navigate('stats'); });
+    await page.evaluate(() => { Store.setCaseResult('paper-sec1', 90, true); App.navigate('stats', 'past'); });
     const pmText2 = (await page.locator('#pm-panel').innerText()).replace(/\s+/g, ' ');
+    ok(await overflow(page) <= 0, '成績(科目Bの欄あり)で横はみ出しなし');
+    await page.click('[data-tab="power"]');
     ok(/問1 情報セキュリティ 80% 2問/.test(pmText2) && pmText2.includes('長文と過去問') && await page.locator('.stat-tile').nth(3).innerText().then((t) => t.includes('科目Bの長文 1/11')),
       '成績: 科目Bの長文の点数も、過去問と合わせて分野ごとに平均する', pmText2.slice(0, 200));
-    ok(await overflow(page) <= 0, '成績(科目Bの欄あり)で横はみ出しなし');
+    await page.click('[data-tab="past"]');
     await page.click('#pm-open');
     const at = await page.evaluate(() => document.getElementById('pm-papers').getBoundingClientRect().top);
     ok(at >= 0 && at < 200 && await page.locator('#pm-past #pm-form').count() === 1, '成績の科目Bの欄から、科目Bの長文と過去問のところへ移動できる', at);
@@ -1673,6 +1682,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 
     // すべてリセット(同期中): PCで消すと、クラウドとスマホの記録も消え、同期で復活しない
     await pc.page.click('#main-nav [data-nav="stats"]');
+    await pc.page.click('[data-tab="log"]');
     let asked = '';
     pc.page.once('dialog', (d) => { asked = d.message(); d.accept(); });
     await pc.page.click('#reset-all');
@@ -1869,6 +1879,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await page.goto(BASE);
     await page.waitForSelector('.today-card');
     await page.click('#main-nav [data-nav="stats"]');
+    await page.click('[data-tab="past"]');
     await page.click('#past-note-open');
     await page.waitForSelector('.pn-wrap');
     ok((await page.inputValue('#pn-exam')) === 'r07a' && await page.locator('.pn-cell').count() === 80, `ノート(${name}): 最新の回が選ばれ、80問分の番号が並ぶ`);
@@ -2320,6 +2331,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await run(() => { App.navigate('practice'); Paper.start('paper-nw1'); });
     await page.locator('#paper-sheet .pq-input').first().evaluate((el) => { if (el.tagName === 'SELECT') el.value = '0'; else el.value = '1'; el.dispatchEvent(new Event('input', { bubbles: true })); });
     await tab('stats');
+    await page.click('[data-tab="log"]');
     const PROGRESS = ['ap-quiz-progress', 'ap-case-progress', 'ap-mock-progress', 'ap-paper-progress'];
     const kept = await page.evaluate((ks) => ks.filter((k) => localStorage.getItem(k)), PROGRESS);
     page.once('dialog', (d) => d.accept());
@@ -2510,7 +2522,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       ok(one.every(Boolean), '検索のボタンを足しても、狭いスマホでヘッダが2段にならない', one);
       const bar = () => p3.evaluate(() => document.querySelector('meta[name="theme-color"]').content);
       const light = await bar();
-      await p3.click('#theme-toggle');
+      await setTheme(p3, 'dark');
       ok(light === '#FAF9F6' && await bar() === '#12141A', 'ダーク表示にすると、スマホの上端の帯の色も暗くなる', [light, await bar()]);
       await c3.close();
     }
@@ -2772,6 +2784,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       const row = page.locator('#mock-log button.pick-row');
       ok((await row.innerText()).includes('70%(14 / 20問)') && (await row.innerText()).includes('合格ライン以上') && await overflow(page) <= 0, '模試の記録: 1回ごとの記録が一覧に並ぶ(横はみ出しなし)', await row.innerText());
       await page.click('#main-nav [data-nav="stats"]');
+      await page.click('[data-tab="log"]');
       await page.locator('button.history-item').click();
       ok(await hash() === place, '模試の記録: 成績タブの学習履歴からも、その回の見直しを開ける', await hash());
       // 記録を見る → 新しい模試を始める → 「戻る」: 記録に戻り、始めた模試は中断として残る
@@ -3139,7 +3152,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok((await page.locator('.lesson-section.is-found h3').innerText()) === want[1], `${T}: 押すと、その節が開く`);
     await page.goBack();
     await page.waitForSelector('.pn-wrap');
-    await page.evaluate(() => App.navigate('stats'));
+    await page.evaluate(() => App.navigate('stats', 'past'));
     ok(await page.locator('#past-topics .pn-topic').count() === 3 && await overflow(page) <= 0, `${T}: 成績にも、先に読み直す教材が出る`);
     await page.evaluate(() => {
       Cards.open('points', 'rank'); App.show('cards');
@@ -3749,11 +3762,11 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       const term = () => page.evaluate(() => { const k = document.querySelector('#view-lesson .kt'), p = k.closest('p'); return { text: k.textContent, n: document.querySelectorAll('#view-lesson .kt').length, same: getComputedStyle(k).color === getComputedStyle(p).color, line: getComputedStyle(k).backgroundImage !== 'none', body: parseFloat(getComputedStyle(p).fontSize) }; });
       const dk = await term();
       ok(dk.n >= 5 && !dk.same && !dk.line && dk.body >= 16, '教材: 大事な言葉に色が付く(ダーク)。本文は16px以上', dk);
-      await page.click('#theme-toggle');
+      await setTheme(page, 'light');
       const lt = await term();
       ok(lt.same && lt.line && (await look(page)).bg === BG.light, '教材: ライトに切り替えると、大事な言葉は蛍光ペンの線になる', lt);
-      await page.click('#theme-toggle');
-      ok((await look(page)).bg === BG.dark, 'もう一度押すと、ダークに戻る');
+      await setTheme(page, 'dark');
+      ok((await look(page)).bg === BG.dark, 'ダークを選ぶと、ダークに戻る');
       // ダークのまま印刷しても、白い紙に黒い字
       await page.emulateMedia({ media: 'print' });
       const pr = await page.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, ink: getComputedStyle(document.querySelector('.lesson-list li')).color }));
@@ -3825,6 +3838,201 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
         if (hits.length || await overflow(page) > 0) res[nav] = hits;
       }
       ok(Object.keys(res).length === 0, `幅320px: 5つのタブで、右に切れるものがない(${label})`, res);
+      await ctx.close();
+    }
+  });
+
+  // ===== X. 表示の設定・文節の改行・成績のタブ・定着マップ・条件を選んで解く・くらべる・カードのスワイプ =====
+  await section('X', async () => {
+    // 1. 文字の大きさ: 選ぶとすぐ変わり、読み込み直しても、最初の表示から同じ大きさ。同期の対象にはしない
+    {
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(Date.now()), errors, 'X-size');
+      await page.addInitScript(() => { const seen = []; window.__sizes = seen; new MutationObserver(() => { if (document.body && !seen.length) seen.push(document.documentElement.dataset.size || '標準'); }).observe(document, { childList: true, subtree: true }); });
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      const px = () => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.today-card h2, .today-card h3, .today-card p')).fontSize));
+      const before = await px();
+      await page.click('#theme-toggle');
+      ok(await page.locator('.dp-opt').count() === 7 && await page.locator('.dp-opt[aria-pressed="true"]').count() === 2, '表示の設定: 明るさ3つと文字の大きさ4つを選べ、いまの設定に印が付く');
+      await page.click('[data-kind="size"][data-v="xl"]');
+      const big = await px();
+      ok(Math.abs(big / before - 1.22) < 0.01 && await overflow(page) <= 0, '文字の大きさ: 特大を選ぶと1.22倍になり、横にはみ出さない', [before, big]);
+      await page.keyboard.press('Escape');
+      ok(await page.locator('#disp-panel').isHidden() && await page.evaluate(() => document.activeElement.id) === 'theme-toggle', '表示の設定: Escで閉じ、ボタンに戻る');
+      await page.reload();
+      await page.waitForSelector('.today-card');
+      ok(await px() === big && (await page.evaluate(() => window.__sizes[0])) === 'xl', '文字の大きさ: 読み込み直しても、最初の表示から特大のまま', await page.evaluate(() => window.__sizes));
+      ok(await page.evaluate(() => !JSON.stringify(Store.snapshot()).includes('"xl"')), '文字の大きさは、この端末だけの設定(同期しない)');
+      // 教材の途中で大きさを変えても、読んでいた段落が画面から消えない
+      await page.evaluate(() => Course.openLesson('computer-3', 3));
+      await settled(page);
+      await page.evaluate(() => window.scrollBy(0, 300));
+      const at = await page.evaluate(() => { const y = document.querySelector('.site-header').getBoundingClientRect().bottom + 30, el = [...document.querySelectorAll('.lesson-paper p, .lesson-paper li, .lesson-paper tr, .lesson-paper h3, .lesson-paper button, .lesson-paper summary')].find((x) => x.getBoundingClientRect().bottom > y); el.id = 'x-here'; return el.getBoundingClientRect().top; });
+      await page.click('#theme-toggle');
+      await page.click('[data-kind="size"][data-v=""]');
+      const at2 = await page.evaluate(() => document.getElementById('x-here').getBoundingClientRect().top);
+      ok(Math.abs(at - at2) < 3, '文字の大きさを変えても、画面のいちばん上で読んでいた段落は動かない', [at, at2]);
+      ok(await page.evaluate(() => localStorage.getItem('ap-size')) === null, '「標準」に戻すと、設定が消える');
+      await ctx.close();
+    }
+    // 2. 文節の改行: 対応していないブラウザ(iPhone・iPad)では、文節の切れ目に折り返しの印を入れる
+    {
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(Date.now()), errors, 'X-phrase');
+      await page.addInitScript(() => { const real = CSS.supports.bind(CSS); CSS.supports = (...a) => (String(a[1] || a[0]).includes('auto-phrase') ? false : real(...a)); });
+      await page.goto(`${BASE}#lesson/security-1`);
+      await page.waitForSelector('.lesson-paper');
+      await page.waitForTimeout(300);
+      const r = await page.evaluate(() => ({ on: document.documentElement.classList.contains('has-phrases'), n: document.querySelectorAll('.lesson-paper wbr').length,
+        code: document.querySelectorAll('pre wbr, input wbr, svg wbr').length, text: document.querySelector('.lesson-paper').textContent }));
+      const raw = await page.evaluate(() => AP.lessons.flatMap((l) => l.units).find((u) => u.id === 'security-1').sections[0].body.replace(/\*\*/g, '').slice(0, 20));
+      ok(r.on && r.n > 200 && r.code === 0 && r.text.includes(raw), '文節の改行: 教材に折り返しの印が入り、文章の中身は変わらない', [r.n, r.code, raw]);
+      ok(await overflow(page) <= 0, '文節の改行: 横にはみ出さない');
+      await page.evaluate(() => Quiz.open('check', 'security-1'));
+      await answer(page, false);
+      await page.waitForTimeout(150);
+      ok(await page.locator('#view-quiz .feedback wbr').count() > 0, '文節の改行: あとから出る解説にも効く');
+      await ctx.close();
+      const x = await newPage(browser, { width: 390, height: 844 }, null, errors, 'X-phrase2');
+      await x.page.goto(BASE);
+      await x.page.waitForSelector('.today-card, .onb, main .view:not([hidden])');
+      ok(await x.page.evaluate(() => !document.documentElement.classList.contains('has-phrases')), '文節の改行: ブラウザが対応していれば、印は入れない');
+      await x.ctx.close();
+    }
+    // 3. iPad のウィンドウ表示: 左上の閉じるボタンに重ならないように、サイト名をずらす
+    {
+      const { ctx, page } = await newPage(browser, { width: 700, height: 900 }, seeded(Date.now()), errors, 'X-ipad');
+      await page.addInitScript(() => { Object.defineProperty(navigator, 'standalone', { value: true }); Object.defineProperty(window, 'screen', { value: { width: 1024, height: 1366 } }); });
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      const left = () => page.evaluate(() => document.querySelector('.site-header .brand, .site-header a, .site-header button').getBoundingClientRect().left);
+      const a = await left();
+      await page.setViewportSize({ width: 1024, height: 1300 });
+      await page.waitForTimeout(100);
+      const full = await page.evaluate(() => document.documentElement.classList.contains('in-window'));
+      ok(a >= 70 && !full, 'iPad: ウィンドウで使うときだけ、サイト名を右にずらす', [a, full]);
+      await ctx.close();
+    }
+    // 4. 成績のタブと、定着マップ
+    {
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(Date.now()), errors, 'X-stats');
+      await page.goto(`${BASE}#stats/log`);
+      await page.waitForSelector('#view-stats .st-tabs');
+      const tab = () => page.locator('[data-tab].is-active').getAttribute('data-tab');
+      ok(await tab() === 'log' && await page.locator('.cal-wrap').isVisible(), '成績: URL から「記録」のタブを開ける');
+      const seen = {};
+      for (const t of ['power', 'past', 'review', 'log']) {
+        await page.click(`[data-tab="${t}"]`);
+        seen[t] = [await tab() === t, await overflow(page) <= 0, await page.evaluate(() => document.body.scrollHeight)];
+      }
+      ok(Object.values(seen).every((x) => x[0] && x[1] && x[2] < 3200), '成績: 4つのタブに分かれ、どれも長すぎず、横にはみ出さない', seen);
+      await page.goBack();
+      ok(await tab() === 'review', '成績: ブラウザの「戻る」で、前のタブに戻る');
+      ok((await page.locator('#due-start').innerText()).includes('復習'), '成績: 復習のタブから、今日の復習を始められる');
+      await page.click('[data-tab="power"]');
+      const cell = page.locator('.ms-cell[data-ms="basics-1"]');
+      await cell.click();
+      ok(await cell.getAttribute('aria-pressed') === 'true' && (await page.locator('#ms-detail').innerText()).includes('基数変換'), '定着マップ: ユニットを押すと、くわしい状態が出る');
+      ok(await page.evaluate(() => { const r = [...document.querySelectorAll('.ms-row')].map((x) => new Set([...x.querySelectorAll('.ms-cell')].map((c) => c.offsetTop)).size); return r.slice(0, 7).every((n) => n === 1); }), '定着マップ: スマホでも、1つの分野が1行に収まる');
+      await page.click('[data-ms-quiz]');
+      const n = await page.evaluate(() => { let i = 0; while (Quiz.current()) { document.querySelector(`#view-quiz .choice[data-i="${Quiz.current().answer}"]`).click(); document.getElementById('quiz-next-btn').click(); i += 1; if (i > 20) break; } return i; });
+      ok(n > 0 && n <= 10 && await page.evaluate(() => Mastery.unit(AP.lessons[0].units[0]).pct) > 10, '定着マップ: 浅い順に最大10問を解くと、定着度が上がる', n);
+      await page.evaluate(() => App.goHome());
+      ok(/定着 \d+%/.test(await page.locator('.unit-row[data-unit="basics-1"]').textContent()), '学習マップ: 終えたユニットに、定着度が出る');
+      await ctx.close();
+    }
+    // 5. 条件を選んで解く
+    {
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(Date.now()), errors, 'X-pick');
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      await page.click('#main-nav [data-nav="practice"]');
+      await page.click('[data-go="pick"]');
+      const count = async () => Number(((await page.locator('.pk-go p').innerText()).match(/([\d,]+)問/) || [0, '0'])[1].replace(',', ''));
+      const all = await count();
+      await page.click('[data-k="part"][data-v="network"]');
+      await page.click('[data-k="kind"][data-v="calc"]');
+      const calc = await count();
+      ok(all > 1000 && calc > 5 && calc < 40, '条件を選んで解く: 条件を足すと、当てはまる問題の数が減る', [all, calc]);
+      await page.click('[data-k="n"][data-v="10"]');
+      await page.click('#pick-start');
+      const ids = await page.evaluate(() => { const out = []; for (let i = 0; i < 30 && Quiz.current(); i++) { const q = Quiz.current(); out.push([q.partId, Pick.isCalc(q)]); document.querySelector(`#view-quiz .choice[data-i="${q.answer}"]`).click(); document.getElementById('quiz-next-btn').click(); } return out; });
+      ok(ids.length === Math.min(10, calc) && ids.every(([p, c]) => p === 'network' && c), '条件を選んで解く: 条件に合う問題だけが出る', ids);
+      await page.goto(`${BASE}#practice/pick`);
+      await page.reload();
+      await page.waitForSelector('#pick');
+      ok(await page.locator('[data-k="part"][data-v="network"].is-active').count() === 1 && await page.locator('[data-k="kind"][data-v="calc"].is-active').count() === 1, '条件を選んで解く: 選んだ条件は、次に開いたときも残る');
+      await page.click('[data-k="preset"][data-v="3"]');
+      await page.waitForFunction(() => /[\d,]+問/.test(document.querySelector('.pk-go p').innerText), null, { timeout: 15000 });
+      const freq = await count();
+      ok(freq > 200 && freq < 600, '条件を選んで解く: よく出る論点だけにしぼれる', freq);
+      await page.click('[data-k="past"][data-v="wrong"]');
+      ok(await page.locator('#pick-start').isDisabled() || await count() > 0, '条件を選んで解く: 当てはまる問題がなければ、始められない');
+      ok(await overflow(page) <= 0, '条件を選んで解く: 横はみ出しなし');
+      await ctx.close();
+    }
+    // 6. くらべる: 並べた表・「どっち?」・問題の解説の「2つの違い」
+    {
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(Date.now()), errors, 'X-pairs');
+      await page.goto(`${BASE}#cards/pairs`);
+      await page.waitForSelector('.pr-list');
+      ok(await page.locator('.pr-item').count() === await page.evaluate(() => AP.pairs.length) && await page.locator('.memo-tab').count() === 4, 'くらべる: 暗記タブの4つ目に、すべての組が並ぶ');
+      await page.click('[data-pf="database"]');
+      ok(await page.locator('.pr-item').count() === await page.evaluate(() => AP.pairs.filter((g) => g.partId === 'database').length), 'くらべる: 分野でしぼれる');
+      await page.click('.pr-item summary');
+      ok(await page.locator('.pr-item[open] .cmp-w').count() >= 2 && await page.locator('.pr-item[open] .cmp-tip').isVisible() && await overflow(page) <= 0, 'くらべる: 組を開くと、違いが並び、コツが出る');
+      await page.click('[data-pf="all"]');
+      await page.click('#pair-start');
+      const pick = (right) => page.evaluate((r) => { const s = document.querySelector('.pr-s').textContent, g = AP.pairs.find((x) => x.quiz.some((q) => q.s === s)), q = g.quiz.find((x) => x.s === s); return r ? q.a : (q.a + 1) % g.words.length; }, right);
+      let first = await pick(false);
+      await page.click(`[data-pick="${first}"]`);
+      ok(await page.locator('.pr-w.is-right').count() === 1 && await page.locator('.pr-w.is-wrong').count() === 1 && await page.locator('.pr-ask .cmp-w').count() >= 2, 'どっち?: 間違えると、正解と違いがその場で出る');
+      await page.keyboard.press('Enter');
+      for (let i = 1; i < 10; i++) { const a = await pick(true); await page.keyboard.press(String(a + 1)); await page.waitForSelector('#pair-next'); await page.keyboard.press('Enter'); }
+      ok((await page.locator('.pr-score').innerText()).replace(/\s/g, '') === '9/10問正解' && await page.locator('.pr-done ~ .pr-list .pr-item').count() === 1, 'どっち?: 数字キーとEnterで進め、終わると、取り違えた組が出る', await page.locator('.pr-score').innerText());
+      ok(await page.evaluate(() => Object.values(Store.pref('pairs')).filter((n) => n > 0).length) >= 1 && await page.evaluate(() => Object.keys(Store.answerStats()).every((k) => Store.answerStats()[k].total >= 0)), 'どっち?: 組ごとの記録が残る');
+      // 同じ組の用語を選んで間違えると、解説に「2つの違い」が出る
+      await page.evaluate(() => { const q = AP.allQuestions.find((x) => x.choices.some((c, i) => i !== x.answer && Pairs.between(x.choices[x.answer], c))); Quiz.start({ title: '確認', mode: 'practice', questions: [q], onBack: App.goHome, backLabel: '戻る', onFinish() {} }); });
+      const near = await page.evaluate(() => { const q = Quiz.current(); return q.choices.findIndex((c, i) => i !== q.answer && Pairs.between(q.choices[q.answer], c)); });
+      await page.click(`#view-quiz .choice[data-i="${near}"]`);
+      ok(await page.locator('.feedback .cmp-hint .cmp-w').count() === 2, '問題の解説: 取り違えた2つの用語の違いが並ぶ');
+      await page.evaluate(() => Course.openLesson('computer-2'));
+      await page.waitForSelector('#lesson-pairs .pr-item');
+      ok(await page.locator('#lesson-pairs .pr-item').count() >= 3, '教材の終わりに、そのユニットの取り違えやすい用語が並ぶ');
+      await ctx.close();
+    }
+    // 7. 用語カード: 払って答える・1枚戻す・教材で読む
+    {
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(Date.now()), errors, 'X-cards');
+      await page.goto(`${BASE}#cards`);
+      await page.waitForSelector('#flashcard');
+      const term = () => page.locator('.card-face.front .cf-term').innerText();
+      const left = async () => Number((await page.locator('.card-counter').innerText()).match(/残り (\d+)/)[1]);
+      const swipe = async (dx, dy = 0) => {
+        const b = await page.locator('#flashcard').boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+        await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + dy, { steps: 8 }); await page.mouse.up();
+        await page.waitForTimeout(260);
+      };
+      const first = await term(), n = await left();
+      await swipe(50);
+      ok(await term() === first && await left() === n && await page.locator('#flashcard.is-flipped').count() === 0, 'カード: 少しだけ動かして離しても、答えたことにならず、めくれもしない');
+      await swipe(140);
+      const second = await term();
+      ok(second !== first && await left() === n - 1, 'カード: 右へ払うと「覚えた」になり、次のカードが出る', [first, second]);
+      await swipe(-140);
+      ok(await term() !== second && await left() === n - 1, 'カード: 左へ払うと「まだ」になり、あとでもう一度出る');
+      await page.click('#card-undo');
+      ok(await term() === second && await left() === n - 1 && await page.locator('#card-undo').count() === 0, 'カード: 1枚戻すと、直前のカードに戻る');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Backspace');
+      ok(await term() === second, 'カード: Backspace でも1枚戻せる');
+      ok(await page.locator('#card-links').isHidden(), 'カード: めくるまでは、教材へのリンクを出さない');
+      await page.keyboard.press(' ');
+      await page.waitForTimeout(500);
+      await page.click('#card-lesson');
+      await page.waitForSelector('#view-lesson:not([hidden]) .lesson-paper');
+      await page.goBack();
+      await page.waitForSelector('#flashcard');
+      ok(await term() === second && await page.locator('#flashcard.is-flipped').count() === 1, 'カード: 教材を読んで戻ると、同じカードの続きから');
       await ctx.close();
     }
   });

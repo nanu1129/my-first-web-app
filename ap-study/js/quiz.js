@@ -116,6 +116,9 @@ const Quiz = (() => {
       <div class="quiz-progress"><div class="quiz-progress-fill" style="width:${pct}%"></div></div>`;
   }
 
+  // 出典。「科目A 頻出テーマ(セキュリティ)」の分野名は、となりに付ける分野の札と重なるので省く
+  const sourceOf = (q) => (q.source ? `<span class="q-source">${esc(q.source.replace(/\(.*\)$/, ''))}</span>` : '');
+
   function renderQuestion() {
     if (state.cfg.mode === 'mock') { renderCbt(); return; }
     const { cfg, idx } = state;
@@ -133,7 +136,7 @@ const Quiz = (() => {
         ${header()}
         ${state.resumed ? `<p class="quiz-resumed" role="status">前回の続き(${idx + 1}問目)から始めています。<button class="btn-text" id="quiz-restart">はじめから解く</button></p>` : ''}
         <div class="q-card">
-          <div class="q-card-top">${q.source ? `<span class="q-source">${esc(q.source)}</span>` : '<span></span>'}${toggle}</div>
+          <div class="q-card-top"><span class="q-from">${Field.tag(q.partId)}${sourceOf(q)}</span>${toggle}</div>
           <p class="q-text">${Wrap.keep(esc(q.q))}</p>
           ${hidden
             ? `<div class="recall-prompt">
@@ -235,7 +238,7 @@ const Quiz = (() => {
       <div class="feedback ${correct ? 'ok' : 'ng'}">
         <p class="feedback-head">${correct ? '正解!この調子!' : `残念、不正解… 正解は「${KEYS[q.answer]}」。解説を読んで整理しよう`}</p>
         <p class="feedback-exp">${Wrap.keep(esc(q.exp || ''))}</p>
-        ${correct ? '' : relatedBox(q)}
+        ${correct ? '' : Pairs.hint(q.choices[q.answer], q.choices[i]) + relatedBox(q)}
         ${reasons}${unsure}
       </div>`;
     const unsureBtn = document.getElementById('unsure-btn');
@@ -486,7 +489,7 @@ const Quiz = (() => {
         .filter((p) => byPart[p.id])
         .map((p) => {
           const b = byPart[p.id];
-          return `<div class="result-breakdown-row"><span>${p.name}</span><b>${b.c} / ${b.t}</b></div>`;
+          return `<div class="result-breakdown-row"><span>${Field.label(p.id)}</span><b>${b.c} / ${b.t}</b></div>`;
         }).join('')}</div>`;
     }
 
@@ -648,6 +651,7 @@ const Quiz = (() => {
     if (!inMock()) return;
     if (state.width !== document.documentElement.clientWidth) fitCbt(); else markMore();
   });
+  window.addEventListener('ap-size', () => { if (inMock()) fitCbt(); });
   function toggleFlag() {
     const f = state.flags;
     if (f.has(state.idx)) f.delete(state.idx); else f.add(state.idx);
@@ -718,7 +722,7 @@ const Quiz = (() => {
                 <span class="choice-key">${KEYS[i]}</span><span>${esc(c)}</span>
               </button>`).join('')}
           </div>
-          ${q.source ? `<p class="q-source">${esc(q.source)}</p>` : ''}
+          <p class="q-from">${Field.tag(q.partId)}${sourceOf(q)}</p>
         </div>
         <div class="cbt-nav">
           <button class="btn btn-ghost" id="cbt-prev" ${idx === 0 ? 'disabled' : ''}>◀ 前へ</button>

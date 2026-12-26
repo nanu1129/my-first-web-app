@@ -529,6 +529,13 @@ const Store = (() => {
       save();
       return d.cardSrs[key];
     },
+    // 1枚戻す: 答える前の状態に戻す。新しい時刻を付けるので、同期しても、取り消した答えに戻らない
+    cardRestore(key, prev) {
+      const d = load(), now = Date.now();
+      d.cardSrs[key] = { box: prev ? prev.box : 0, due: prev ? prev.due : now, at: now };
+      if (!d.cardSrs[key].box) delete d.cards[key];
+      save();
+    },
     setCardKnown(key, known) {
       const d = load();
       if (known) d.cards[key] = true;
@@ -559,8 +566,12 @@ const Store = (() => {
       const d = load();
       const s = d.srs[qid] || { reps: 0, interval: 0, due: 0 };
       if (correct) {
-        s.interval = SRS_STEPS[Math.min(s.reps, SRS_STEPS.length - 1)];
-        s.reps += 1;
+        // 前に解いてすぐの正解では、間隔を伸ばさない(同じ日に何度も解いただけで「覚えた」ことにならないように)
+        const early = s.reps > 0 && s.due - Date.now() > s.interval * DAY / 2;
+        if (!early) {
+          s.interval = SRS_STEPS[Math.min(s.reps, SRS_STEPS.length - 1)];
+          s.reps += 1;
+        }
       } else {
         s.reps = 0;
         s.interval = 1; // 明日また出す

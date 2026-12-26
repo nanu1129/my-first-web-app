@@ -638,10 +638,10 @@ const Course = (() => {
           <span class="unit-badge">${cleared ? IC.check : no}</span>
           <span class="unit-row-main">
             <span class="unit-row-title">${esc(u.title)}</span>${pos === null ? '' : ` <span class="read-tag">${pos < u.sections.length ? '読みかけ' : '読了・テスト前'}</span>`}<br>
-            <span class="unit-row-sub">${tag || ''}教材 約${u.minutes}分 + 一問一答${u.checks.length}問${
+            <span class="unit-row-sub">${tag || ''}<span class="nb">教材 約${u.minutes}分</span> + <span class="nb">一問一答${u.checks.length}問</span>${
               st && !cleared ? ` ・ 前回 ${st.best}/${st.total}` : ''}<span class="asked"><i> ・ </i>直近8回で<b>${Order.seenOf(u)}問</b></span></span>
           </span>
-          <span class="unit-row-cta">${cleared ? '完了・復習する' : pos !== null ? '続きから →' : isNext ? '学習する →' : ''}</span>
+          <span class="unit-row-cta">${cleared ? Mastery.mini(u) : pos !== null ? '続きから →' : isNext ? '学習する →' : ''}</span>
         </button>`;
   }
 
@@ -654,9 +654,9 @@ const Course = (() => {
     const asked = units.reduce((n, u) => n + Order.seenOf(u), 0);
     const status = done === units.length ? '完了' : (next || done ? '学習中' : '');
     const rows = units.map((u, i) => unitRow(u, i + 1, next && next.id === u.id,
-      `<span class="trend-tag">${esc(partOf(Order.partIdOf(u.id)).name)}</span>`)).join('');
+      Field.tag(Order.partIdOf(u.id)))).join('');
     return `
-      <details class="part-card trend-card" id="part-trend" data-part="trend" ${next || openParts.has('trend') ? 'open' : ''}>
+      <details class="part-card trend-card" id="part-trend" data-part="trend" data-f="trend" ${next || openParts.has('trend') ? 'open' : ''}>
         <summary class="part-head">
           <span class="part-icon">新</span>
           <span class="part-head-main">
@@ -725,7 +725,7 @@ const Course = (() => {
       ? (examState && examState.cleared ? 'パートクリア' : '演習が解放')
       : (prog.done ? '学習中' : '');
     return `
-      <details class="part-card" id="part-${part.id}" data-part="${part.id}" ${open ? 'open' : ''}>
+      <details class="part-card" id="part-${part.id}" data-part="${part.id}" data-f="${part.id}" ${open ? 'open' : ''}>
         <summary class="part-head">
           <span class="part-icon">${part.icon}</span>
           <span class="part-head-main">
@@ -834,7 +834,7 @@ const Course = (() => {
     // 広い画面(PC)では、左に目次(読んでいる節に印が付く)、右に本文を並べる。狭い画面では目次は本文の中にだけ出す
     $lesson().innerHTML = `
       <div class="crumb"><button data-home>学習マップ</button> › ${esc(place)} › ${esc(unit.title)}</div>
-      <div class="lesson-layout">
+      <div class="lesson-layout" data-f="${part.id}">
       <aside class="lesson-side" aria-label="このユニットの目次">
         <p class="ls-part">${esc(place)}</p>
         <p class="ls-title">${esc(unit.title)}</p>
@@ -859,6 +859,7 @@ const Course = (() => {
         </nav>
         ${unit.sections.map((sec, i) => renderSection(sec, i, unit.id, mark)).join('')}
         ${renderSummary(unit)}
+        <div class="lesson-pairs" id="lesson-pairs"></div>
         <div class="lesson-cta">
           <p>読み終えたら、一問一答で理解をチェックしましょう。<br>${Math.ceil(unit.checks.length * (AP.PASS_RATE))}問以上の正解でユニット完了です。</p>
           <button class="btn btn-primary" id="lesson-to-check" data-check>${half ? `確認テストの続き(${half.answered + 1}問目)へ →` : '確認テストへ →'}</button>
@@ -882,12 +883,14 @@ const Course = (() => {
     bindSummary(unit);
     ArtPlayer.init($lesson());
     Widgets.init($lesson());
+    Pairs.fill(document.getElementById('lesson-pairs'), unit.id);
     App.show('lesson');
     window.scrollTo(0, 0);
     markWideTables($lesson());
     // 検索や「教材で確認」から節を指定して開いたときは、調べものなので、読みかけの位置は変えない
     if (!Number.isInteger(secIdx)) reading = { id: unit.id, sec: null, at: 0, last: false };
     const bar = document.getElementById('read-bar');
+    bar.dataset.f = part.id;
     bar.hidden = false;
     paintReadBar(bar);
     watchSections();

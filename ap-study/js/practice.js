@@ -1,4 +1,4 @@
-// 実践タブのハブ画面(計算ドリル / アルゴリズムトレース / 午後演習)
+// 実践タブのハブ画面(条件を選んで解く / 計算ドリル / アルゴリズムトレース / 午後演習)
 const Practice = (() => {
   const $view = () => document.getElementById('view-practice');
 
@@ -13,8 +13,13 @@ const Practice = (() => {
 
     $view().innerHTML = `
       <h2 class="view-title">実践トレーニング</h2>
-      <p class="view-lead">知識を「使える力」に変える演習です。計算は手を動かし、コードは1行ずつ追い、長文は科目B(旧午後)の形式で。</p>
+      <p class="view-lead">知識を「使える力」に変える演習です。計算は手を動かし、コードは1行ずつ追い、長文は<span class="nb">科目B(旧午後)</span>の形式で。</p>
       <div class="practice-menu">
+        <button class="practice-card" data-go="pick">
+          <span class="pc-title">条件を選んで解く</span>
+          <span class="pc-desc">科目Aの${AP.allQuestions.length.toLocaleString()}問を、分野・計算問題・まだ解いていない問題・よく出る論点などでしぼって、10〜40問ずつ解けます。</span>
+          <span class="pc-cta">${Pick.summary()}</span>
+        </button>
         <button class="practice-card" data-go="drill">
           <span class="pc-title">計算ドリル</span>
           <span class="pc-desc">稼働率・サブネット・EVM・損益分岐点など${DrillGens.GENS.length}種類。出すたびに数値が変わるので、公式を「使える」まで練習できます。</span>
@@ -32,6 +37,7 @@ const Practice = (() => {
         </button>
       </div>`;
 
+    $view().querySelector('[data-go="pick"]').addEventListener('click', () => Pick.render());
     $view().querySelector('[data-go="drill"]').addEventListener('click', () => Drill.render());
     $view().querySelector('[data-go="trace"]').addEventListener('click', () => Trace.renderMenu());
     $view().querySelector('[data-go="afternoon"]').addEventListener('click', () => Afternoon.renderMenu());

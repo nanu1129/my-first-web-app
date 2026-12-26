@@ -413,7 +413,7 @@ const Afternoon = (() => {
       <div class="crumb case-crumb"><button data-back>午後演習</button> › ${esc(cs.title)}</div>
       <div class="case-paper">
         <span class="lesson-part-tag">${esc(cs.field)}</span>
-        <h2 class="lesson-title" style="font-size:19px">${esc(cs.title)}</h2>
+        <h2 class="lesson-title is-case">${esc(cs.title)}</h2>
         <p class="case-intro">${esc(cs.intro)}</p>
         ${cs.text.map(paragraph).join('')}
       </div>
