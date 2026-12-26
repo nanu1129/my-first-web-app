@@ -3490,6 +3490,197 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     }
   });
 
+  // ---- Y. 問題を解いたあとのハンズオン(正解でも不正解でも、用意してある問題なら出す) ----
+  await section('Y', async () => {
+    const byId = (page, ids, opt) => page.evaluate(([list, o]) => Quiz.start(Object.assign({ title: '確認', mode: 'practice', onBack() { App.goHome(); }, questions: list.map((id) => AP.allQuestions.find((q) => q.qid === id)) }, o)), [ids, opt || {}]);
+    const card = (page) => page.evaluate(() => { const el = document.querySelector('main .view:not([hidden]) .hands'); return el && { w: el.dataset.hands, tag: el.querySelector('.widget-tag').textContent, hint: el.querySelector('.hands-hint').textContent, text: el.querySelector('.widget-body').innerText.replace(/\s+/g, ' ') }; });
+    const FRAME = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    // つまみをつかんだまま、右端まで動かす。途中の値を返す
+    const drag = async (page, sel) => {
+      const r = page.locator(sel).first();
+      await r.evaluate((e) => { e.value = e.min; e.dispatchEvent(new Event('input', { bubbles: true })); e.scrollIntoView({ block: 'center' }); });
+      const b = await r.boundingBox(), y = b.y + b.height / 2, vals = new Set();
+      await page.mouse.move(b.x + 6, y);
+      await page.mouse.down();
+      for (let i = 1; i <= 8; i++) { await page.mouse.move(b.x + 6 + ((b.width - 12) * i) / 8, y, { steps: 2 }); vals.add(await r.inputValue()); }
+      await page.mouse.up();
+      return [...vals];
+    };
+
+    // ---- 一問一答(スマホ) ----
+    {
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(Date.now()), errors, 'hands-sp');
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      await byId(page, ['computer-12', 'network-31', 'computer-210', 'chk-basics-2-3']);
+      ok(await page.locator('.hands, .hands-jump').count() === 0, 'ハンズオン: 答える前は出さない(答えが分かってしまうため)');
+      await answer(page, false);
+      const ng = await card(page);
+      ok(ng && ng.w === 'availability' && ng.tag === 'ハンズオン' && ng.hint.includes('0.9 × 0.8 = 0.72') && ng.text.includes('0.90 × 0.80 = 0.72'), 'ハンズオン: 間違えたとき、問題と同じ数値で出る', ng);
+      await settled(page);
+      // 解説が長くてカードが画面の外にあるときは、下の帯のボタンで移れる
+      const jump = page.locator('.hands-jump');
+      const j0 = await jump.isVisible();
+      await jump.click();
+      await settled(page);
+      await FRAME(page);
+      const j1 = await page.evaluate(() => { const r = document.querySelector('.hands').getBoundingClientRect(), h = document.querySelector('.site-header').getBoundingClientRect(); return { gap: Math.round(r.top - h.bottom), hidden: document.querySelector('.hands-jump').hidden, focus: document.activeElement.classList.contains('hands') }; });
+      ok(j0 && j1.gap > 0 && j1.gap < 60 && j1.hidden && j1.focus, 'ハンズオン: 「ハンズオン ↓」を押すと、カードの先頭が見える位置へ移り、ボタンは消える', [j0, j1]);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForFunction(() => !document.querySelector('.hands-jump').hidden, null, { timeout: 3000 }).catch(() => {});
+      ok(await jump.isVisible(), 'ハンズオン: カードが画面の外に出たら、またボタンを出す');
+      // 部品を操作している間は、Enter で次の問題へ進まない。「次の問題へ」にフォーカスがあれば進む
+      await page.click('.hands .hx-tab:has-text("並列")');
+      await page.keyboard.press('Enter');
+      ok((await card(page)).text.includes('0.98') && await page.evaluate(() => Quiz.current().qid) === 'computer-12', 'ハンズオン: 部品のボタンを押したあとの Enter では、次の問題へ進まない', (await card(page)).text.slice(-160));
+      await page.click('#quiz-next-btn');
+      ok(await page.locator('.hands, .hands-jump').count() === 0, 'ハンズオン: 次の問題へ進むと消える');
+      await answer(page, true);
+      const good = await card(page);
+      ok(good && good.w === 'subnet' && good.text.includes('255.255.255.192') && good.text.includes('62'), 'ハンズオン: 正解したときも出る', good);
+      const vals = await drag(page, '.hands input[type=range]');
+      ok(vals.length >= 6 && (await card(page)).text.includes('255.255.255.252'), 'ハンズオン: スライダーをつかんだまま、端まで動かし続けられる', vals);
+      ok(await overflow(page) <= 0, 'ハンズオン(スマホ): 横にはみ出さない');
+      await page.click('#quiz-next-btn');
+      await answer(page, false);
+      ok(await page.locator('.hands, .hands-jump').count() === 0 && await page.locator('#quiz-next-btn').count() === 1, 'ハンズオン: 用意していない問題では、何も出さない');
+      await page.click('#quiz-next-btn');
+      await answer(page, true);
+      await page.click('#quiz-next-btn');
+      // 見直しの一覧: 間違えた2問のうち、用意してある1問にだけボタンを出す
+      await page.waitForSelector('.review-item');
+      const slots = await page.locator('.review-item').evaluateAll((xs) => xs.map((x) => x.querySelectorAll('.hands-open').length).join());
+      const b = page.locator('.hands-open').first();
+      ok(slots === '1,0' && await page.locator('.hands').count() === 0 && await b.getAttribute('aria-expanded') === 'false' && await b.innerText() === 'ハンズオンで確かめる', 'ハンズオン: 結果の見直しでは、用意のある問題にだけボタンを出す', slots);
+      await b.click();
+      const opened = await card(page);
+      ok(opened && opened.w === 'availability' && await b.getAttribute('aria-expanded') === 'true' && await b.innerText() === 'ハンズオンを閉じる', 'ハンズオン: 見直しで押すと、その場で開く', opened);
+      await page.click('.hands .hx-tab:has-text("並列")');
+      ok((await card(page)).text.includes('0.98') && await page.locator('.review-item').count() === 2, 'ハンズオン: 見直しの中でも操作できる(一覧はそのまま)');
+      ok(await overflow(page) <= 0, 'ハンズオン(スマホの見直し): 横にはみ出さない');
+      await b.click();
+      ok(await page.locator('.hands').count() === 0 && await b.innerText() === 'ハンズオンで確かめる', 'ハンズオン: もう一度押すと閉じる');
+
+      // ---- 教材の一問一答を最後まで解く: 用意のある問題にだけ、正解でも不正解でも出る ----
+      const seen = await page.evaluate(() => {
+        const r = { n: 0, right: 0, wrong: 0, bad: [] };
+        Quiz.open('check', 'basics-3');
+        for (let q = Quiz.current(); q && document.querySelector('#view-quiz .choice') && r.n < 40; q = Quiz.current()) {
+          const right = r.n % 2 === 0, left = document.querySelectorAll('.hands').length;
+          document.querySelector(`#view-quiz .choice[data-i="${right ? q.answer : (q.answer + 1) % 4}"]`).click();
+          const el = document.querySelector('#view-quiz .hands'), want = AP.hands[q.qid];
+          if (left || (el ? el.dataset.hands : null) !== (want ? want.w : null)) r.bad.push(q.qid);
+          if (el) r[right ? 'right' : 'wrong'] += 1;
+          r.n += 1;
+          document.getElementById('quiz-next-btn').click();
+        }
+        return r;
+      });
+      ok(seen.n >= 15 && seen.right >= 3 && seen.wrong >= 3 && seen.bad.length === 0, `ハンズオン: ユニットの一問一答${seen.n}問を最後まで解くと、用意のある問題にだけ、正解でも不正解でも出る`, seen);
+
+      // ---- 模試: 解いている間は出さない。結果の見直しで、絞り込みを変えても、開いたものは操作の途中のまま残る ----
+      await byId(page, ['computer-12', 'network-31', 'computer-210'], { title: '模擬試験(80問 / 150分)', mode: 'mock', timeLimitSec: 9000 });
+      await answer(page, false);
+      const during = await page.locator('.hands, .hands-open, .hands-jump').count();
+      await page.click('#cbt-next');
+      await answer(page, true);
+      await page.click('#cbt-next');
+      await answer(page, false);
+      await page.click('#cbt-end');
+      await page.click('#cbt-submit');
+      await page.waitForSelector('.review-item');
+      ok(during === 0 && await page.locator('.hands-open').count() === 1, 'ハンズオン: 模試では、解いている間は出さず、結果の見直しに出す', [during, await page.locator('.hands-open').count()]);
+      await page.click('.hands-open');
+      await page.click('.hands .hx-tab:has-text("並列")');
+      await page.click('.rv-filter [data-list="every"]');
+      const kept = await card(page);
+      ok(await page.locator('.review-item').count() === 3 && await page.locator('.hands-open').count() === 2 && kept && kept.text.includes('0.98') && await page.locator('.hands-open').first().innerText() === 'ハンズオンを閉じる', 'ハンズオン: 一覧を「すべて」に切り替えても、開いたハンズオンは操作の途中のまま残る(正解した問題にもボタンが出る)', kept);
+      await ctx.close();
+    }
+
+    // ---- すべての割り当てを、答えたあとの画面と同じ場所に描く(せまい画面と、暗い色) ----
+    for (const [w, h] of [[390, 844], [320, 640]]) {
+      const { ctx, page } = await newPage(browser, { width: w, height: h }, seeded(Date.now()), errors, `hands-all-${w}`);
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      const r = await page.evaluate(() => {
+        App.show('quiz');
+        const view = document.getElementById('view-quiz');
+        view.innerHTML = '<div class="quiz-shell"><div id="t"></div></div>';
+        const box = document.getElementById('t'), bad = [], used = new Set();
+        const look = (at) => {
+          const el = box.querySelector('.hands'), R = el.getBoundingClientRect(), t = el.innerText;
+          if (/NaN|undefined|Infinity|\[object/.test(t)) bad.push(`${at}: 文字の乱れ`);
+          if ([...el.querySelectorAll('button, p, div, table, svg')].some((x) => { const c = x.getBoundingClientRect(); return c.width && c.right > R.right + 1 && !x.closest('.tbl-wrap, .hx-scroll, svg'); })) bad.push(`${at}: カードからはみ出す`);
+          el.querySelectorAll('input[type=range]').forEach((s) => { const v = AP.hands[at] && AP.hands[at].set[s.dataset.k]; if (typeof v === 'number' && s.dataset.k !== 'mbps' && Number(s.value) !== v) bad.push(`${at}: つまみの位置 ${s.value} と数値 ${v}`); });
+        };
+        Object.entries(AP.hands).forEach(([id, x]) => { box.innerHTML = ''; if (!Hands.show(box, id)) bad.push(`${id}: 描けない`); else { look(id); used.add(x.w); } });
+        // 計算ドリルは、出るたびに数値が変わるので、種類ごとに30問ずつ
+        let drills = 0;
+        DrillGens.GENS.forEach((g) => { for (let i = 0; i < 30; i++) { const x = DrillGens.make(g.id); if (!x.hands) continue; box.innerHTML = ''; Hands.show(box, x.hands); look(`ドリル ${g.id}`); drills++; } });
+        return { n: Object.keys(AP.hands).length, drills, used: used.size, bad: bad.slice(0, 8), over: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      ok(r.n >= 220 && r.used >= 30 && r.drills >= 300 && r.bad.length === 0 && r.over <= 0, `ハンズオン: 割り当てた全問を${w}pxの画面に描いて、文字の乱れもはみ出しもない(${r.n}問とドリル)`, r);
+      await ctx.close();
+    }
+
+    // ---- 午後演習・計算ドリル・科目Bの長文(PC) ----
+    {
+      const { ctx, page } = await newPage(browser, { width: 1366, height: 900 }, seeded(Date.now()), errors, 'hands-pc');
+      page.on('dialog', (d) => d.accept());
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      const pick = (right) => page.evaluate((r) => { const q = document.querySelector('.case-q .q-text').textContent, c = AP.cases.flatMap((x) => x.questions).find((x) => x.q === q); const want = c.choices[r ? c.answer : (c.answer + 1) % 4]; [...document.querySelectorAll('.case-q .choice')].find((b) => b.innerText.includes(want)).click(); }, right);
+      await page.evaluate(() => { App.navigate('practice'); Afternoon.start('case-pm2', true); });
+      ok(await page.locator('.hands').count() === 0, 'ハンズオン(午後演習): 答える前は出さない');
+      await pick(false);
+      const c1 = await card(page), fit = await page.evaluate(() => { const a = document.querySelector('.hands').getBoundingClientRect(), q = document.querySelector('.case-q').getBoundingClientRect(); return a.left >= q.left && a.right <= q.right; });
+      ok(c1 && c1.w === 'evm' && c1.text.includes('1,500万円') && c1.text.includes('0.80') && fit, 'ハンズオン(午後演習): 間違えたとき、設問の欄の中に、本文と同じ数値で出る', c1);
+      await page.click('#case-next');
+      ok(await page.locator('.hands').count() === 0, 'ハンズオン(午後演習): 次の設問へ進むと消える');
+      await pick(true);
+      ok((await card(page) || {}).w === 'evm', 'ハンズオン(午後演習): 正解したときも出る');
+      // 最後まで答えて、結果の見直しから開く
+      for (let n = 0; n < 40 && !(await page.locator('.quiz-result').count()); n++) {
+        await page.evaluate(() => { const q = (s) => document.querySelector(`#view-practice ${s}`); (q('#case-next') || q('.choice:not([disabled])') || q('#write-reveal') || q('.grade-btn.mid')).click(); });
+      }
+      const first = page.locator('.review-item').first();
+      await first.locator('.hands-open').click();
+      ok(await first.locator('.hands[data-hands="evm"]').count() === 1, 'ハンズオン(午後演習): 結果の見直しからも開ける');
+
+      // 計算ドリル: 出た数値と同じ数値で始まる
+      await page.evaluate(() => { App.navigate('practice'); Drill.render('evmidx'); });
+      ok(await page.locator('.hands').count() === 0, 'ハンズオン(計算ドリル): 答える前は出さない');
+      const nums = (await page.locator('.drill-card .q-text').innerText()).match(/[\d,]+(?=万円)/g);
+      await page.fill('#drill-input', '9999');
+      await page.click('#drill-check');
+      const d1 = await card(page);
+      ok(d1 && d1.w === 'evm' && nums.length === 3 && nums.every((x) => d1.text.includes(`${x}万円`)), 'ハンズオン(計算ドリル): 間違えたとき、出た数値と同じ数値で出る', [nums, d1]);
+      const below = await page.evaluate(() => document.querySelector('.hands').getBoundingClientRect().top > document.getElementById('drill-next').getBoundingClientRect().bottom);
+      ok(below && await page.evaluate(() => document.activeElement.id) === 'drill-next', 'ハンズオン(計算ドリル): 「次の問題へ」の下に出し、Enter ですぐ次へ進めるのは今までどおり');
+      await page.keyboard.press('Enter');
+      ok(await page.locator('.hands').count() === 0 && await page.locator('#drill-check').count() === 1, 'ハンズオン(計算ドリル): 次の問題へ進むと消える');
+
+      // 科目Bの長文: 採点した解答欄の下から開く。採点を続けても閉じない。部品の操作は、解答や採点に影響しない
+      await page.evaluate(() => { App.navigate('practice'); Paper.start('paper-dev1', true); });
+      ok(await page.locator('.hands-open').count() === 0, 'ハンズオン(長文): 解いている間は出さない');
+      await page.locator('#paper-sheet textarea.pq-input').first().fill('テスト'); // 自分で採点する欄を1つ作る
+      await page.click('#paper-end');
+      await page.waitForSelector('.pq-res');
+      await page.click('.hands-slot[data-of="paper-dev1:2-0-1"] .hands-open');
+      const state = () => page.evaluate(() => localStorage.getItem('ap-paper-progress'));
+      const s0 = await state();
+      const p0 = (await card(page)).text;
+      await page.click('.hands .hx-tab:has-text("ボトムアップ")');
+      const p1 = (await card(page)).text;
+      ok(p0 !== p1 && await state() === s0, 'ハンズオン(長文): 採点の画面で操作できて、答案や採点は変わらない', [p0.slice(0, 80), p1.slice(0, 80)]);
+      await page.locator('.grade-btn').first().click();
+      ok(await state() !== s0 && (await card(page) || {}).text === p1 && await page.locator('.hands').count() === 1, 'ハンズオン(長文): 採点を続けても、開いたハンズオンは操作の途中のまま残る');
+      ok(await overflow(page) <= 0, 'ハンズオン(PC): 横にはみ出さない');
+      await ctx.close();
+    }
+  });
+
   // ---- G. Service Worker: 2回目からはバージョン付きのファイルをキャッシュから読み、オフラインでも開ける ----
   await section('G', async () => {
   {

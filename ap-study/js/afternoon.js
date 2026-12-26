@@ -423,6 +423,7 @@ const Afternoon = (() => {
         <p class="q-text">${esc(q.q)}</p>
         ${isWrite ? writeBody(q, done) : choiceBody(q, done)}
         <div id="case-feedback">${done ? feedbackOf(q, answers[qIdx]) : ''}</div>
+        <div id="case-hands"></div>
         ${done ? `<div class="quiz-next is-next"><button class="btn btn-primary" id="case-next">
           ${qIdx + 1 >= cs.questions.length ? '結果を見る' : '次の設問へ'}</button></div>` : ''}
       </div>
@@ -447,6 +448,7 @@ const Afternoon = (() => {
           if (top < 0 || top > window.innerHeight * 0.6) window.scrollTo(0, window.scrollY + top - 90);
         }
       });
+      Hands.show(document.getElementById('case-hands'), `${cs.id}-${qIdx}`, btn.parentNode);
       const fb = document.getElementById('case-feedback');
       Quiz.settle($view().querySelector('.case-q .choices') || fb, fb, btn);
       return;
@@ -591,6 +593,7 @@ const Afternoon = (() => {
               : `<p><span class="rv-a">正解: ${KEYS[q.answer]} ${esc(q.choices[q.answer])}</span> / <span class="rv-your">自分の解答: ${KEYS[a]} ${esc(q.choices[a])}</span></p>`}
             <p class="rv-exp">${esc(q.exp)}</p>
             ${q.choices ? Why.review(q, a) : ''}
+            ${Hands.slot(`${cs.id}-${i}`)}
           </div>`).join('')}
       </div>` : '';
     const long = AP.papers.find((p) => p.fieldId === cs.fieldId && !Store.caseState(p.id)); // 同じ分野の、まだ解いていない「科目Bの長文」

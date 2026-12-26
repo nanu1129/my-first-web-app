@@ -153,6 +153,7 @@ const App = (() => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       const tag = e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.target.closest && e.target.closest('.widget')) return; // ハンズオンを操作している間は、Enter で次の問題へ進めない
       const view = document.querySelector('main .view:not([hidden])');
       if (!view || Paper.isOpen()) return; // 本番サイズの問題は、解答欄がいくつも並ぶので、数字のキーでは選ばない
       const idx = ['1', '2', '3', '4'].indexOf(e.key);

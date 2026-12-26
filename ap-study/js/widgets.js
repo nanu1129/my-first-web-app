@@ -1,11 +1,20 @@
 // さわって学ぶ: 教材内のインタラクティブ部品(ハンズオン)
+// render(el, set): set は「はじめの数値」。問題を解いたあとに開くときだけ、その問題の数値を渡す(教材では渡さない)
 const Widgets = (() => {
+  // 渡された数値を、部品で動かせる範囲に収める。渡されていなければ def を使う
+  const num = (v, lo, hi, def) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def);
+  const bits8 = (v) => Array.from({ length: 8 }, (_, i) => (v >> (7 - i)) & 1);
+  // スライダーのある部品は、枠を1回だけ書いて、動かしたときは data-o の場所だけを書き換える。
+  // 枠ごと書き直すと、つかんでいるスライダーも作り直されて、1目盛りで止まってしまう
+  const outputs = (el) => Object.fromEntries([...el.querySelectorAll('[data-o]')].map((x) => [x.dataset.o, x]));
+
   const REG = {
 
     // ---- 2進数メーカー: ビットをタップして10進数を作る ----
     bits: {
-      render(el) {
-        let bits = [0, 0, 1, 0, 1, 1, 0, 1];
+      render(el, set = {}) {
+        let bits = bits8(num(set.v, 0, 255, 45));
+        const hex = (b4) => b4.reduce((n, b) => n * 2 + b, 0).toString(16).toUpperCase();
         function paint() {
           const val = bits.reduce((n, b, i) => n + b * 2 ** (7 - i), 0);
           const terms = bits.map((b, i) => (b ? 2 ** (7 - i) : null)).filter((x) => x !== null);
@@ -18,7 +27,8 @@ const Widgets = (() => {
                 </button>`).join('')}
             </div>
             <p class="w-result">2進数 ${bits.join('')} = <span style="color:var(--accent)">${val}</span>
-              <small>${terms.length ? `(${terms.join(' + ')})` : '(すべて0)'}</small></p>
+              <small>${terms.length ? `(${terms.join(' + ')})` : '(すべて0)'}</small><br>
+              <small>16進数では ${hex(bits.slice(0, 4))}${hex(bits.slice(4))}(4桁ずつ ${bits.slice(0, 4).join('')} → ${hex(bits.slice(0, 4))}、${bits.slice(4).join('')} → ${hex(bits.slice(4))})</small></p>
             <p class="widget-note">上の小さい数字が各ビットの「重み」。1にしたビットの重みを合計すると10進数になります。255(全部1)まで作れます。</p>`;
           el.querySelectorAll('.w-bit').forEach((btn) => {
             btn.addEventListener('click', () => {
@@ -33,12 +43,37 @@ const Widgets = (() => {
 
     // ---- 論理演算ラボ: スイッチを切り替えてランプの点灯を見る ----
     logic: {
-      render(el) {
-        let A = 1, B = 0;
+      render(el, set = {}) {
+        // 問題に合わせて、出すランプ(式)を選べる
+        const EXPR = {
+          'A AND B': (a, b) => a & b,
+          'A OR B': (a, b) => a | b,
+          'A XOR B': (a, b) => a ^ b,
+          'NOT A': (a) => a ^ 1,
+          'A NAND B': (a, b) => (a & b) ^ 1,
+          'A NOR B': (a, b) => (a | b) ^ 1,
+          'A NAND A': (a) => (a & a) ^ 1,
+          'NOT (A NAND B)': (a, b) => a & b,
+          '(NOT A) NAND (NOT B)': (a, b) => ((a ^ 1) & (b ^ 1)) ^ 1,
+          'A AND (NOT B)': (a, b) => a & (b ^ 1),
+          A: (a) => a,
+          'A・B': (a, b) => a & b,
+          'A + B': (a, b) => a | b,
+          '¬(A・B)': (a, b) => (a & b) ^ 1,
+          '¬(A + B)': (a, b) => (a | b) ^ 1,
+          '¬A + ¬B': (a, b) => (a ^ 1) | (b ^ 1),
+          '¬A・¬B': (a, b) => (a ^ 1) & (b ^ 1),
+          'A・¬B': (a, b) => a & (b ^ 1),
+          'A・B + A・B̄': (a, b) => (a & b) | (a & (b ^ 1)),
+          '(A + B)・(A + ¬B)': (a, b) => (a | b) & (a | (b ^ 1)),
+        };
+        const names = set.lamps || ['A AND B', 'A OR B', 'A XOR B', 'NOT A'];
+        const note = !set.lamps ? 'AND=両方1のとき / OR=どちらかが1 / XOR=2つが「違う」とき。全部の組合せ(4通り)を試すと真理値表が頭に入ります。'
+          : /[・¬]/.test(names.join('')) ? '・ は AND(両方1のとき)、+ は OR(どちらかが1)、¬ と上の線は NOT(反対)。4通りとも試して、いつも同じ値になるランプどうしが「等しい式」です。'
+            : 'AND=両方1のとき / OR=どちらかが1 / XOR=2つが「違う」とき。NAND は AND の反対、NOR は OR の反対です。全部の組合せ(4通り)を試してみましょう。';
+        let A = num(set.A, 0, 1, 1), B = num(set.B, 0, 1, 0);
         function paint() {
-          const lamps = [
-            ['A AND B', A & B], ['A OR B', A | B], ['A XOR B', A ^ B], ['NOT A', A ^ 1],
-          ];
+          const lamps = names.map((name) => [name, EXPR[name](A, B)]);
           el.innerHTML = `
             <p class="widget-title">論理演算ラボ: スイッチAとBを切り替えて、どのランプが点くか確かめよう</p>
             <div class="w-switch-row">
@@ -52,7 +87,7 @@ const Widgets = (() => {
                   <span class="wl-val">${v}</span>
                 </div>`).join('')}
             </div>
-            <p class="widget-note">AND=両方1のとき / OR=どちらかが1 / XOR=2つが「違う」とき。全部の組合せ(4通り)を試すと真理値表が頭に入ります。</p>`;
+            <p class="widget-note">${note}</p>`;
           el.querySelectorAll('.w-switch').forEach((btn) => {
             btn.addEventListener('click', () => {
               if (btn.dataset.sw === 'A') A ^= 1; else B ^= 1;
@@ -66,29 +101,29 @@ const Widgets = (() => {
 
     // ---- サブネット・スライダー: /nを動かしてホスト数の変化を見る ----
     subnet: {
-      render(el) {
-        let n = 24;
+      render(el, set = {}) {
+        let n = num(set.n, 20, 30, 24);
+        el.innerHTML = `
+          <p class="widget-title">サブネット・スライダー: /(プレフィックス長)を動かしてみよう</p>
+          <div class="w-slider-row">
+            <span class="w-slider-val" data-o="n"></span>
+            <input type="range" min="20" max="30" value="${n}" aria-label="プレフィックス長">
+            <span class="w-slider-out">ホスト数 <b data-o="hosts"></b> 台</span>
+          </div>
+          <div class="w-bitbar">${'<span></span>'.repeat(32)}</div>
+          <p class="widget-note" data-o="note"></p>`;
+        const out = outputs(el);
+        const cells = el.querySelectorAll('.w-bitbar span');
         function paint() {
-          const hosts = 2 ** (32 - n) - 2;
+          const hosts = (2 ** (32 - n) - 2).toLocaleString();
           const mask = n >= 24 ? `255.255.255.${256 - 2 ** (32 - n)}` : `255.255.${256 - 2 ** (24 - n)}.0`;
-          el.innerHTML = `
-            <p class="widget-title">サブネット・スライダー: /(プレフィックス長)を動かしてみよう</p>
-            <div class="w-slider-row">
-              <span class="w-slider-val">/${n}</span>
-              <input type="range" min="20" max="30" value="${n}" id="w-subnet-range" aria-label="プレフィックス長">
-              <span style="font-size:12.5px;color:var(--ink-2);font-weight:700">ホスト数 <b style="color:var(--accent);font-size:16px">${hosts.toLocaleString()}</b> 台</span>
-            </div>
-            <div class="w-bitbar">
-              ${Array.from({ length: 32 }, (_, i) => `<span class="${i < n ? 'net' : ''}"></span>`).join('')}
-            </div>
-            <p class="widget-note">
-              青 = ネットワーク部(${n}ビット) / 白 = ホスト部(${32 - n}ビット)。サブネットマスクは ${mask}。<br>
-              ネットワーク部を1ビット増やすと、ホスト数は約半分になります(2^${32 - n} − 2 = ${hosts.toLocaleString()})。</p>`;
-          el.querySelector('#w-subnet-range').addEventListener('input', (e) => {
-            n = Number(e.target.value);
-            paint();
-          });
+          out.n.textContent = `/${n}`;
+          out.hosts.textContent = hosts;
+          cells.forEach((c, i) => c.classList.toggle('net', i < n));
+          out.note.innerHTML = `青 = ネットワーク部(${n}ビット) / 白 = ホスト部(${32 - n}ビット)。サブネットマスクは ${mask}。<br>
+            ネットワーク部を1ビット増やすと、ホスト数は約半分になります(2^${32 - n} − 2 = ${hosts})。`;
         }
+        el.oninput = (ev) => { n = Number(ev.target.value); paint(); };
         paint();
       },
     },
@@ -96,72 +131,71 @@ const Widgets = (() => {
     // ---- 暗号ラボ: シーザー暗号で「鍵」を体感する ----
     caesar: {
       render(el) {
-        let text = 'HELLO', shift = 3;
-        const enc = (s, k) => s.toUpperCase().replace(/[A-Z]/g,
+        let shift = 3;
+        const enc = (t, k) => t.toUpperCase().replace(/[A-Z]/g,
           (c) => String.fromCharCode((c.charCodeAt(0) - 65 + k) % 26 + 65));
-        function paint(focusInput) {
-          el.innerHTML = `
-            <p class="widget-title">暗号ラボ: 文字を「鍵の数」だけずらす一番シンプルな暗号(シーザー暗号)</p>
-            <div class="w-slider-row">
-              <input class="w-text" id="w-caesar-text" value="${text.replace(/"/g, '')}" maxlength="16"
-                placeholder="アルファベットを入力">
-              <span class="w-slider-val">鍵=${shift}</span>
-              <input type="range" min="1" max="25" value="${shift}" id="w-caesar-range">
-            </div>
-            <div class="w-out">暗号文: ${enc(text, shift) || '(文字を入力してね)'}</div>
-            <p class="widget-note">
-              同じ「鍵(ずらす数)」を知っている人だけが元に戻せる = これが<b>共通鍵暗号</b>の原型です。
-              ただし26通り試せば破られてしまうので、実際のAESなどは桁違いに複雑な計算でこれを行っています。</p>`;
-          const input = el.querySelector('#w-caesar-text');
-          input.addEventListener('input', () => {
-            text = input.value;
-            const pos = input.selectionStart;
-            paint(pos);
-          });
-          el.querySelector('#w-caesar-range').addEventListener('input', (e) => {
-            shift = Number(e.target.value);
-            paint();
-          });
-          if (focusInput != null) {
-            const inp = el.querySelector('#w-caesar-text');
-            inp.focus();
-            inp.setSelectionRange(focusInput, focusInput);
-          }
+        el.innerHTML = `
+          <p class="widget-title">暗号ラボ: 文字を「鍵の数」だけずらす一番シンプルな暗号(シーザー暗号)</p>
+          <div class="w-slider-row">
+            <input class="w-text" value="HELLO" maxlength="16" placeholder="アルファベットを入力" aria-label="暗号にする文字">
+            <span class="w-slider-val" data-o="key"></span>
+            <input type="range" min="1" max="25" value="${shift}" aria-label="鍵(ずらす数)">
+          </div>
+          <div class="w-out" data-o="text"></div>
+          <p class="widget-note">
+            同じ「鍵(ずらす数)」を知っている人だけが元に戻せる = これが<b>共通鍵暗号</b>の原型です。
+            ただし26通り試せば破られてしまうので、実際のAESなどは桁違いに複雑な計算でこれを行っています。</p>`;
+        const out = outputs(el);
+        const text = el.querySelector('.w-text');
+        function paint() {
+          out.key.textContent = `鍵=${shift}`;
+          out.text.textContent = `暗号文: ${enc(text.value, shift) || '(文字を入力してね)'}`;
         }
+        el.oninput = (ev) => {
+          if (ev.target !== text) shift = Number(ev.target.value);
+          paint();
+        };
         paint();
       },
     },
     // ---- 待ち行列シミュレータ: 利用率ρを動かすと待ち時間がどう伸びるか ----
     queue: {
-      render(el) {
-        let rho = 0.5;
+      render(el, set = {}) {
+        let rho = num(set.rho, 0.1, 0.95, 0.5);
+        const ts = set.ts || 2; // 1人あたりの平均サービス時間
+        const tu = set.tu || '分';
         const W = 300, H = 120, X0 = 40, Y0 = 130, MAX = 19;
         const px = (r) => X0 + (r / 0.95) * W;
         const py = (m) => Y0 - (Math.min(m, MAX) / MAX) * H;
+        const pts = [];
+        for (let r = 0; r <= 0.951; r += 0.01) pts.push(`${px(r).toFixed(1)},${py(r / (1 - r)).toFixed(1)}`);
+        el.innerHTML = `
+          <p class="widget-title">待ち行列シミュレータ: 窓口の利用率ρを動かして、待ち時間の変化を見てみよう</p>
+          <div class="w-slider-row">
+            <span class="w-slider-val" style="min-width:4.6em" data-o="rho"></span>
+            <input type="range" min="0.1" max="0.95" step="0.05" value="${rho}" aria-label="利用率">
+          </div>
+          <svg class="w-chart" viewBox="0 0 360 150" role="img" aria-label="利用率と待ち時間のグラフ">
+            <line x1="${X0}" y1="${Y0}" x2="${X0 + W}" y2="${Y0}" stroke="var(--ink-3)"/>
+            <line x1="${X0}" y1="${Y0}" x2="${X0}" y2="${Y0 - H}" stroke="var(--ink-3)"/>
+            <text x="${X0 + W}" y="${Y0 + 14}" text-anchor="end" font-size="10" fill="var(--ink-3)">利用率 ρ → 0.95</text>
+            <text x="${X0 - 4}" y="${Y0 - H}" text-anchor="end" font-size="10" fill="var(--ink-3)">19倍</text>
+            <polyline points="${pts.join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
+            <circle r="6" fill="var(--gold)" data-o="dot"/>
+          </svg>
+          <p class="w-result">平均待ち時間 = ρ/(1−ρ) × 平均サービス時間 = <span style="color:var(--accent)" data-o="m"></span>
+            <small data-o="wait"></small></p>
+          <p class="widget-note">ρ=0.5 で1倍、0.8 で4倍、0.9 で9倍。利用率が1に近づくと待ち時間が急に伸びるので、窓口やサーバの利用率は余裕をもたせて設計します。</p>`;
+        const out = outputs(el);
         function paint() {
           const m = rho / (1 - rho);
-          const ts = 2; // 平均サービス時間(分)
-          let pts = [];
-          for (let r = 0; r <= 0.951; r += 0.01) pts.push(`${px(r).toFixed(1)},${py(r / (1 - r)).toFixed(1)}`);
-          el.innerHTML = `
-            <p class="widget-title">待ち行列シミュレータ: 窓口の利用率ρを動かして、待ち時間の変化を見てみよう</p>
-            <div class="w-slider-row">
-              <span class="w-slider-val">ρ = ${rho.toFixed(2)}</span>
-              <input type="range" min="0.1" max="0.95" step="0.05" value="${rho}" id="w-queue-range" aria-label="利用率">
-            </div>
-            <svg class="w-chart" viewBox="0 0 360 150" role="img" aria-label="利用率と待ち時間のグラフ">
-              <line x1="${X0}" y1="${Y0}" x2="${X0 + W}" y2="${Y0}" stroke="var(--ink-3)"/>
-              <line x1="${X0}" y1="${Y0}" x2="${X0}" y2="${Y0 - H}" stroke="var(--ink-3)"/>
-              <text x="${X0 + W}" y="${Y0 + 14}" text-anchor="end" font-size="10" fill="var(--ink-3)">利用率 ρ → 0.95</text>
-              <text x="${X0 - 4}" y="${Y0 - H}" text-anchor="end" font-size="10" fill="var(--ink-3)">19倍</text>
-              <polyline points="${pts.join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
-              <circle cx="${px(rho)}" cy="${py(m)}" r="6" fill="var(--gold)"/>
-            </svg>
-            <p class="w-result">平均待ち時間 = ρ/(1−ρ) × 平均サービス時間 = <span style="color:var(--accent)">${m.toFixed(2)}倍</span>
-              <small>(1人の処理が${ts}分なら、平均 ${(m * ts).toFixed(1)}分 待つ)</small></p>
-            <p class="widget-note">ρ=0.5 で1倍、0.8 で4倍、0.9 で9倍。利用率が1に近づくと待ち時間が急に伸びるので、窓口やサーバの利用率は余裕をもたせて設計します。</p>`;
-          el.querySelector('#w-queue-range').addEventListener('input', (e) => { rho = Number(e.target.value); paint(); });
+          out.rho.textContent = `ρ = ${rho.toFixed(2)}`;
+          out.dot.setAttribute('cx', px(rho).toFixed(1));
+          out.dot.setAttribute('cy', py(m).toFixed(1));
+          out.m.textContent = `${m.toFixed(2)}倍`;
+          out.wait.textContent = `(1人の処理が${ts}${tu}なら、平均 ${(m * ts).toFixed(1)}${tu} 待つ)`;
         }
+        el.oninput = (ev) => { rho = Number(ev.target.value); paint(); };
         paint();
       },
     },
@@ -212,83 +246,117 @@ const Widgets = (() => {
 
     // ---- 伝送時間計算機 ----
     transfer: {
-      render(el) {
-        let mb = 1000, mbps = 100, eff = 80;
+      render(el, set = {}) {
+        let mb = num(set.mb, 1, 5000, 1000), eff = num(set.eff, 50, 100, 80), mbps = num(set.mbps, 0.1, 10000, 100);
+        // 小さいデータの問題から開いたときは、細かく動かせるようにする
+        const step = mb < 100 ? 1 : mb % 100 ? 10 : 100;
+        const SPEEDS = [...new Set([...(mb < 100 ? [1, 10, 100, 1000] : [10, 100, 1000, 10000]), mbps])].sort((a, b) => a - b);
+        const sec = (v) => (v >= 100 ? Math.round(v) : v >= 1 ? Number(v.toFixed(1)) : Number(v.toPrecision(2))).toLocaleString();
+        el.innerHTML = `
+          <p class="widget-title">伝送時間計算機: データ量・回線速度・伝送効率を変えてみよう</p>
+          <div class="w-slider-row">
+            <span class="w-slider-val" style="min-width:7.4em" data-o="mb"></span>
+            <input type="range" min="${step}" max="${step === 1 ? 100 : 5000}" step="${step}" value="${mb}" data-k="mb" aria-label="データ量">
+          </div>
+          <div class="w-slider-row">
+            <span class="w-slider-val" style="min-width:7.4em" data-o="mbps"></span>
+            <input type="range" min="0" max="${SPEEDS.length - 1}" step="1" value="${SPEEDS.indexOf(mbps)}" data-k="mbps" aria-label="回線速度">
+          </div>
+          <div class="w-slider-row">
+            <span class="w-slider-val" style="min-width:7.4em" data-o="eff"></span>
+            <input type="range" min="50" max="100" step="10" value="${eff}" data-k="eff" aria-label="伝送効率">
+          </div>
+          <p class="w-result">伝送時間 = <span data-o="calc"></span> = <span style="color:var(--accent)" data-o="sec"></span></p>
+          <p class="widget-note">ポイントは「バイトをビットに直す(×8)」こと。回線速度はビット/秒、データ量はバイトで出題されることが多いので、単位をそろえてから割り算します。</p>`;
+        const out = outputs(el);
         function paint() {
-          const bits = mb * 8; // Mビット
-          const sec = bits / (mbps * eff / 100);
-          el.innerHTML = `
-            <p class="widget-title">伝送時間計算機: データ量・回線速度・伝送効率を変えてみよう</p>
-            <div class="w-slider-row">
-              <span class="w-slider-val" style="min-width:6.5em">${mb.toLocaleString()} Mバイト</span>
-              <input type="range" min="100" max="5000" step="100" value="${mb}" id="w-tr-size" aria-label="データ量">
-            </div>
-            <div class="w-slider-row">
-              <span class="w-slider-val" style="min-width:6.5em">${mbps.toLocaleString()} Mbps</span>
-              <input type="range" min="0" max="3" step="1" value="${[10, 100, 1000, 10000].indexOf(mbps)}" id="w-tr-speed" aria-label="回線速度">
-            </div>
-            <div class="w-slider-row">
-              <span class="w-slider-val" style="min-width:6.5em">効率 ${eff}%</span>
-              <input type="range" min="50" max="100" step="10" value="${eff}" id="w-tr-eff" aria-label="伝送効率">
-            </div>
-            <p class="w-result">伝送時間 = ${mb.toLocaleString()}Mバイト × 8 ÷ (${mbps.toLocaleString()}Mbps × ${eff / 100})
-              = <span style="color:var(--accent)">${sec >= 100 ? Math.round(sec).toLocaleString() : sec.toFixed(1)} 秒</span></p>
-            <p class="widget-note">ポイントは「バイトをビットに直す(×8)」こと。回線速度はビット/秒、データ量はバイトで出題されることが多いので、単位をそろえてから割り算します。</p>`;
-          el.querySelector('#w-tr-size').addEventListener('input', (e) => { mb = Number(e.target.value); paint(); });
-          el.querySelector('#w-tr-speed').addEventListener('input', (e) => { mbps = [10, 100, 1000, 10000][Number(e.target.value)]; paint(); });
-          el.querySelector('#w-tr-eff').addEventListener('input', (e) => { eff = Number(e.target.value); paint(); });
+          out.mb.textContent = `${mb.toLocaleString()} Mバイト`;
+          out.mbps.textContent = `${mbps.toLocaleString()} Mbps`;
+          out.eff.textContent = `効率 ${eff}%`;
+          out.calc.textContent = `${mb.toLocaleString()}Mバイト × 8 ÷ (${mbps.toLocaleString()}Mbps × ${eff / 100})`;
+          out.sec.textContent = `${sec((mb * 8) / (mbps * eff / 100))} 秒`;
         }
+        el.oninput = (ev) => {
+          const v = Number(ev.target.value);
+          if (ev.target.dataset.k === 'mb') mb = v; else if (ev.target.dataset.k === 'mbps') mbps = SPEEDS[v]; else eff = v;
+          paint();
+        };
         paint();
       },
     },
 
     // ---- EVMシミュレータ ----
     evm: {
-      render(el) {
-        let pv = 100, ev = 80, ac = 90;
-        function judge(v, good, bad) { return v >= 0 ? good : bad; }
+      render(el, set = {}) {
+        // 問題に出てこない値は null にする(PV がなければ進捗、AC がなければコストの欄を出さない)。
+        // bac(完成時の総予算)を渡すと、完成時の見込み(EAC)も2通りの考え方で計算する
+        const v = { pv: 100, ev: 80, ac: 90, ...set };
+        const NAME = { pv: ['PV 計画価値', 'var(--ink-3)'], ev: ['EV 出来高', 'var(--accent)'], ac: ['AC 実コスト', 'var(--gold)'] };
+        const keys = ['pv', 'ev', 'ac'].filter((k) => v[k] != null);
+        const max = [200, 500, 1000, 2000].find((m) => m >= Math.max(...keys.map((k) => v[k]))) || 5000;
+        const step = keys.every((k) => v[k] % 10 === 0) ? 10 : 1;
+        const unit = set.unit || '万円';
+        const yen = (n) => `${Math.round(n).toLocaleString()}${unit}`;
+        const signed = (n) => (n < 0 ? `−${Math.abs(n).toLocaleString()}` : n.toLocaleString());
+        const lamp = (name, key) => `<div class="w-lamp" data-o="${key}"><span class="wl-name">${name}</span><span class="wl-val"></span></div>`;
+        el.innerHTML = `
+          <p class="widget-title">EVMシミュレータ: 計画・出来高・実コストを動かして、進捗とコストを判定しよう</p>
+          ${keys.map((k) => `
+            <div class="w-slider-row">
+              <span class="w-slider-val" style="min-width:3em">${k.toUpperCase()}</span>
+              <input type="range" min="0" max="${max}" step="${step}" value="${v[k]}" data-k="${k}" aria-label="${k.toUpperCase()}">
+            </div>`).join('')}
+          ${keys.map((k) => `
+            <div class="w-bar-row"><span class="w-bar-label">${NAME[k][0]}</span>
+              <span class="w-bar"><span style="background:${NAME[k][1]}" data-o="bar-${k}"></span></span>
+              <span class="w-bar-val" style="width:68px" data-o="val-${k}"></span></div>`).join('')}
+          <div class="w-lamps">
+            ${v.pv == null ? '' : lamp('SV = EV−PV', 'sv')}${v.ac == null ? '' : lamp('CV = EV−AC', 'cv')}
+            ${v.pv == null ? '' : lamp('SPI = EV÷PV', 'spi')}${v.ac == null ? '' : lamp('CPI = EV÷AC', 'cpi')}
+          </div>
+          <p class="w-result" data-o="judge"></p>
+          ${v.bac ? '<div class="av-calc" data-o="eac"></div>' : ''}
+          <p class="widget-note">どれも「EV(実際に終わった仕事の価値)」が主役。${v.pv == null ? 'CVはマイナス、CPIは1未満' : v.ac == null ? 'SVはマイナス、SPIは1未満' : 'SV・CVはマイナス、SPI・CPIは1未満'}なら黄色に光ります。</p>`;
+        const out = outputs(el);
+        const show = (key, text, lit) => {
+          if (!out[key]) return;
+          out[key].classList.toggle('lit', lit);
+          out[key].querySelector('.wl-val').textContent = text;
+        };
+        const word = (n, zero, good, bad) => `<span style="color:${n >= 0 ? 'var(--ok)' : 'var(--ng)'}">${n === 0 ? zero : n > 0 ? good : bad}</span>`;
         function paint() {
-          const sv = ev - pv, cv = ev - ac;
-          const spi = pv ? ev / pv : 0, cpi = ac ? ev / ac : 0;
-          const bar = (label, v, col) => `
-            <div class="w-bar-row"><span class="w-bar-label">${label}</span>
-              <span class="w-bar"><span style="width:${Math.min(100, v / 2)}%;background:${col}"></span></span>
-              <span class="w-bar-val">${v}万円</span></div>`;
-          el.innerHTML = `
-            <p class="widget-title">EVMシミュレータ: 計画・出来高・実コストを動かして、進捗とコストを判定しよう</p>
-            ${['pv', 'ev', 'ac'].map((k) => `
-              <div class="w-slider-row">
-                <span class="w-slider-val" style="min-width:3em">${k.toUpperCase()}</span>
-                <input type="range" min="0" max="200" step="10" value="${{ pv, ev, ac }[k]}" data-k="${k}" aria-label="${k.toUpperCase()}">
-              </div>`).join('')}
-            ${bar('PV 計画価値', pv, 'var(--ink-3)')}${bar('EV 出来高', ev, 'var(--accent)')}${bar('AC 実コスト', ac, 'var(--gold)')}
-            <div class="w-lamps">
-              <div class="w-lamp ${sv < 0 ? 'lit' : ''}"><span class="wl-name">SV = EV−PV</span><span class="wl-val">${sv}</span></div>
-              <div class="w-lamp ${cv < 0 ? 'lit' : ''}"><span class="wl-name">CV = EV−AC</span><span class="wl-val">${cv}</span></div>
-              <div class="w-lamp ${spi < 1 ? 'lit' : ''}"><span class="wl-name">SPI = EV÷PV</span><span class="wl-val">${spi.toFixed(2)}</span></div>
-              <div class="w-lamp ${cpi < 1 ? 'lit' : ''}"><span class="wl-name">CPI = EV÷AC</span><span class="wl-val">${cpi.toFixed(2)}</span></div>
-            </div>
-            <p class="w-result">進捗: <span style="color:${sv >= 0 ? 'var(--ok)' : 'var(--ng)'}">${judge(sv, sv === 0 ? '計画どおり' : '前倒し', '遅れ')}</span>
-              ・ コスト: <span style="color:${cv >= 0 ? 'var(--ok)' : 'var(--ng)'}">${judge(cv, cv === 0 ? '予算どおり' : '予算内', '予算超過')}</span></p>
-            <p class="widget-note">どれも「EV(実際に終わった仕事の価値)」が主役。SV・CVはマイナス、SPI・CPIは1未満なら黄色に光ります。</p>`;
-          el.querySelectorAll('input[data-k]').forEach((inp) => {
-            inp.addEventListener('input', () => {
-              const v = Number(inp.value);
-              if (inp.dataset.k === 'pv') pv = v; else if (inp.dataset.k === 'ev') ev = v; else ac = v;
-              paint();
-            });
+          keys.forEach((k) => {
+            out[`bar-${k}`].style.width = `${(v[k] / max) * 100}%`;
+            out[`val-${k}`].textContent = yen(v[k]);
           });
+          const sv = v.ev - v.pv, cv = v.ev - v.ac;
+          const spi = v.pv ? v.ev / v.pv : 0, cpi = v.ac ? v.ev / v.ac : 0;
+          show('sv', signed(sv), sv < 0);
+          show('cv', signed(cv), cv < 0);
+          show('spi', spi.toFixed(2), spi < 1);
+          show('cpi', cpi.toFixed(2), cpi < 1);
+          const lines = [];
+          if (v.pv != null) lines.push(`進捗: ${word(sv, '計画どおり', '前倒し', '遅れ')}`);
+          if (v.ac != null) lines.push(`コスト: ${word(cv, '予算どおり', '予算内', '予算超過')}`);
+          out.judge.innerHTML = lines.join(' ・ ');
+          if (v.bac) {
+            const n = (x) => x.toLocaleString();
+            out.eac.innerHTML = `<div>完成したときの総コストの見込み(EAC)。総予算 BAC = ${yen(v.bac)}</div>
+              <div>・今の効率が続くなら: BAC ÷ CPI = ${n(v.bac)} ÷ (${n(v.ev)} ÷ ${n(v.ac)}) = <b>${v.ev && v.ac ? yen((v.bac * v.ac) / v.ev) : '計算できない'}</b></div>
+              <div>・残りは計画どおりなら: AC + (BAC − EV) = ${n(v.ac)} + (${n(v.bac)} − ${n(v.ev)}) = <b>${yen(v.ac + v.bac - v.ev)}</b></div>`;
+          }
         }
+        el.oninput = (ev) => { v[ev.target.dataset.k] = Number(ev.target.value); paint(); };
         paint();
       },
     },
 
     // ---- パリティチェック: 受信したビットを反転させて、誤りを見つけられるか試す ----
     parity: {
-      render(el) {
+      render(el, set = {}) {
         let data = [1, 0, 1, 1, 0, 0, 1];
-        let recv = null;
         const code = () => data.concat(data.reduce((p, b) => p ^ b, 0)); // 偶数パリティ
+        let recv = set.flip ? code().map((b, i) => (set.flip.includes(i) ? b ^ 1 : b)) : null;
         function paint() {
           const sent = code();
           if (!recv) recv = sent.slice();
@@ -333,7 +401,7 @@ const Widgets = (() => {
 
     // ---- SQL実行ラボ: 用意したSQLを選んで、行の絞込みと結果を見る ----
     sql: {
-      render(el) {
+      render(el, set = {}) {
         const HEAD = ['商品番号', '商品名', '分類', '価格'];
         const DATA = [
           [101, 'メロンパン', 'パン', 180], [102, 'カレーパン', 'パン', 220], [103, '食パン', 'パン', 350],
@@ -394,7 +462,7 @@ const Widgets = (() => {
             note: `かっこの中の SELECT(副問合せ)が先に実行され、全商品の平均 ${fmt(overall)}円 が求まります。それより高い商品だけが残ります。`,
           },
         ];
-        let qi = 0;
+        let qi = num(set.q, 0, Q.length - 1, 0);
         const table = (head, rows, rowCls) => `
           <div class="lesson-table-wrap"><table class="lesson-table w-sql-table">
             <thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead>
@@ -431,30 +499,36 @@ const Widgets = (() => {
 
     // ---- 索引の威力: データ件数と探す回数 ----
     'index-power': {
-      render(el) {
-        let e = 6;
+      render(el, set = {}) {
+        let e = num(set.e, 3, 8, 6);
         const jp = (n) => (n >= 1e8 ? `${Math.round(n / 1e7) / 10}億`
           : n >= 1e4 ? `${Math.round(n / 1e4).toLocaleString()}万` : Math.round(n).toLocaleString());
+        el.innerHTML = `
+          <p class="widget-title">索引の威力: データの件数を増やして、探す回数を比べてみよう</p>
+          <div class="w-slider-row">
+            <span class="w-slider-val" style="min-width:6em" data-o="n"></span>
+            <input type="range" min="3" max="8" step="1" value="${e}" aria-label="データの件数">
+          </div>
+          <div class="w-bar-row"><span class="w-bar-label">端から順に探す</span>
+            <span class="w-bar"><span style="width:100%;background:var(--gold)"></span></span>
+            <span class="w-bar-val" style="width:auto;min-width:7.5em" data-o="lin"></span></div>
+          <div class="w-bar-row"><span class="w-bar-label">索引で絞り込む</span>
+            <span class="w-bar"><span style="background:var(--accent)" data-o="bar"></span></span>
+            <span class="w-bar-val" style="width:auto;min-width:7.5em" data-o="idx"></span></div>
+          <p class="w-result">索引を使うと、比べる回数は <span style="color:var(--accent)" data-o="gain"></span></p>
+          <p class="widget-note">件数が10倍になると、端から探す回数も10倍になりますが、索引で「半分ずつ絞り込む」回数は3〜4回増えるだけです。実際のB+木は1回の読込みで数百の枝から選べるので、1億件でも数回の読込みで目的の行にたどり着けます。</p>`;
+        const out = outputs(el);
         function paint() {
           const n = 10 ** e;
           const lin = n / 2;
           const idx = Math.ceil(Math.log2(n));
-          el.innerHTML = `
-            <p class="widget-title">索引の威力: データの件数を増やして、探す回数を比べてみよう</p>
-            <div class="w-slider-row">
-              <span class="w-slider-val" style="min-width:6em">${jp(n)}件</span>
-              <input type="range" min="3" max="8" step="1" value="${e}" id="w-ix" aria-label="データの件数">
-            </div>
-            <div class="w-bar-row"><span class="w-bar-label">端から順に探す</span>
-              <span class="w-bar"><span style="width:100%;background:var(--gold)"></span></span>
-              <span class="w-bar-val" style="width:auto;min-width:7.5em">平均 ${jp(lin)}回</span></div>
-            <div class="w-bar-row"><span class="w-bar-label">索引で絞り込む</span>
-              <span class="w-bar"><span style="width:${Math.max(0.8, (idx / lin) * 100)}%;background:var(--accent)"></span></span>
-              <span class="w-bar-val" style="width:auto;min-width:7.5em">約 ${idx}回</span></div>
-            <p class="w-result">索引を使うと、比べる回数は <span style="color:var(--accent)">約${jp(lin / idx)}分の1</span></p>
-            <p class="widget-note">件数が10倍になると、端から探す回数も10倍になりますが、索引で「半分ずつ絞り込む」回数は3〜4回増えるだけです。実際のB+木は1回の読込みで数百の枝から選べるので、1億件でも数回の読込みで目的の行にたどり着けます。</p>`;
-          el.querySelector('#w-ix').addEventListener('input', (ev) => { e = Number(ev.target.value); paint(); });
+          out.n.textContent = `${jp(n)}件`;
+          out.lin.textContent = `平均 ${jp(lin)}回`;
+          out.bar.style.width = `${Math.max(0.8, (idx / lin) * 100)}%`;
+          out.idx.textContent = `約 ${idx}回`;
+          out.gain.textContent = `約${jp(lin / idx)}分の1`;
         }
+        el.oninput = (ev) => { e = Number(ev.target.value); paint(); };
         paint();
       },
     },
@@ -462,7 +536,7 @@ const Widgets = (() => {
     // ---- 網羅チェッカー: テストする人を選んで、流れ図の通った道と、満たした網羅基準を確かめる ----
     // 例は「もし 18歳以上 かつ 会員 なら 割引する」。試験に出る if (A > 0 and B > 0) と同じ形
     coverage: {
-      render(el) {
+      render(el, set = {}) {
         const CASES = [
           { n: '①', who: '20歳の会員', a: 1, b: 1 },
           { n: '②', who: '20歳の非会員', a: 1, b: 0 },
@@ -480,7 +554,7 @@ const Widgets = (() => {
           { k: 'multi', name: '複数条件網羅', what: '条件の組合せ(2² = 4通り)をすべて試す', need: CASES.map((c, i) => ['c' + i, c.n]) },
         ];
         const PRESETS = [['①だけ', [0]], ['①+②', [0, 1]], ['②+③ 落とし穴', [1, 2]], ['①+④', [0, 3]], ['4人全部', [0, 1, 2, 3]]];
-        const sel = new Set([1, 2]); // 最初は「条件網羅の落とし穴」の状態で見せる
+        const sel = new Set(set.sel || [1, 2]); // 最初は「条件網羅の落とし穴」の状態で見せる
         const $ = (s) => el.querySelector(s);
         el.innerHTML = `
           <p class="widget-title">網羅チェッカー: テストする人を選んで、どの網羅基準を満たすか確かめよう</p>
@@ -679,11 +753,11 @@ const Widgets = (() => {
 
     // ---- バックアップ比べ: 差分と増分で、毎日取る中身と、元に戻すのに要るものを比べる ----
     backup: {
-      render(el) {
+      render(el, set = {}) {
         const DAYS = ['日', '月', '火', '水', '木', '金', '土'];
         const FILES = ['', 'A', 'B', 'C', 'D', 'E', 'F']; // その曜日に変更したファイル
-        let mode = 'diff';
-        let fail = 4; // 木曜日の夜に障害
+        let mode = set.mode || 'diff';
+        let fail = num(set.fail, 1, 6, 4); // はじめは木曜日の夜に障害
         el.innerHTML = `
           <p class="widget-title">バックアップ比べ: 差分と増分で、毎日の中身と、元に戻すのに要るものを比べよう</p>
           <p class="widget-note bk-premise">日曜日にフルバックアップを取り、月曜日から毎日1つずつファイル(A〜F)を変更する場合で比べます。</p>
@@ -733,7 +807,7 @@ const Widgets = (() => {
 
     // ---- 鍵えらび: 暗号化と署名で、誰のどの鍵を使うかを選ぶ ----
     keys: {
-      render(el) {
+      render(el, set = {}) {
         const KEYS = ['A-pub', 'A-sec', 'B-pub', 'B-sec'];
         const kname = (k) => `${k[0]}さんの${k.endsWith('pub') ? '公開鍵' : '秘密鍵'}`;
         const P = {
@@ -765,7 +839,7 @@ const Widgets = (() => {
           if (i === 0) return '公開鍵は誰でも持っているので、それで作った署名は、誰にでも作れてしまいます。';
           return 'この署名は、Aさんの秘密鍵で作られています。確かめるには、ペアになるAさんの公開鍵が必要です。';
         }
-        let cur = 'enc';
+        let cur = set.p || 'enc';
         const got = { enc: [null, null], sig: [null, null] }; // 選んだ鍵
         el.innerHTML = `
           <p class="widget-title">鍵えらび: Aさんが Bさんにメッセージを送るとき、誰のどの鍵を使う?</p>
@@ -812,9 +886,10 @@ const Widgets = (() => {
 
     // ---- 稼働率の計算: つなぎ方と各装置の稼働率を変えて、途中の式を確かめる ----
     availability: {
-      render(el) {
-        const v = { A: 90, B: 90, C: 90 }; // 百分率(0.80〜0.99 をスライダーで選ぶ)
-        let cfg = 'series';
+      render(el, set = {}) {
+        const v = {}; // 百分率(0.80〜0.99 をスライダーで選ぶ)
+        ['A', 'B', 'C'].forEach((k) => { v[k] = num(set[k], 80, 99, 90); });
+        let cfg = set.cfg || 'series';
         const CFG = { series: '直列', parallel: '並列', mix: '並列のあとに直列' };
         const r4 = (x) => String(Math.round(x * 10000) / 10000);
         const f2 = (n) => (n / 100).toFixed(2);
@@ -887,9 +962,9 @@ const Widgets = (() => {
 
     // ---- スタブとドライバ: 結合テストの順番で、どこに代役が入るかを見る ----
     stubdriver: {
-      render(el) {
-        let mode = 'top';
-        let step = 0;
+      render(el, set = {}) {
+        let mode = set.mode || 'top';
+        let step = num(set.step, 0, 2, 0);
         const POS = { A: [170, 26], B: [95, 86], C: [245, 86], D: [45, 146], E: [150, 146] };
         const EDGES = [['A', 'B'], ['A', 'C'], ['B', 'D'], ['B', 'E']];
         // real = テストする本物 / stub = 呼ばれる側の代役 / driver = 呼ぶ側の代役 / none = まだない
@@ -954,15 +1029,16 @@ const Widgets = (() => {
 
     // ---- ページの置換え: FIFO と LRU で、どのページを追い出すかを1歩ずつ比べる ----
     'page-replace': {
-      render(el) {
-        const SEQ = { ex: [1, 2, 3, 1, 4, 1, 2], more: [2, 3, 2, 1, 5, 2, 4, 5] };
+      render(el, set = {}) {
+        // refs を渡すと、「この問題の並び」を選べるようにして、そこから始める
+        const SEQ = { ex: [1, 2, 3, 1, 4, 1, 2], more: [2, 3, 2, 1, 5, 2, 4, 5], ...(set.refs ? { own: set.refs } : {}) };
         const SLOTS = 3; // 主記憶の枠の数
         const ALGO = {
           fifo: { tab: '<b>FIFO</b><small>先に読み込んだ順</small>', order: '読み込んだ順', out: 'いちばん前に読み込んだ' },
           lru: { tab: '<b>LRU</b><small>長く使っていない順</small>', order: '使った順', out: 'いちばん長く使われていない' },
         };
-        let algo = 'fifo';
-        let seq = 'ex';
+        let algo = set.algo || 'fifo';
+        let seq = set.refs ? 'own' : 'ex';
         let step = 0; // いくつ目の参照まで進めたか(0 = まだ始めていない)
 
         // 参照の列を最初から順にたどり、各時点の枠の中身と「追い出す順番」を記録する
@@ -990,7 +1066,7 @@ const Widgets = (() => {
           <p class="widget-title">ページの置換え: 主記憶の枠は3つ。FIFO と LRU で、追い出すページを1歩ずつ比べよう</p>
           <div class="hx-tabs is-grid">${Object.keys(ALGO).map((k) => `<button type="button" class="hx-tab" data-a="${k}">${ALGO[k].tab}</button>`).join('')}</div>
           <p class="w-row-label">参照するページの順番</p>
-          <div class="hx-tabs is-grid"><button type="button" class="hx-tab" data-q="ex">1,2,3,1,4,1,2</button><button type="button" class="hx-tab" data-q="more">2,3,2,1,5,2,4,5</button></div>
+          <div class="hx-tabs is-grid">${set.refs ? `<button type="button" class="hx-tab is-own" data-q="own"><b>この問題の並び</b> ${set.refs.join(',')}</button>` : ''}<button type="button" class="hx-tab" data-q="ex">1,2,3,1,4,1,2</button><button type="button" class="hx-tab" data-q="more">2,3,2,1,5,2,4,5</button></div>
           <table class="pr-table"></table>
           <p class="pr-legend"><span class="hx-nw"><span class="pr-f">●</span> ページフォールト(読み込む)</span>　<span class="hx-nw"><span class="pr-h">○</span> 主記憶にあった</span></p>
           <div class="pr-queue"></div>
@@ -1066,8 +1142,8 @@ const Widgets = (() => {
 
     // ---- 日程の計算: 作業の日数を変えて、最早開始・最遅開始・余裕とクリティカルパスを確かめる ----
     schedule: {
-      render(el) {
-        const d = { A: 3, B: 4, C: 5, D: 2, E: 3 };
+      render(el, set = {}) {
+        const d = { A: 3, B: 4, C: 5, D: 2, E: 3, ...set.d };
         const KS = ['A', 'B', 'C', 'D', 'E'];
         const PRE = { A: [], B: ['A'], C: ['A'], D: ['B'], E: ['C', 'D'] };
         const NEXT = { A: ['B', 'C'], B: ['D'], C: ['E'], D: ['E'], E: [] };
@@ -1076,7 +1152,7 @@ const Widgets = (() => {
         const EDGE = { A: [1, 2], B: [2, 3], C: [2, 4], D: [3, 4], E: [4, 5] };
         const LBL = { A: [61, 96, 'middle'], B: [132, 66, 'end'], C: [176, 96, 'middle'], D: [222, 66, 'start'], E: [285, 96, 'middle'] };
         const STEPS = ['<b>① 最早開始</b><small>前から足す</small>', '<b>② 最遅開始</b><small>後ろから引く</small>', '<b>③ 余裕</b><small>最遅 − 最早</small>'];
-        let step = 0;
+        let step = num(set.step, 0, 2, 0);
 
         function calc() {
           const es = {};
@@ -1164,7 +1240,7 @@ const Widgets = (() => {
 
     // ---- 契約の形: 請負・準委任・派遣で、だれが働く人に指示を出すか・完成の責任があるかを比べる ----
     contract: {
-      render(el) {
+      render(el, set = {}) {
         const T = {
           ukeoi: {
             name: '請負', deal: '請負契約', left: ['注文者', '仕事を頼む会社'], right: ['請負人', '引き受ける会社'], worker: '請負人の社員', cmd: 'right',
@@ -1190,7 +1266,7 @@ const Widgets = (() => {
           jun: '準委任は「作業をきちんと行うこと」に報酬を払う契約です。完成の責任はなく、指示を出すのは引き受けた会社です。',
           haken: '派遣は、働く人を受け入れる契約です。指示を出すのは受け入れた会社(派遣先)で、完成の責任はありません。',
         };
-        let cur = 'ukeoi';
+        let cur = set.cur || 'ukeoi';
         const got = {}; // 問題ごとに選んだ答え
 
         function diagram(t) {
@@ -1270,17 +1346,18 @@ const Widgets = (() => {
 
     // ---- 意思決定の基準: 利得表を見て、考え方ごとに選ぶ案を当てる ----
     decision: {
-      render(el) {
-        const EX = [[50, 30, -10], [40, 25, 10], [80, 20, -30]]; // 例題の利得表(案A〜C × 需要が多い・ふつう・少ない)
-        const NAMES = ['A', 'B', 'C'];
+      render(el, set = {}) {
+        const EX = set.table || [[50, 30, -10], [40, 25, 10], [80, 20, -30]]; // 例題の利得表(案A〜C × 需要が多い・ふつう・少ない)
+        const NAMES = set.names || ['A', 'B', 'C'];
+        const COLS = set.cols || ['多い', 'ふつう', '少ない'];
         const RULE = {
           maximin: { tab: '<b>マクシミン</b><small>最悪の場合どうしを比べる</small>', col: '最悪', hint: 'マクシミンは、各案の「いちばん悪い場合」だけを見て、その中で最も大きい案を選びます。' },
           maximax: { tab: '<b>マクシマックス</b><small>最良の場合どうしを比べる</small>', col: '最良', hint: 'マクシマックスは、各案の「いちばん良い場合」だけを見て、その中で最も大きい案を選びます。' },
           regret: { tab: '<b>ミニマックスリグレット</b><small>後悔の大きさを比べる</small>', col: '後悔の<br>最大', hint: 'ミニマックスリグレットは、列ごとに「その列の最大 − その案の利得」(後悔)を出し、各案の後悔の最大値が最も小さい案を選びます。' },
         };
         let table = EX;
-        let rule = 'maximin';
-        let st = {}; // 考え方ごとに { pick: 選んだ案, shown: 答えを見せたか }
+        let rule = set.rule || 'maximin';
+        let st = set.show ? { [rule]: { shown: true, peek: true } } : {}; // 考え方ごとに { pick: 選んだ案, shown: 答えを見せたか }
         const fmt = (v) => (v < 0 ? `−${-v}` : String(v));
 
         // 考え方ごとに、各案の「比べる値」と、選ぶ案を求める
@@ -1309,7 +1386,7 @@ const Widgets = (() => {
         el.innerHTML = `
           <p class="widget-title">意思決定の基準: 考え方ごとに、選ぶ案を当ててみよう</p>
           <div class="hx-tabs is-grid dc-rules">${Object.keys(RULE).map((r) => `<button type="button" class="hx-tab" data-r="${r}">${RULE[r].tab}</button>`).join('')}</div>
-          <p class="dc-cap">利得表(単位: 万円)。将来、需要がどうなるかの確率は分からない</p>
+          <p class="dc-cap">利得表(単位: ${set.unit || '万円'})。将来、${set.colHead || '需要'}がどうなるかの確率は分からない</p>
           <table class="dc-table"></table>
           <p class="w-row-label">この考え方で選ぶ案は?</p>
           <div class="hx-tabs is-grid is-3">${NAMES.map((n, i) => `<button type="button" class="hx-tab" data-p="${i}">案${n}</button>`).join('')}</div>
@@ -1317,7 +1394,7 @@ const Widgets = (() => {
           <div class="hx-tabs hx-after">
             <button type="button" class="hx-tab" data-reveal>答えと計算を見る</button>
             <button type="button" class="hx-tab" data-new>新しい表で練習</button>
-            <button type="button" class="hx-tab" data-ex>例題の表に戻す</button>
+            <button type="button" class="hx-tab" data-ex>${set.table ? '問題' : '例題'}の表に戻す</button>
           </div>`;
 
         function paint() {
@@ -1335,8 +1412,8 @@ const Widgets = (() => {
           const isKey = (i, j) => shown && (rule === 'regret' ? s.regret[i][j] === s.key[i] : table[i][j] === s.key[i]);
           const maxRow = rule === 'regret' ? `<tr class="dc-max"><th scope="row">列の最大</th>${s.colMax.map((v) => `<td>${fmt(v)}</td>`).join('')}<td></td></tr>` : '';
           el.querySelector('.dc-table').innerHTML = `<thead>
-              <tr><th scope="col" rowspan="2">案</th><th scope="colgroup" colspan="3">需要が</th><th scope="col" rowspan="2" class="dc-keyh">${RULE[rule].col}</th></tr>
-              <tr><th scope="col">多い</th><th scope="col">ふつう</th><th scope="col">少ない</th></tr>
+              <tr><th scope="col" rowspan="2">案</th><th scope="colgroup" colspan="3">${set.colHead || '需要'}が</th><th scope="col" rowspan="2" class="dc-keyh">${RULE[rule].col}</th></tr>
+              <tr>${COLS.map((c) => `<th scope="col">${c}</th>`).join('')}</tr>
             </thead>
             <tbody>${maxRow}${table.map((row, i) => `<tr class="${shown && i === s.pick ? 'is-pick' : ''}"><th scope="row">${NAMES[i]}</th>${row.map((v, j) => `<td class="${isKey(i, j) ? 'is-key' : ''}">${fmt(v)}${shown && rule === 'regret' ? `<small>後悔 ${s.regret[i][j]}</small>` : ''}</td>`).join('')}<td class="dc-keyv">${shown ? fmt(s.key[i]) : '<span class="sc-q">?</span>'}</td></tr>`).join('')}</tbody>`;
           // 説明
@@ -1374,19 +1451,21 @@ const Widgets = (() => {
 
     // ---- RAID: レベルと台数を変え、ディスクを故障させて、使える容量とデータが残るかを確かめる ----
     raid: {
-      render(el) {
+      render(el, set = {}) {
+        const tb = set.tb || 1; // 1台の容量(TB)
+        const most = Math.max(6, set.n || 0); // 問題の台数が多いときは、そこまで増やせるようにする
         const LV = {
-          0: { tab: '<b>RAID0</b><small>ストライピング</small>', min: 2, max: 6, cap: (n) => n, rule: '台数 × 1TB', f: (n) => `${n} × 1TB`, tol: 0,
+          0: { tab: '<b>RAID0</b><small>ストライピング</small>', min: 2, max: most, cap: (n) => n, rule: `台数 × ${tb}TB`, f: (n) => `${n} × ${tb}TB`, tol: 0,
             start: 'RAID0 は、データを分けて全部のディスクに書くので速いのですが、予備の情報(冗長性)がありません。ディスクを1台押して、故障させてみよう。' },
           1: { tab: '<b>RAID1</b><small>ミラーリング</small>', min: 2, max: 2, cap: () => 1, rule: '1台分(2台に同じデータを書く)', f: () => '', tol: 1,
             start: 'RAID1 は、2台に同じデータを書きます(ミラーリング)。片方を押して、故障させてみよう。' },
-          5: { tab: '<b>RAID5</b><small>分散パリティ</small>', min: 3, max: 6, cap: (n) => n - 1, rule: '(台数 − 1) × 1TB', f: (n) => `(${n} − 1) × 1TB`, tol: 1,
+          5: { tab: '<b>RAID5</b><small>分散パリティ</small>', min: 3, max: most, cap: (n) => n - 1, rule: `(台数 − 1) × ${tb}TB`, f: (n) => `(${n} − 1) × ${tb}TB`, tol: 1,
             start: 'RAID5 は、データ(D)と復元用のパリティ(P)を全部のディスクに分散して書きます。1台を故障させてみよう。次に2台目も。' },
-          6: { tab: '<b>RAID6</b><small>二重パリティ</small>', min: 4, max: 6, cap: (n) => n - 2, rule: '(台数 − 2) × 1TB', f: (n) => `(${n} − 2) × 1TB`, tol: 2,
+          6: { tab: '<b>RAID6</b><small>二重パリティ</small>', min: 4, max: most, cap: (n) => n - 2, rule: `(台数 − 2) × ${tb}TB`, f: (n) => `(${n} − 2) × ${tb}TB`, tol: 2,
             start: 'RAID6 は、2種類のパリティ(P・Q)を分散して書きます。何台まで故障に耐えられるか、試してみよう。' },
         };
-        let lv = 5;
-        let n = 4;
+        let lv = LV[set.lv] ? set.lv : 5;
+        let n = num(set.n, LV[lv].min, LV[lv].max, 4);
         const broken = new Set();
 
         // ディスクごとに、3段分のブロック(D = データ、P・Q = パリティ)を並べる
@@ -1408,7 +1487,7 @@ const Widgets = (() => {
 
         el.innerHTML = `
           <p class="widget-title">RAID: ディスクを故障させて、データが残るか、使える容量はどれだけかを確かめよう</p>
-          <p class="widget-note rd-premise">ディスク1台の容量は1TBとします。ディスクを押すと故障させられます(もう一度押すと直る)。</p>
+          <p class="widget-note rd-premise">ディスク1台の容量は${tb}TBとします。ディスクを押すと故障させられます(もう一度押すと直る)。</p>
           <div class="hx-tabs is-grid">${[0, 1, 5, 6].map((k) => `<button type="button" class="hx-tab" data-l="${k}">${LV[k].tab}</button>`).join('')}</div>
           <div class="rd-count"><span>ディスク</span><button type="button" data-n="-1" aria-label="ディスクを1台減らす">−</button><b></b><button type="button" data-n="1" aria-label="ディスクを1台増やす">+</button><small></small></div>
           <div class="rd-disks"></div>
@@ -1437,7 +1516,7 @@ const Widgets = (() => {
           }).join('');
           const cap = L.cap(n);
           const eff = Math.round((cap / n) * 100);
-          el.querySelector('.rd-cap').innerHTML = `<div>使える容量 = <span class="hx-nw">${L.rule}</span></div><div class="rd-calc">= ${L.f(n) ? `<span class="hx-nw">${L.f(n)}</span> = ` : ''}<b>${cap}TB</b></div><div class="rd-eff">容量効率 ${eff === (cap / n) * 100 ? '' : '約'}${eff}%(${n}台分のうち${cap}台分)</div>`;
+          el.querySelector('.rd-cap').innerHTML = `<div>使える容量 = <span class="hx-nw">${L.rule}</span></div><div class="rd-calc">= ${L.f(n) ? `<span class="hx-nw">${L.f(n)}</span> = ` : ''}<b>${cap * tb}TB</b></div><div class="rd-eff">容量効率 ${eff === (cap / n) * 100 ? '' : '約'}${eff}%(${n}台分のうち${cap}台分)</div>`;
           const msg = el.querySelector('.hx-msg');
           msg.classList.toggle('is-ok', k > 0 && !lost);
           msg.classList.toggle('is-ng', lost);
@@ -1481,12 +1560,12 @@ const Widgets = (() => {
 
     // ---- 探索: 同じ数を線形探索と2分探索で探し、比べた回数を競争させる ----
     search: {
-      render(el) {
-        const A = [3, 8, 12, 17, 21, 26, 30, 34, 39, 45, 51, 58, 63, 70, 78]; // 小さい順に整列ずみ。要素番号は1から
+      render(el, set = {}) {
+        const A = set.list || [3, 8, 12, 17, 21, 26, 30, 34, 39, 45, 51, 58, 63, 70, 78]; // 小さい順に整列ずみ。要素番号は1から
         const N = A.length;
         const MAXB = Math.floor(Math.log2(N)) + 1; // 2分探索の最大比較回数
-        const PICKS = [[3, '先頭'], [34, '真ん中'], [63, '後ろ'], [40, '表にない']];
-        let t = 63; // 探す数
+        const PICKS = set.list ? [[A[0], '先頭'], [set.t, 'この問題'], [A[N - 1], '最後']] : [[3, '先頭'], [34, '真ん中'], [63, '後ろ'], [40, '表にない']];
+        let t = set.t || 63; // 探す数
         let step = 0; // 何回比べたか(1回押すごとに、どちらの方法も1回ずつ比べる)
 
         // 線形探索: 先頭から1つずつ比べ、同じものがあればそこで終わる
@@ -1515,10 +1594,10 @@ const Widgets = (() => {
         const total = () => Math.max(linear().length, binary().length);
 
         el.innerHTML = `
-          <p class="widget-title">探索: 同じ15個の数から同じ数を探して、線形探索と2分探索の「比べた回数」を競争させよう</p>
-          <p class="widget-note sr-premise">15個の数は、小さい順に並んでいます(数の下の小さな数字は要素番号)。</p>
+          <p class="widget-title">探索: 同じ${N}個の数から同じ数を探して、線形探索と2分探索の「比べた回数」を競争させよう</p>
+          <p class="widget-note sr-premise">${N}個の数は、小さい順に並んでいます(数の下の小さな数字は要素番号)。</p>
           <p class="w-row-label">探す数</p>
-          <div class="hx-tabs is-grid sr-picks">${PICKS.map(([v, s]) => `<button type="button" class="hx-tab" data-t="${v}"><b>${v}</b><small>${s}</small></button>`).join('')}</div>
+          <div class="hx-tabs is-grid sr-picks" style="--n:${PICKS.length}">${PICKS.map(([v, s]) => `<button type="button" class="hx-tab" data-t="${v}"><b>${v}</b><small>${s}</small></button>`).join('')}</div>
           <div class="sr-lane" data-lane="lin"></div>
           <div class="sr-lane" data-lane="bin"></div>
           <div class="hx-tabs is-grid is-3 sr-go">
@@ -1533,7 +1612,7 @@ const Widgets = (() => {
           const done = k === log.length;
           const st = !done ? '' : log[log.length - 1].eq ? '<span class="sr-st is-ok">見つけた</span>' : '<span class="sr-st is-ng">表にない</span>';
           return `<p class="sr-head"><b>${name}</b><span>${desc}</span><span class="sr-right"><em>比較 ${k}回</em>${st}</span></p>
-            <div class="sr-row">${A.map((v, i) => `<span class="sr-c ${cls(i + 1)}"><b>${v}</b><small>${i + 1}</small></span>`).join('')}${extra || ''}</div>
+            <div class="sr-row" style="--len:${N}">${A.map((v, i) => `<span class="sr-c ${cls(i + 1)}"><b>${v}</b><small>${i + 1}</small></span>`).join('')}${extra || ''}</div>
             <p class="sr-note">${note}</p>`;
         }
 
@@ -1610,16 +1689,16 @@ const Widgets = (() => {
 
     // ---- ハッシュ表: キーを7で割った余りの位置に入れる。衝突したときの2つのやり方を比べる ----
     hash: {
-      render(el) {
-        const M = 7; // 表の大きさ(位置は0〜6)
-        const KEYS = [15, 8, 12, 22, 6, 20]; // 登録する順
-        const FIND = [22, 13]; // 登録し終わってから探すキー
+      render(el, set = {}) {
+        const M = set.m || 7; // 表の大きさ(位置は0〜6)
+        const KEYS = set.keys || [15, 8, 12, 22, 6, 20]; // 登録する順
+        const FIND = set.find || [22, 13]; // 登録し終わってから探すキー
         const WAY = {
           open: '<b>オープンアドレス法</b><small>次の空きに入れる</small>',
           chain: '<b>チェイン法</b><small>リストでつなぐ</small>',
         };
-        const NO = '①②③④⑤⑥⑦';
-        let way = 'open';
+        const NO = '①②③④⑤⑥⑦⑧⑨⑩⑪';
+        let way = set.way || 'open';
         let step = 0; // 0 = まだ、1〜6 = 登録、7・8 = 探索
 
         // 登録と探索を最初から順に行い、各回で調べた位置(path)と、そのあとの表の中身を記録する
@@ -1661,10 +1740,10 @@ const Widgets = (() => {
         }
 
         el.innerHTML = `
-          <p class="widget-title">ハッシュ表: キーを7で割った余りの位置に入れていこう。位置がぶつかる(衝突する)と、どうなる?</p>
+          <p class="widget-title">ハッシュ表: キーを${M}で割った余りの位置に入れていこう。位置がぶつかる(衝突する)と、どうなる?</p>
           <div class="hx-tabs is-grid">${Object.keys(WAY).map((k) => `<button type="button" class="hx-tab" data-w="${k}">${WAY[k]}</button>`).join('')}</div>
           <div class="hs-keys"></div>
-          <div class="hs-table"></div>
+          <div class="hs-table" style="--len:${M}"></div>
           <div class="hx-tabs is-grid is-3">
             <button type="button" class="hx-tab" data-go="reset">最初から</button>
             <button type="button" class="hx-tab" data-go="back">◀ 戻る</button>
@@ -1745,8 +1824,8 @@ const Widgets = (() => {
           }
           if (step === log.length) {
             text += way === 'open'
-              ? '<br><b>オープンアドレス法では、衝突したキーが次の位置を順に埋めていくので、使われている位置がひと続きに並びました。</b>そのため 13 は、6番から4番まで6か所を調べることになりました。衝突が多いほど、探すのに時間がかかります。'
-              : '<br><b>チェイン法では、同じ位置のリストだけを調べればよいので、13 は 6・20 の2つと比べるだけで済みました。</b>ただし、同じ位置に集まるほどリストが長くなり、探すのに時間がかかります。';
+              ? `<br><b>オープンアドレス法では、衝突したキーが次の位置を順に埋めていくので、使われている位置がひと続きに並びました。</b>${set.keys ? '' : 'そのため 13 は、6番から4番まで6か所を調べることになりました。'}衝突が多いほど、探すのに時間がかかります。`
+              : `<br><b>チェイン法では、同じ位置のリストだけを調べればよい${set.keys ? 'ので、ほかの位置のキーとは比べません。' : 'ので、13 は 6・20 の2つと比べるだけで済みました。'}</b>ただし、同じ位置に集まるほどリストが長くなり、探すのに時間がかかります。`;
           }
           msg.innerHTML = text;
         }
@@ -1767,14 +1846,14 @@ const Widgets = (() => {
 
     // ---- 深さ優先探索と幅優先探索: 同じ木を、スタックとキューを使ってたどる ----
     'graph-walk': {
-      render(el) {
+      render(el, set = {}) {
         const KIDS = { A: ['B', 'C'], B: ['D', 'E'], C: ['F', 'G'], D: [], E: [], F: [], G: [] };
         const POS = { A: [150, 28], B: [82, 82], C: [218, 82], D: [44, 136], E: [120, 136], F: [180, 136], G: [256, 136] };
         const WAY = {
           dfs: { tab: '<b>深さ優先探索</b><small>スタックを使う</small>', box: 'スタック', how: '右端が上。上に積んで、上から取り出す' },
           bfs: { tab: '<b>幅優先探索</b><small>キューを使う</small>', box: 'キュー', how: '左端が先頭。後ろに並べて、先頭から取り出す' },
         };
-        let way = 'dfs';
+        let way = set.way || 'dfs';
         let step = 0; // 何個の節を訪問したか
 
         // 入れ物(スタック/キュー)から1つ取り出して訪問し、その子を入れる、をくり返す
@@ -1878,8 +1957,8 @@ const Widgets = (() => {
 
     // ---- 整列: 同じ数の並びを4つの方法で並べ替え、1回ごとの動かし方の違いを見る ----
     sort: {
-      render(el) {
-        const START = [5, 2, 8, 1, 6, 3];
+      render(el, set = {}) {
+        const START = set.start || [5, 2, 8, 1, 6, 3]; // 1〜8 の数(棒の高さになる)
         const N = START.length;
         const ALGO = {
           bubble: { tab: '<b>バブルソート</b><small>隣どうしを交換</small>', unit: '周目', range: '比べた範囲',
@@ -1891,7 +1970,7 @@ const Widgets = (() => {
           quick: { tab: '<b>クイックソート</b><small>基準値で2つに分ける</small>', unit: '回目', range: '',
             start: '基準値を決め、それより小さい数と大きい数の2つのグループに分けます。分けたグループでも同じことをくり返します。' },
         };
-        let algo = 'bubble';
+        let algo = set.algo || 'bubble';
         let step = 0;
         const nth = (i) => `${i + 1}番目`;
 
@@ -1991,7 +2070,7 @@ const Widgets = (() => {
         const sum = (k) => RUN[k]().reduce((n, r) => n + r.comps, 0);
 
         el.innerHTML = `
-          <p class="widget-title">整列: 同じ数の並び(5, 2, 8, 1, 6, 3)を、4つの方法で1回ずつ並べ替えて、動かし方を比べよう</p>
+          <p class="widget-title">整列: 同じ数の並び(${START.join(', ')})を、4つの方法で1回ずつ並べ替えて、動かし方を比べよう</p>
           <div class="hx-tabs is-grid so-algos">${Object.keys(ALGO).map((k) => `<button type="button" class="hx-tab" data-a="${k}">${ALGO[k].tab}</button>`).join('')}</div>
           <p class="so-head"></p>
           <div class="so-grid"></div>
@@ -2064,7 +2143,7 @@ const Widgets = (() => {
 
     // ---- 2の補数: いちばん左のビットの重みを −128 として読む。反転して1を足すと、符号が反対の数になる ----
     twos: {
-      render(el) {
+      render(el, set = {}) {
         const W = [-128, 64, 32, 16, 8, 4, 2, 1]; // 2の補数で読むときの、各ビットの重み
         const PICKS = [5, -5, -10, -1, 127, -128];
         const mi = (v) => String(v).replace('-', '−'); // マイナスは「−」で表示する
@@ -2076,7 +2155,7 @@ const Widgets = (() => {
           const t = b.map((x, i) => (x ? w[i] : null)).filter((x) => x !== null);
           return t.length ? t.map((x, k) => (k ? ` + ${x}` : mi(x))).join('') : '0';
         };
-        let bits = toBits(5);
+        let bits = toBits(num(set.v, -128, 127, 5));
         let neg = null; // 直前に「符号を反対にする」を押したときの途中経過 { from, inv, to }
 
         el.innerHTML = `
@@ -2157,15 +2236,17 @@ const Widgets = (() => {
 
     // ---- シフト演算: 8ビットの数を左右にずらし、はみ出すビットと、空いたところに入るビットを見る ----
     shift: {
-      render(el) {
+      render(el, set = {}) {
         const PICKS = [[13, '正の数'], [-8, '負の数'], [100, '大きめの数']];
+        if (set.v != null && !PICKS.some(([v]) => v === set.v)) PICKS.unshift([set.v, 'この問題']);
         const MODES = { logic: ['論理シフト', '空きに0を入れる'], arith: ['算術シフト', '符号ビットを保つ'] };
         const MAXOPS = 6;
         const mi = (v) => String(v).replace('-', '−');
         const toBits = (v) => Array.from({ length: 8 }, (_, i) => ((v & 255) >> (7 - i)) & 1);
         const uval = (b) => b.reduce((n, x, i) => n + x * 2 ** (7 - i), 0);
         const sval = (b) => uval(b) - (b[0] ? 256 : 0);
-        let start = 13, mode = 'logic', ops = []; // ops: 押した向き('L' / 'R')の並び
+        // ops: 押した向き('L' / 'R')の並び
+        let start = num(set.v, -128, 127, 13), mode = set.mode || 'logic', ops = (set.ops || '').split('').slice(0, MAXOPS);
 
         // 1ビットずらす。drop = はみ出す位置(ずらす前)、fill = 空いて埋めた位置(ずらした後)、out = はみ出したビット
         function shift1(b, dir) {
@@ -2188,7 +2269,7 @@ const Widgets = (() => {
         el.innerHTML = `
           <p class="widget-title">シフト演算: 8ビットの数を左右にずらして、はみ出すビットと、空いたところに入るビットを見よう</p>
           <p class="w-row-label">ずらす数</p>
-          <div class="hx-tabs is-grid is-3 sf-picks">${PICKS.map(([v, s]) => `<button type="button" class="hx-tab" data-v="${v}"><b>${mi(v)}</b><small>${s}</small></button>`).join('')}</div>
+          <div class="hx-tabs is-grid sf-picks" style="--n:${PICKS.length}">${PICKS.map(([v, s]) => `<button type="button" class="hx-tab" data-v="${v}"><b>${mi(v)}</b><small>${s}</small></button>`).join('')}</div>
           <div class="hx-tabs is-grid sf-modes">${Object.entries(MODES).map(([k, [n, s]]) => `<button type="button" class="hx-tab" data-m="${k}"><b>${n}</b><small>${s}</small></button>`).join('')}</div>
           <div class="sf-rows"></div>
           <p class="sf-cap"></p>
@@ -2290,13 +2371,13 @@ const Widgets = (() => {
 
     // ---- パイプライン: 命令の段階をずらして重ねると、全部で何サイクルかかるか。分岐で先読みが無駄になる様子も見る ----
     pipeline: {
-      render(el) {
+      render(el, set = {}) {
         const ST = ['取', '解', '実'];
         const STN = ['取出し', '解読', '実行'];
         const K = ST.length, N = 5; // 段数と命令数
         const RESOLVE = 4; // 分岐命令(命令2)を実行して、分岐先が分かるサイクル
         const MODES = { none: ['なし', '1命令ずつ'], pipe: ['あり', '重ねて処理'], branch: ['分岐あり', '流れが乱れる'] };
-        let mode = 'pipe', cyc = 0;
+        let mode = set.mode || 'pipe', cyc = 0;
 
         // 命令ごとに、何サイクル目に始まり、何段進むか(捨てる命令は、捨てるまでの段の数)
         function rows() {
@@ -2398,7 +2479,7 @@ const Widgets = (() => {
 
     // ---- ロック: 2つのトランザクションを1歩ずつ進めて、ロックの待ちとデッドロックを確かめる ----
     lock: {
-      render(el) {
+      render(el, set = {}) {
         const X = '専有', S = '共有';
         // 各時刻: t1・t2 = その時刻の操作、w = 待っているトランザクション、db = 在庫の値、
         //         lk = その時刻のあとのロック { データ: [[持っている(T, 種類)...], [待っている...]] }、m = 説明
@@ -2463,7 +2544,7 @@ const Widgets = (() => {
             end: ['ok', '<b>デッドロックは起きません。</b>T2 は最初の A で待つだけで、B を先に押さえることがないので、お互いを待ち合う形になりません。ロックをかける順番を、すべてのトランザクションでそろえるのが、デッドロックを防ぐ基本です。'],
           },
         };
-        let sc = 'none', step = 0;
+        let sc = set.sc || 'none', step = 0;
         const tabs = (g) => Object.entries(SC).filter(([, c]) => c.group === g)
           .map(([k, c]) => `<button type="button" class="hx-tab" data-sc="${k}"><b>${c.label[0]}</b><small>${c.label[1]}</small></button>`).join('');
 
@@ -2549,7 +2630,7 @@ const Widgets = (() => {
 
     // ---- パケットフィルタリング: 届いた通信を、ルールの上から順に照合し、最初に一致したルールで通すか止めるかを決める ----
     firewall: {
-      render(el) {
+      render(el, set = {}) {
         const NAME = { any: '任意', out: '外部', lan: '内部LAN', web: 'Webサーバ', mail: 'メールサーバ', dmz: 'DMZ' };
         const PORT = { any: '任意', 443: '443(HTTPS)', 25: '25(SMTP)', 22: '22(SSH)' };
         const inDmz = (h) => h === 'web' || h === 'mail';
@@ -2574,7 +2655,7 @@ const Widgets = (() => {
           { src: 'web', dst: 'lan', port: 443, b: 'Webサーバ → 内部LAN', s: '443番・内部へ入る',
             note: 'Webサーバから内部LANへの通信も止まります。公開しているサーバが乗っ取られても、内部LANには入られないようにするのが、DMZを分けるねらいです。' },
         ];
-        let p = 0, swapped = false;
+        let p = num(set.p, 0, PK.length - 1, 0), swapped = Boolean(set.swap);
         const rules = () => (swapped ? [BASE[3], BASE[1], BASE[2], BASE[0]] : BASE);
         // ルールに一致しない理由(一致すれば空文字)
         function why(r, k) {
@@ -2657,21 +2738,32 @@ const Widgets = (() => {
 
     // ---- 損益分岐点: 固定費・変動費率・売上高を変えて、グラフと式で利益を確かめる ----
     breakeven: {
-      render(el) {
-        let F = 300, V = 60, S = 1000; // 固定費(万円)・変動費率(%)・売上高(万円)
-        const MAX = 2000;
+      render(el, set = {}) {
+        // 固定費・変動費率(%)・売上高。k は金額の大きさ(1 なら、固定費 100〜500・売上高 0〜2,000 の範囲で動かせる)
+        const k = set.k || 1;
+        const unit = set.unit || '万円';
+        let F = set.F || 300, V = set.V || 60, S = set.S != null ? set.S : 1000;
+        const MAX = 2000 * k;
+        const VMAX = Math.max(70, V);
+        // 刻み: ふだんは s。はじめの数値 v がその目もりに乗らないときは、乗るところまで細かくする(つまみの位置と表示がずれないように)
+        const step = (v, s) => [1, 2, 4, 5, 10, 20, 25, 50, 100].map((d) => s / d).find((x) => Number.isInteger(x) && v % x === 0) || 1;
+        const lim = {
+          F: `min="${Math.min(100 * k, F)}" max="${Math.min(500, 20 * (100 - VMAX)) * k}" step="${step(F, 50 * k)}"`, // 損益分岐点が、グラフからはみ出さない範囲
+          V: `min="20" max="${VMAX}" step="${step(V, 10)}"`,
+          S: `min="0" max="${MAX}" step="${step(S, k === 1 ? 100 : 50 * k)}"`,
+        };
         const X0 = 44, X1 = 296, Y0 = 196, Y1 = 22; // グラフを描く範囲(viewBox の座標)
         const px = (x) => X0 + (x / MAX) * (X1 - X0);
         const py = (y) => Y0 - (y / MAX) * (Y0 - Y1);
         const fmt = (n) => Math.round(n).toLocaleString('ja-JP');
-        const dec = (pc) => (pc / 100).toFixed(1); // 60 → 0.6
+        const dec = (pc) => String(pc / 100); // 60 → 0.6
 
         el.innerHTML = `
           <p class="widget-title">損益分岐点: 固定費と変動費率を変えて、利益がちょうど0になる売上高を見つけよう</p>
           <div class="be-ctl">
-            <label class="be-row"><span>固定費</span><input type="range" min="100" max="500" step="50" value="${F}" data-k="F"><b data-out="F"></b></label>
-            <label class="be-row"><span>変動費率</span><input type="range" min="20" max="70" step="10" value="${V}" data-k="V"><b data-out="V"></b></label>
-            <label class="be-row"><span>売上高</span><input type="range" min="0" max="${MAX}" step="100" value="${S}" data-k="S"><b data-out="S"></b></label>
+            <label class="be-row"><span>固定費</span><input type="range" ${lim.F} value="${F}" data-k="F"><b data-out="F"></b></label>
+            <label class="be-row"><span>変動費率</span><input type="range" ${lim.V} value="${V}" data-k="V"><b data-out="V"></b></label>
+            <label class="be-row"><span>売上高</span><input type="range" ${lim.S} value="${S}" data-k="S"><b data-out="S"></b></label>
           </div>
           <svg class="hx-svg be-svg" viewBox="0 0 320 236" role="img" aria-label="売上高と総費用のグラフ"></svg>
           <p class="be-legend"><span><i class="be-k is-sales"></i>売上高</span><span><i class="be-k is-cost"></i>総費用(固定費 + 変動費)</span><span><i class="be-k is-fixed"></i>固定費</span><span><i class="be-k is-pt"></i>損益分岐点</span><span><i class="be-k is-area"></i>損失・利益</span></p>
@@ -2685,20 +2777,20 @@ const Widgets = (() => {
           const cost = (x) => F + (V / 100) * x;
           const vc = (S * V) / 100; // 変動費
           const pr = S - vc - F; // 利益
-          const beTxt = Number.isInteger(be) ? `${fmt(be)}万円` : `約${fmt(be)}万円`;
-          el.querySelector('[data-out="F"]').textContent = `${fmt(F)}万円`;
+          const beTxt = Number.isInteger(be) ? `${fmt(be)}${unit}` : `約${fmt(be)}${unit}`;
+          el.querySelector('[data-out="F"]').textContent = `${fmt(F)}${unit}`;
           el.querySelector('[data-out="V"]').textContent = `${dec(V)}(${V}%)`;
-          el.querySelector('[data-out="S"]').textContent = `${fmt(S)}万円`;
+          el.querySelector('[data-out="S"]').textContent = `${fmt(S)}${unit}`;
 
           let s = '';
-          [0, 500, 1000, 1500, 2000].forEach((x) => {
+          [0, 0.25, 0.5, 0.75, 1].map((r) => r * MAX).forEach((x) => {
             s += `<line class="be-grid" x1="${px(x)}" y1="${Y1}" x2="${px(x)}" y2="${Y0}"/><text x="${px(x)}" y="${Y0 + 15}" text-anchor="middle">${fmt(x)}</text>`;
           });
-          [1000, 2000].forEach((y) => {
+          [MAX / 2, MAX].forEach((y) => {
             s += `<line class="be-grid" x1="${X0}" y1="${py(y)}" x2="${X1}" y2="${py(y)}"/><text x="${X0 - 5}" y="${py(y) + 4}" text-anchor="end">${fmt(y)}</text>`;
           });
           s += `<line class="be-axis" x1="${X0}" y1="${Y0}" x2="${X1}" y2="${Y0}"/><line class="be-axis" x1="${X0}" y1="${Y0}" x2="${X0}" y2="${Y1}"/>`;
-          s += `<text x="${X0 + 4}" y="14">金額(万円)</text><text x="${X1}" y="${Y0 + 33}" text-anchor="end">売上高(万円)</text>`;
+          s += `<text x="${X0 + 4}" y="14">金額(${unit})</text><text x="${X1}" y="${Y0 + 33}" text-anchor="end">売上高(${unit})</text>`;
           // 損失(損益分岐点より左)と利益(右)の部分
           s += `<polygon class="be-loss" points="${px(0)},${py(0)} ${px(0)},${py(F)} ${px(be)},${py(be)}"/>`;
           s += `<polygon class="be-profit" points="${px(be)},${py(be)} ${px(MAX)},${py(MAX)} ${px(MAX)},${py(cost(MAX))}"/>`;
@@ -2715,27 +2807,27 @@ const Widgets = (() => {
           el.querySelector('.be-calc').innerHTML = `
             <p class="be-line"><span class="be-l">限界利益率</span><span>1 − 変動費率 = 1 − ${dec(V)} = <b>${dec(m)}</b></span></p>
             <p class="be-line"><span class="be-l">損益分岐点売上高</span><span>固定費 ÷ 限界利益率 = ${fmt(F)} ÷ ${dec(m)} = <b>${beTxt}</b></span></p>
-            <p class="be-line"><span class="be-l">変動費</span><span>売上高 × 変動費率 = ${fmt(S)} × ${dec(V)} = <b>${fmt(vc)}万円</b></span></p>
-            <p class="be-line"><span class="be-l">利益</span><span>売上高 − 変動費 − 固定費 = ${fmt(S)} − ${fmt(vc)} − ${fmt(F)} = <b class="${pr > 0 ? 'is-profit' : pr < 0 ? 'is-loss' : ''}">${sign(pr)}万円</b></span></p>`;
+            <p class="be-line"><span class="be-l">変動費</span><span>売上高 × 変動費率 = ${fmt(S)} × ${dec(V)} = <b>${fmt(vc)}${unit}</b></span></p>
+            <p class="be-line"><span class="be-l">利益</span><span>売上高 − 変動費 − 固定費 = ${fmt(S)} − ${fmt(vc)} − ${fmt(F)} = <b class="${pr > 0 ? 'is-profit' : pr < 0 ? 'is-loss' : ''}">${sign(pr)}${unit}</b></span></p>`;
 
           const msg = el.querySelector('.hx-msg');
           msg.classList.remove('is-ok', 'is-ng');
           if (pr > 0) {
             msg.classList.add('is-ok');
-            msg.innerHTML = `<b>黒字です(利益 ${fmt(pr)}万円)。</b>売上高が損益分岐点(${beTxt})を上回っています。売上高から変動費を引いた限界利益(${fmt(S - vc)}万円)で固定費(${fmt(F)}万円)をまかない、残りが利益になります。`;
+            msg.innerHTML = `<b>黒字です(利益 ${fmt(pr)}${unit})。</b>売上高が損益分岐点(${beTxt})を上回っています。売上高から変動費を引いた限界利益(${fmt(S - vc)}${unit})で固定費(${fmt(F)}${unit})をまかない、残りが利益になります。`;
           } else if (pr < 0) {
             msg.classList.add('is-ng');
-            msg.innerHTML = `<b>赤字です(損失 ${fmt(-pr)}万円)。</b>売上高が損益分岐点(${beTxt})に届かず、限界利益(${fmt(S - vc)}万円)では固定費(${fmt(F)}万円)をまかなえません。`;
+            msg.innerHTML = `<b>赤字です(損失 ${fmt(-pr)}${unit})。</b>売上高が損益分岐点(${beTxt})に届かず、限界利益(${fmt(S - vc)}${unit})では固定費(${fmt(F)}${unit})をまかなえません。`;
           } else {
-            msg.innerHTML = `<b>ちょうど損益分岐点です(利益 0円)。</b>限界利益(${fmt(S - vc)}万円)と固定費(${fmt(F)}万円)が同じ額です。`;
+            msg.innerHTML = `<b>ちょうど損益分岐点です(利益 0円)。</b>限界利益(${fmt(S - vc)}${unit})と固定費(${fmt(F)}${unit})が同じ額です。`;
           }
         }
 
         el.oninput = (ev) => {
-          const k = ev.target.dataset && ev.target.dataset.k;
-          if (!k) return;
+          const which = ev.target.dataset && ev.target.dataset.k;
+          if (!which) return;
           const v = Number(ev.target.value);
-          if (k === 'F') F = v; else if (k === 'V') V = v; else S = v;
+          if (which === 'F') F = v; else if (which === 'V') V = v; else S = v;
           paint();
         };
         paint();
@@ -2751,12 +2843,36 @@ const Widgets = (() => {
     </div>`;
   }
 
-  function init(root) {
-    root.querySelectorAll('[data-widget]').forEach((w) => {
-      const r = REG[w.dataset.widget];
-      if (r) r.render(w.querySelector('.widget-body'));
+  // ボタンを押すと中身を書き直す部品でも、キーボードの位置(フォーカス)がボタンに残るようにする。
+  // 残さないと、続けて Enter を押したときに、部品の外(「次の問題へ」など)が動いてしまう
+  function keepFocus(body) {
+    const buttons = () => [...body.querySelectorAll('button')];
+    let at = -1;
+    body.addEventListener('click', (ev) => {
+      const b = ev.target.closest('button');
+      at = b && b === document.activeElement ? buttons().indexOf(b) : -1;
+    }, true);
+    body.addEventListener('click', () => {
+      if (at < 0) return;
+      const now = document.activeElement;
+      if (body.contains(now) && !now.disabled) return;
+      const again = buttons()[at];
+      if (again && !again.disabled) again.focus({ preventScroll: true });
+      else { body.tabIndex = -1; body.focus({ preventScroll: true }); } // 最後まで進めて、押したボタンが使えなくなったとき
     });
   }
 
-  return { html, init };
+  // 部品を1つ描く。set は、はじめの数値(問題のあとに開くときに渡す)
+  function mount(body, id, set) {
+    if (!REG[id]) return false;
+    REG[id].render(body, set || {});
+    keepFocus(body);
+    return true;
+  }
+
+  function init(root) {
+    root.querySelectorAll('[data-widget]').forEach((w) => mount(w.querySelector('.widget-body'), w.dataset.widget));
+  }
+
+  return { html, init, mount, ids: Object.keys(REG) };
 })();

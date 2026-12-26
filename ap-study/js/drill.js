@@ -182,6 +182,7 @@ const Drill = (() => {
             </div>
             <div id="drill-feedback" aria-live="polite">${done ? feedbackHtml(g) : ''}</div>
           </div>
+          <div id="drill-hands"></div>
           <p class="card-counter">今回 ${session.correct} / ${session.asked}問 正解${session.streak > 1 ? ` ・ ${session.streak}問連続` : ''} ・ 今日 ${today}問${today >= DAILY ? '(目安の10問を達成!)' : ` / 目安 ${DAILY}問`}</p>
         </div>
         ${kindsHtml()}
@@ -208,6 +209,7 @@ const Drill = (() => {
         Course.openLesson(g.unit, unit.sections.findIndex((s) => s.h === g.sec));
       });
       $('drill-next').addEventListener('click', () => next());
+      Hands.show($('drill-hands'), current.hands, $('drill-next').parentNode);
       $('drill-next').focus();
       return;
     }

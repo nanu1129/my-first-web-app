@@ -38,6 +38,7 @@ test('解説・本文・選択肢の説明の計算式は、「=」の左右が�
     }
   }
   Object.entries(AP.choiceNotes).forEach(([id, notes]) => add(`${id}の選択肢の説明`, ...notes));
+  Object.entries(AP.hands).forEach(([id, h]) => add(`${id}のハンズオンの説明`, h.t));
   AP.terms.forEach((t) => add(t.term, t.def));
   let n = 0;
   const wrong = [];
