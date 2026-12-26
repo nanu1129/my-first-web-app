@@ -58,6 +58,13 @@ const Search = (() => {
   function index() {
     if (idx) return idx;
     const rows = (sec) => (sec.tables || (sec.table ? [sec.table] : [])).flatMap((t) => [t.cap, (t.head || []).join(' / '), ...(t.rows || []).map((r) => r.join(' / '))]);
+    // 科目Bの長文: 空欄や下線の記号を外して、本文・表・設問を探す
+    const bare = (t) => t.replace(/\[\[(.+?)\]\]/g, '[$1]').replace(/__/g, '');
+    const paper = (p) => {
+      const f = AP.pmFields.find((x) => x.id === p.fieldId), where = `科目Bの長文 ・ 問${f.no} ${f.name}`;
+      const body = p.body.flatMap((b) => (typeof b === 'string' ? [b] : b.list || (b.table ? [b.table.cap, b.table.head.join(' / '), ...b.table.rows.map((r) => r.join(' / '))] : [b.h || b.note || b.cap, ...(b.code || '').split('\n')])));
+      return item(`${p.title} ${where}`, [...body, ...p.sets.flatMap((set) => set.subs.map((sub) => sub.ask))].map(bare), { id: p.id, title: p.title, where, big: true });
+    };
     const item = (head, lines, more) => Object.assign({ head: norm(head), lines: lines.filter(Boolean), text: norm(lines.filter(Boolean).join('\n')) }, more);
     idx = {
       lesson: AP.lessons.flatMap((l) => l.units.flatMap((unit) => unit.sections.map((sec, i) => {
@@ -66,7 +73,8 @@ const Search = (() => {
       }))),
       term: AP.terms.map((t) => item(t.term, [t.def], { t })),
       formula: Notes.FORMULAS.map((f) => item(f.name, [f.f, f.note, f.ex], { f })),
-      case: AP.cases.map((c) => item(`${c.title} ${c.field}`, [...[].concat(c.text || []).filter((x) => typeof x === 'string'), ...c.questions.map((q) => q.q)], { c })),
+      case: AP.cases.map((c) => item(`${c.title} ${c.field}`, [...[].concat(c.text || []).filter((x) => typeof x === 'string'), ...c.questions.map((q) => q.q)], { id: c.id, title: c.title, where: c.field }))
+        .concat(AP.papers.map(paper)),
       quiz: (AP.allQuestions || []).map((q) => item(`${q.q} ${q.choices[q.answer]}`, q.choices, { q })),
     };
     return idx;
@@ -203,14 +211,15 @@ const Search = (() => {
           <pre>${mark(f.f, ws)}</pre><span>${mark(f.note, ws)}</span><span class="sr-ex">例: ${mark(f.ex, ws)}</span></div>`)}
       ${group('term', '用語', '件', terms, termRow)}
       ${group('case', '午後演習', '題', cases, (x) => `
-        <button class="search-hit" data-case="${x.c.id}">
-          <span class="sh-where">${mark(x.c.field, ws)}</span>
-          <span class="sh-head">${mark(x.c.title, ws)}</span>
+        <button class="search-hit" ${x.big ? 'data-paper' : 'data-case'}="${x.id}">
+          <span class="sh-where">${mark(x.where, ws)}</span>
+          <span class="sh-head">${mark(x.title, ws)}</span>
           <span class="sh-text">${excerpt(x.lines, ws)}</span>
         </button>`)}`;
     box.querySelectorAll('[data-more]').forEach((b) => b.addEventListener('click', () => { opened.add(b.dataset.more); paint(); }));
     box.querySelectorAll('[data-unit]').forEach((b) => b.addEventListener('click', () => Course.openLesson(b.dataset.unit, Number(b.dataset.sec))));
     box.querySelectorAll('[data-case]').forEach((b) => b.addEventListener('click', () => { App.navigate('practice'); Afternoon.start(b.dataset.case); }));
+    box.querySelectorAll('[data-paper]').forEach((b) => b.addEventListener('click', () => { App.navigate('practice'); Paper.start(b.dataset.paper); }));
     box.querySelectorAll('[data-drill]').forEach((b) => b.addEventListener('click', () => { App.navigate('practice'); Drill.render(b.dataset.drill); }));
     const go = document.getElementById('sr-quiz-go');
     if (go) go.addEventListener('click', () => Quiz.open('search', query));

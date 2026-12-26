@@ -11,6 +11,7 @@ const App = (() => {
     // クイズや模試の途中で別の画面へ移るときは、時計を止める(模試は進み具合を保存する)
     if (view !== 'quiz') Quiz.leave();
     if (view !== 'practice') Afternoon.leave();
+    Paper.leave();
     if (view !== 'lesson') Course.leaveLesson();
     currentView = view;
     VIEWS.forEach((v) => {
@@ -49,10 +50,12 @@ const App = (() => {
       else if (a === 'trace') { if (!b || !Trace.reopen(b)) Trace.renderMenu(); }
       else if (a === 'case' && AP.cases.some((c) => c.id === b)) Afternoon.start(b);
       else if (a === 'case' || a === 'cases') Afternoon.renderMenu();
+      else if (a === 'paper' && !Paper.start(b)) Afternoon.renderMenu();
       return;
     }
     if (top === 'cards') { Cards.open(a, b); show('cards'); return; }
     if (top === 'stats' && a === 'note') { navigate('stats'); PastNote.open(b); return; }
+    if (top === 'exam' && a === 'b') { navigate('exam'); Paper.openMock(); return; }
     if (top === 'exam' && a && MockLog.open(Number(a))) return;
     if (top === 'exam' || top === 'stats') { navigate(top); return; }
     if (top === 'search') { Search.open(place.slice('search/'.length)); return; }
@@ -151,7 +154,7 @@ const App = (() => {
       const tag = e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const view = document.querySelector('main .view:not([hidden])');
-      if (!view) return;
+      if (!view || Paper.isOpen()) return; // 本番サイズの問題は、解答欄がいくつも並ぶので、数字のキーでは選ばない
       const idx = ['1', '2', '3', '4'].indexOf(e.key);
       if (idx >= 0) {
         const choices = view.querySelectorAll('.choice:not([disabled])');
@@ -171,7 +174,7 @@ const App = (() => {
     if (currentView === 'home') Course.renderHome();
     else if (currentView === 'stats') { if (PastNote.isOpen()) PastNote.refresh(); else Stats.render(); }
     else if (currentView === 'cards') Cards.render();
-    else if (currentView === 'exam') Exam.render();
+    else if (currentView === 'exam' && !Paper.isOpen()) Exam.render(); // 科目Bの模試を解いている間は、描き直さない
   }
 
   document.addEventListener('DOMContentLoaded', init);

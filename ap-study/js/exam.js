@@ -49,6 +49,7 @@ const Exam = (() => {
       ${MockLog.html()}
       ${pmBox()}`;
     MockLog.mount();
+    Paper.bindMock(document.getElementById('exam-b-mock'));
     const pmOpen = document.getElementById('exam-b-open');
     pmOpen.addEventListener('click', () => {
       App.navigate('practice');
@@ -66,8 +67,8 @@ const Exam = (() => {
     });
   }
 
-  // 科目B(旧午後)の模試: IPAの過去問1回分(問1 + 選んだ分野)を、本番と同じ150分で通して解き、1問ずつ記録する。
-  // 通しで解くのに向くのは、選んだ問題をまだ1つも記録していない回(新しい回から)
+  // 科目B(旧午後)の模試: このサイトの本番サイズの問題5問(問1 + 選んだ4問)を150分で解く(js/paper.js)。
+  // もう1つは、IPAの過去問1回分。通しで解くのに向くのは、選んだ問題をまだ1つも記録していない回(新しい回から)
   function pmBox() {
     const chosen = Plan.pmChosen();
     const targets = Plan.pmTargets();
@@ -82,7 +83,10 @@ const Exam = (() => {
     return `
       <section class="exam-b" id="exam-b">
         <h3>科目B(旧午後)の模試</h3>
-        <p>本番は、問1(情報セキュリティ・必須)と選んだ4問の計5問を、150分で解きます。IPAが公開している過去問の1回分を、時間を計って通しで解くのが、いちばん本番に近い模試です。解き終えたら解答例と比べて、1問ずつ自己採点を記録しましょう。</p>
+        <p>本番と同じく、問1(情報セキュリティ・必須)と選んだ4問の計5問を、150分で続けて解きます。採点のあとは、どの答えにも解説と、本文のどこが根拠かが付きます。途中で離れても時計が止まり、続きから再開できます。</p>
+        <div id="exam-b-mock">${Paper.mockHtml()}</div>
+        <h4>IPAの過去問でも解く</h4>
+        <p>IPAが公開している過去問の1回分を、時間を計って解く方法もあります。解答例と比べて、1問ずつ自己採点を記録しましょう。</p>
         <p class="exam-b-next">${status}</p>
         <div class="btn-row">
           <button class="btn btn-ghost" id="exam-b-open">${chosen.length ? '午後の過去問を記録する' : '解く分野を選ぶ'} →</button>

@@ -113,13 +113,15 @@ const Stats = (() => {
       </div>`;
   }
 
-  // 科目B(午後)の過去問: 分野別の平均。記録は「実践 › 午後演習」で付ける。
-  // 解く分野を決めるか、1問でも記録すると表示する(基礎固めの時期に、まだ使わない欄を増やさない)
+  // 科目B(午後)の本番の長さの問題: 科目Bの長文(このサイト)と、IPAの過去問の、分野別の平均。解くところは「実践 › 午後演習」。
+  // 解く分野を決めるか、1問でも解くと表示する(基礎固めの時期に、まだ使わない欄を増やさない)
   function pmPanel() {
-    const recs = Store.pmExams();
+    const noOf = (id) => (AP.pmFields || []).find((f) => f.id === id).no;
+    const papers = AP.papers.map((x) => ({ no: noOf(x.fieldId), st: Store.caseState(x.id) })).filter((x) => x.st).map((x) => ({ no: x.no, score: x.st.best }));
+    const recs = papers.concat(Store.pmExams().map((r) => ({ no: Number(r.id.split('-')[1]), score: r.score })));
     const chosen = Plan.pmChosen();
     if (!recs.length && !chosen.length) return '';
-    const ofField = (f) => recs.filter((r) => r.id.endsWith(`-${f.no}`));
+    const ofField = (f) => recs.filter((r) => r.no === f.no);
     const fields = (AP.pmFields || []).filter((f) => f.required || chosen.includes(f.id) || ofField(f).length);
     const avgOf = (list) => Math.round(list.reduce((n, r) => n + r.score, 0) / list.length);
     const rows = fields.map((f) => {
@@ -129,21 +131,21 @@ const Stats = (() => {
         <div class="acc-row">
           <span class="acc-name">問${f.no} ${esc(f.name)}</span>
           <span class="acc-bar"><span class="acc-fill ${avg === null ? '' : (avg >= 60 ? 'is-good' : 'is-weak')}" style="width:${avg || 0}%"></span><span class="acc-pass" title="目安60%"></span></span>
-          <span class="acc-val">${avg === null ? '<span class="acc-none">未記録</span>' : `<b>${avg}%</b> <small>${mine.length}問</small>`}</span>
+          <span class="acc-val">${avg === null ? '<span class="acc-none">まだ</span>' : `<b>${avg}%</b> <small>${mine.length}問</small>`}</span>
         </div>`;
     }).join('');
     const all = recs.length ? avgOf(recs) : null;
     const weakest = fields.map((f) => ({ f, m: ofField(f) })).filter((x) => x.m.length).map((x) => ({ f: x.f, avg: avgOf(x.m) })).sort((a, b) => a.avg - b.avg)[0];
-    const verdict = all === null ? '演習期に入ったら、週に1問ずつ解いて記録していきましょう。'
-      : all >= 60 ? `自己採点の平均は目安の60%を超えています。${weakest && weakest.avg < 60 ? `「${weakest.f.name}」が弱めなので、重点的に。` : 'この調子で、記述の書き方を固めていきましょう。'}`
+    const verdict = all === null ? '演習期に入ったら、週に1問ずつ解いていきましょう。はじめは、採点と解説の付く「科目Bの長文」がおすすめです。'
+      : all >= 60 ? `平均は目安の60%を超えています。${weakest && weakest.avg < 60 ? `「${weakest.f.name}」が弱めなので、重点的に。` : 'この調子で、記述の書き方を固めていきましょう。'}`
         : `目安の60%まであと${60 - all}ポイント。${weakest ? `まずは「${weakest.f.name}」から、解答例の書き方をまねて書き直してみましょう。` : ''}`;
     return `
       <div class="panel" id="pm-panel">
-        <h3>科目B(午後)の過去問</h3>
-        <p class="panel-note">IPAの午後の過去問を解いて自己採点した結果の、分野別の平均です(問1と、選んだ分野)。${chosen.length ? '' : '解く分野がまだ決まっていません。'}</p>
+        <h3>科目B(午後)の長文と過去問</h3>
+        <p class="panel-note">このサイトの「科目Bの長文」と、IPAの午後の過去問の得点率を、分野別に平均しています(問1と、選んだ分野)。${chosen.length ? '' : '解く分野がまだ決まっていません。'}</p>
         <div class="acc-bars pm-bars">${rows}</div>
         <p class="past-summary">${all === null ? '' : `全体の平均 <b class="${all >= 60 ? 'ok' : 'ng'}">${all}%</b>(${recs.length}問)<br>`}<span>${verdict}</span></p>
-        <div class="btn-row"><button class="btn btn-ghost" id="pm-open">${chosen.length ? '午後の過去問を記録する' : '解く分野を決める'} →</button></div>
+        <div class="btn-row"><button class="btn btn-ghost" id="pm-open">${chosen.length ? '科目Bの長文・過去問を解く' : '解く分野を決める'} →</button></div>
       </div>`;
   }
 
@@ -179,6 +181,7 @@ const Stats = (() => {
     const totals = Object.values(answers).reduce(
       (acc, a) => ({ c: acc.c + a.correct, t: acc.t + a.total }), { c: 0, t: 0 });
     const doneOf = (list) => list.filter((u) => Store.isUnitCleared(u.id)).length;
+    const clearedOf = (list) => list.filter((c) => (Store.caseState(c.id) || {}).cleared).length;
     const units = Order.units(), trends = Order.trendUnits();
     const rate = totals.t ? Math.round((totals.c / totals.t) * 100) : 0;
 
@@ -211,7 +214,7 @@ const Stats = (() => {
         <div class="stat-tile"><p class="st-label">総解答数</p><p class="st-value">${totals.t}<small> 問</small></p></div>
         <div class="stat-tile"><p class="st-label">総合正答率</p><p class="st-value">${totals.t ? rate + '%' : '—'}</p></div>
         <div class="stat-tile"><p class="st-label">完了ユニット</p><p class="st-value">${doneOf(units)}<small> / ${units.length}</small></p>${trends.length ? `<p class="st-sub">新しいテーマ ${doneOf(trends)}/${trends.length}</p>` : ''}</div>
-        <div class="stat-tile"><p class="st-label">午後演習のクリア</p><p class="st-value">${AP.cases.filter((c) => (Store.caseState(c.id) || {}).cleared).length}<small> / ${AP.cases.length}題</small></p></div>
+        <div class="stat-tile"><p class="st-label">午後演習のクリア</p><p class="st-value">${clearedOf(AP.cases)}<small> / ${AP.cases.length}題</small></p><p class="st-sub">科目Bの長文 ${clearedOf(AP.papers)}/${AP.papers.length}</p></div>
       </div>
 
       <div class="panel is-wide">
@@ -315,7 +318,7 @@ const Stats = (() => {
             ${history.slice(0, 10).map((h) => `
               <${Store.mock(h.at) ? `button data-mock="${h.at}"` : 'div'} class="history-item">
                 <span class="hi-kind">${esc(h.kind)}</span>
-                <span>${esc(h.label)}</span>
+                <span class="hi-label">${esc(h.label)}</span>
                 <span class="hi-score ${h.pass ? 'pass' : 'fail'}">${h.score}/${h.total}</span>
                 <span class="hi-date">${fmtDate(h.at)}${Store.mock(h.at) ? ' 見直す →' : ''}</span>
               </${Store.mock(h.at) ? 'button' : 'div'}>`).join('')}
@@ -354,7 +357,7 @@ const Stats = (() => {
     const pmOpen = document.getElementById('pm-open');
     if (pmOpen) pmOpen.addEventListener('click', () => {
       App.navigate('practice');
-      Afternoon.renderMenu({ focus: Plan.pmChosen().length ? 'pm-past' : 'pm-fields' });
+      Afternoon.renderMenu({ focus: Plan.pmChosen().length ? 'pm-papers' : 'pm-fields' });
     });
     const pastForm = document.getElementById('past-form');
     if (pastForm) pastForm.addEventListener('submit', (e) => {
@@ -391,6 +394,7 @@ const Stats = (() => {
       Quiz.discardMock();
       Quiz.partials().forEach((x) => Quiz.dropPartial(x.id));
       Afternoon.partials().forEach((x) => Afternoon.drop(x.id));
+      Paper.clear();
       if (synced) Sync.resetEverywhere().then(() => { if (!$view().hidden) render(); });
       else Store.resetAll();
       render();

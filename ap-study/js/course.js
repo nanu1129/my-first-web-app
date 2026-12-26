@@ -84,11 +84,13 @@ const Course = (() => {
     $home().querySelectorAll('[data-resume]').forEach((b) => b.addEventListener('click', () => {
       const id = b.dataset.resume;
       if (b.dataset.kind === 'quiz') { if (!Quiz.resumePartial(id)) renderHome(); return; }
+      if (b.dataset.kind === 'paper') { runTask(id === 'mock' ? 'mockb' : 'paper', id); return; }
       App.navigate('practice');
       Afternoon.start(id);
     }));
     $home().querySelectorAll('[data-resume-drop]').forEach((b) => b.addEventListener('click', () => {
-      if (b.dataset.kind === 'quiz') Quiz.dropPartial(b.dataset.resumeDrop); else Afternoon.drop(b.dataset.resumeDrop);
+      if (b.dataset.resumeDrop === 'mock' && !confirm('途中の科目Bの模試を消します。解答した内容は採点されません。よろしいですか?')) return;
+      ({ quiz: Quiz.dropPartial, case: Afternoon.drop, paper: Paper.drop })[b.dataset.kind](b.dataset.resumeDrop);
       renderHome();
     }));
     $home().querySelectorAll('.uc-unit').forEach((b) => {
@@ -188,11 +190,12 @@ const Course = (() => {
     });
   }
 
-  // 途中でやめた問題(一問一答・演習・午後演習)。1問でも答えて離れると、ここから続きを始められる
+  // 途中でやめた問題(一問一答・演習・午後演習・科目Bの長文)。1問でも答えて離れると、ここから続きを始められる
   function renderResume() {
     const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
     const items = Quiz.partials().map((x) => ({ kind: 'quiz', id: x.id, at: x.at, title: x.title, sub: `${x.total}問中 ${x.answered}問まで解答` }))
       .concat(Afternoon.partials().map((x) => ({ kind: 'case', id: x.id, at: x.at, title: `午後演習: ${x.c.title}`, sub: `設問${x.qIdx + 1} / ${x.c.questions.length}` })))
+      .concat(Paper.partials().map((x) => ({ kind: 'paper', id: x.id, at: x.at, title: x.title, sub: x.sub })))
       .sort((a, b) => b.at - a.at).slice(0, 3);
     if (!items.length) return '';
     return `
@@ -421,10 +424,10 @@ const Course = (() => {
       bar = null;
       items = [
         ['科目Bまで', `${p.daysLeft}<small> 日</small>`, md(p.examB)],
-        ['午後の過去問', '毎日 1問', '選んだ分野を、新しい回から'],
-        ['1日の目安', `約${k.dailyMins}<small> 分</small>`, '過去問1問(30分)+ 見直し・午後演習'],
+        ['本番の長さの問題', '毎日 1問', p.papersLeft ? `科目Bの長文(あと${p.papersLeft}問)→ IPAの過去問` : 'IPAの過去問を、新しい回から'],
+        ['1日の目安', `約${k.dailyMins}<small> 分</small>`, '1問(30分)+ 見直し・午後演習'],
       ];
-      notes = ['問1(情報セキュリティ)と選んだ4分野を、1問30分で解く練習を続けましょう。'];
+      notes = ['問1(情報セキュリティ)と選んだ4分野を、1問30分で解く練習を続けましょう。', p.mockBDone ? '' : '試験の前に1回は、模試タブの「科目Bの模試」(5問・150分)で時間配分を確かめます。'];
     }
     // 遅れているとき・教材が残ったまま演習期に入ったとき: 今の進み具合で計画を立て直せるようにする
     if (p.stage === 'A' && status && status[0] === 'behind') {
@@ -452,8 +455,8 @@ const Course = (() => {
     const steps = p.phases.map((ph, i) => {
       const from = i === 0 ? null : p.phases[i - 1].end;
       const what = (p.udemy
-        ? ['教材を一周(Udemyの講義 + 一問一答)', '過去問を3日に1回 + 解説、新しいテーマ、弱点・計算ドリル。科目Bの分野を決める', '残りの過去問・模試で時間配分、要点をよく出る順に見直し、復習をゼロに', '選んだ分野の午後の過去問を毎日1問']
-        : ['教材を読んで一問一答(全ユニットを一周)', '新しいテーマを1日1ユニット、本番レベル演習、週1回の模試(40問)。科目Bの分野を決める', '模試(80問・150分)で時間配分、要点をよく出る順に見直し、復習をゼロに', '選んだ分野の午後の過去問と午後演習を毎日1問'])[i];
+        ? ['教材を一周(Udemyの講義 + 一問一答)', '過去問を3日に1回 + 解説、新しいテーマ、弱点・計算ドリル。科目Bは分野を決めて、長文を週1問', '残りの過去問・模試で時間配分、要点をよく出る順に見直し、復習をゼロに', '選んだ分野の長文を毎日1問(科目Bの長文 → IPAの過去問)。試験の前に、科目Bの模試']
+        : ['教材を読んで一問一答(全ユニットを一周)', '新しいテーマを1日1ユニット、本番レベル演習、週1回の模試(40問)。科目Bは分野を決めて、長文を週1問', '模試(80問・150分)で時間配分、要点をよく出る順に見直し、復習をゼロに', '選んだ分野の長文(科目Bの長文 → IPAの過去問)と午後演習を毎日1問。試験の前に、科目Bの模試'])[i];
       return `<li class="${i < p.phaseIdx ? 'is-done' : (i === p.phaseIdx ? 'is-now' : '')}">
           <b>${from ? `${md(new Date(from.getTime() + 86400000))}〜` : '〜'}${md(ph.end)} ${esc(ph.name)}</b><span>${what}</span></li>`;
     }).join('');
@@ -585,6 +588,8 @@ const Course = (() => {
     if (act === 'mock') return App.navigate('exam');
     if (act === 'pastredo') return PastNote.open(id, { focus: 'redo' });
     if (act === 'case') { App.navigate('practice'); return id ? Afternoon.start(id) : Afternoon.renderMenu(); }
+    if (act === 'paper') { App.navigate('practice'); return Paper.start(id) || Afternoon.renderMenu({ focus: 'pm-papers' }); }
+    if (act === 'mockb') return Paper.toMock(true);
     if (act === 'pmfields') { App.navigate('practice'); return Afternoon.renderMenu({ focus: 'pm-fields' }); }
     if (act === 'pmpast') { App.navigate('practice'); return Afternoon.renderMenu({ focus: 'pm-past', key: id }); }
     if (act === 'cards') return App.navigate('cards');
