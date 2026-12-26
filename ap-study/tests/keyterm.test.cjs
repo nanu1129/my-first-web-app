@@ -18,7 +18,7 @@ run('js/keyterm.js');
 run('js/wrap.js');
 const AP = vm.runInContext('AP', ctx);
 const { marker } = vm.runInContext('KeyTerm', ctx);
-const { keep } = vm.runInContext('Wrap', ctx);
+const { keep, width } = vm.runInContext('Wrap', ctx);
 
 const units = AP.lessons.flatMap((l) => l.units);
 const plain = (html) => html.replace(/<\/?(?:b|span)\b[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
@@ -74,16 +74,29 @@ test('大事な言葉の印: 説明している言葉に付き、よくある言
   assert.deepEqual(markOf('証明書は、認証局(CA)が発行します。', ['認証局', 'CA']), [['認証局(CA)']]);
 });
 
-test('式の折り返し: かっこの中の短い式だけをひとまとまりにし、文字は変えない', () => {
-  const box = (s) => [...keep(s).matchAll(/<span class="calc">(.*?)<\/span>/g)].map((m) => m[1]);
-  assert.deepEqual(box('1 − (1 − A)(1 − B)。「全部止まる確率」'), ['(1 − A)', '(1 − B)。']);
-  assert.deepEqual(box('MTBF ÷ (MTBF + MTTR) です'), ['(MTBF + MTTR)']);
+test('式の折り返し: 短い式はひとまとまりに、長い式は記号の前で切る。文字は変えない', () => {
+  const box = (s) => [...keep(s).matchAll(/<span class="(?:calc|nb)">(.*?)<\/span>/g)].map((m) => m[1]);
+  assert.deepEqual(box('どれか1台が動けばよい: 1 − (1 − A)(1 − B)。「全部止まる確率」'), ['1 − (1 − A)(1 − B)']);
+  assert.deepEqual(box('面積は 15 × 15 = 225 なので'), ['15 × 15 = 225']);
   assert.deepEqual(box('値((0.9 + 0.8) ÷ 2)'), ['((0.9 + 0.8) ÷ 2)']);
+  // 1行に入らない長さなら = の前で、それでも長ければ × や + の前で切る(空白は外に残して、そこで改行できるようにする)
+  assert.deepEqual(box('稼働率 = MTBF ÷ (MTBF + MTTR) です'), ['= MTBF ÷ (MTBF + MTTR)']);
+  assert.deepEqual(box('P(A|B) = P(B|A) × P(A) ÷ P(B)'), ['= P(B|A) × P(A) ÷ P(B)']);
+  assert.deepEqual(box('平均アクセス時間 = 平均シーク時間 + 平均回転待ち時間 + データ転送時間'), ['= 平均シーク時間', '+ 平均回転待', '+ データ転送時間']);
+  assert.deepEqual(box('P(AかつB) ÷ P(B)(Bが起きる確率で割る)'), ['÷ P(B)']);
+  assert.deepEqual(box('速さ = 1 ÷ ((1 − P) + P ÷ N)(P: 並列化できる割合)'), ['= 1', '÷ ((1 − P) + P ÷ N)']);
+  // 式ではないもの、途中で切るしかない長いものには付けない
   assert.deepEqual(box('主記憶(メモリ)と補助記憶(HDD・SSD)'), []);
-  assert.deepEqual(box('長い式(固定費 + 変動費率 × 売上高 + 広告費 − 値引き額 + 予備費)'), []);
-  const all = units.flatMap((u) => u.sections.flatMap((s) => [...s.body.split('\n'), ...(s.points || [])]));
-  all.forEach((t) => assert.equal(keep(t).replace(/<span class="(?:calc|nb)">|<\/span>/g, ''), t));
-  assert.ok(all.filter((t) => box(t).length).length > 40);
+  assert.deepEqual(box('C++とC#、1〜5、入力 → 出力、読む / 書く'), []);
+  assert.deepEqual(box('<b class="kt">稼働率</b> = 0.9'), ['= 0.9']);
+  const texts = units.flatMap((u) => u.sections.flatMap((s) => [...s.body.split('\n'), ...(s.points || [])])).concat(AP.questions.flatMap((q) => [q.q, q.exp]));
+  let n = 0;
+  texts.forEach((t) => {
+    const html = keep(t);
+    assert.equal(html.replace(/<span class="(?:calc|nb)">|<\/span>/g, ''), t);
+    [...html.matchAll(/<span class="nb">(.*?)<\/span>/g)].forEach((m) => { n++; assert.ok(width(m[1]) <= 13.2 && m[1] === m[1].trim(), m[1]); });
+  });
+  assert.ok(n > 800, `ひとまとまりにしたところ ${n}`);
 });
 
 test('数字の折り返し: 「約95%」「第3正規形」「問9」「3か月」を、数字との間で切らない', () => {

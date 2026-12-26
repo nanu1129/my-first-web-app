@@ -3760,11 +3760,12 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       ok(pr.bg === 'rgb(255, 255, 255)' && pr.ink === 'rgb(51, 49, 59)', 'ダークのまま印刷しても、白い紙に黒い字で出る', pr);
       await page.emulateMedia({ media: 'screen' });
 
-      // 式は、かっこの途中で折り返さない
+      // 短い式は、途中で折り返さない
       await page.setViewportSize({ width: 360, height: 700 });
       await page.evaluate(() => Course.openLesson('computer-2'));
-      const calc = await page.evaluate(() => [...document.querySelectorAll('#view-lesson .calc')].filter((x) => x.offsetParent).map((x) => [x.textContent, Math.round(x.getBoundingClientRect().height / parseFloat(getComputedStyle(x).lineHeight))]));
-      ok(calc.length >= 3 && calc.every((x) => x[1] === 1), '教材: 狭いスマホでも、かっこの中の式が途中で折り返さない', calc.filter((x) => x[1] !== 1));
+      const calc = await page.evaluate(() => [...document.querySelectorAll('#view-lesson :is(.calc, .nb)')].filter((x) => x.offsetParent)
+        .map((x) => [x.textContent, x.matches('.nb') ? x.getClientRects().length : Math.round(x.getBoundingClientRect().height / parseFloat(getComputedStyle(x).lineHeight))]));
+      ok(calc.length >= 10 && calc.every((x) => x[1] === 1) && calc.some((x) => x[0] === '1 − (1 − A)(1 − B)'), '教材: 狭いスマホでも、短い式が途中で折り返さない', calc.filter((x) => x[1] !== 1));
 
       // ハンズオン: 8ビットは1列に並び、スライダーの左側は値に合わせて塗られる
       await page.setViewportSize({ width: 320, height: 700 });
