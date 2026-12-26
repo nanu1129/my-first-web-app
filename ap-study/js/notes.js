@@ -127,7 +127,7 @@ const Notes = (() => {
     const id = pointId(text), on = marks.includes(id);
     const body = quiz
       ? cut(text).map((x) => (x.hide ? `<span class="pt-hide" ${HIDDEN}>${esc(x.t)}</span>` : esc(x.t))).join('')
-      : esc(text);
+      : Wrap.keep(esc(text));
     const star = quiz || on
       ? `<button class="pt-star" type="button" aria-pressed="${on}" aria-label="あとで見直す印" title="あとで見直す印">${on ? '★' : '☆'}</button>` : '';
     return `<li class="${on ? 'is-marked' : ''}" data-pt="${id}"><span>${body}</span>${star}</li>`;

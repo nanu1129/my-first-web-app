@@ -78,7 +78,7 @@ const App = (() => {
     const paint = () => {
       btn.innerHTML = isDark() ? SUN : MOON;
       // スマホの画面の上端(時刻が出る帯)の色も、画面の色に合わせる
-      document.querySelector('meta[name="theme-color"]').content = isDark() ? '#1F1E25' : '#FAF9F6';
+      document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
     };
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint);
     const saved = localStorage.getItem('ap-theme');

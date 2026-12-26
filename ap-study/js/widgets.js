@@ -120,7 +120,7 @@ const Widgets = (() => {
           out.n.textContent = `/${n}`;
           out.hosts.textContent = hosts;
           cells.forEach((c, i) => c.classList.toggle('net', i < n));
-          out.note.innerHTML = `青 = ネットワーク部(${n}ビット) / 白 = ホスト部(${32 - n}ビット)。サブネットマスクは ${mask}。<br>
+          out.note.innerHTML = `青 = ネットワーク部(${n}ビット)、残り = ホスト部(${32 - n}ビット)。サブネットマスクは ${mask}。<br>
             ネットワーク部を1ビット増やすと、ホスト数は約半分になります(2^${32 - n} − 2 = ${hosts})。`;
         }
         el.oninput = (ev) => { n = Number(ev.target.value); paint(); };
@@ -228,9 +228,9 @@ const Widgets = (() => {
               <line x1="220" y1="46" x2="280" y2="46" stroke="${on(S)}" stroke-width="3"/>
               <line x1="220" y1="88" x2="280" y2="88" stroke="${on(Cy)}" stroke-width="3"/>
               <circle cx="296" cy="46" r="14" fill="${S ? 'var(--gold)' : 'var(--surface-2)'}"/>
-              <text x="296" y="50" text-anchor="middle" font-size="12" font-weight="700" fill="${S ? '#fff' : 'var(--ink-3)'}">${S}</text>
+              <text x="296" y="50" text-anchor="middle" font-size="12" font-weight="700" fill="${S ? 'var(--accent-ink)' : 'var(--ink-3)'}">${S}</text>
               <circle cx="296" cy="88" r="14" fill="${Cy ? 'var(--gold)' : 'var(--surface-2)'}"/>
-              <text x="296" y="92" text-anchor="middle" font-size="12" font-weight="700" fill="${Cy ? '#fff' : 'var(--ink-3)'}">${Cy}</text>
+              <text x="296" y="92" text-anchor="middle" font-size="12" font-weight="700" fill="${Cy ? 'var(--accent-ink)' : 'var(--ink-3)'}">${Cy}</text>
               <text x="318" y="50" font-size="11" font-weight="700" fill="var(--ink-2)">和 S</text>
               <text x="318" y="92" font-size="11" font-weight="700" fill="var(--ink-2)">桁上がり C</text>
             </svg>
@@ -370,13 +370,13 @@ const Widgets = (() => {
           else verdict = `<span style="color:var(--ng)">1が${ones}個(偶数) → 誤りなしと判定…でも実は${flips}ビット反転している(見逃し)</span>`;
           el.innerHTML = `
             <p class="widget-title">パリティチェック: 通信の途中でビットが反転したら、受け取った側は気づけるか試そう</p>
-            <p class="w-row-label">送る側(データ7ビットをタップで変更。最後の1ビットは偶数パリティで自動的に決まる)</p>
+            <p class="w-row-label">送る側(データ7ビットをタップで変更。最後の P はパリティで、1が偶数個になるように自動で決まる)</p>
             <div class="w-bits" data-row="send">
-              ${sent.map((b, i) => bit(b, i, i === 7 ? 'is-parity' : '', i === 7 ? 'パリティ' : `D${i + 1}`)).join('')}
+              ${sent.map((b, i) => bit(b, i, i === 7 ? 'is-parity' : '', i === 7 ? 'P' : `D${i + 1}`)).join('')}
             </div>
             <p class="w-row-label">受け取った側(タップすると、そのビットがノイズで反転する)</p>
             <div class="w-bits" data-row="recv">
-              ${recv.map((b, i) => bit(b, i, b !== sent[i] ? 'is-flip' : '', b !== sent[i] ? '反転!' : (i === 7 ? 'パリティ' : `D${i + 1}`))).join('')}
+              ${recv.map((b, i) => bit(b, i, b !== sent[i] ? 'is-flip' : '', b !== sent[i] ? '反転' : (i === 7 ? 'P' : `D${i + 1}`))).join('')}
             </div>
             <p class="w-result">${verdict}</p>
             <button class="btn-mini" data-reset>ノイズを消す</button>
@@ -2862,11 +2862,22 @@ const Widgets = (() => {
     });
   }
 
+  // スライダーの左側を塗る: いまの値の位置(%)を --p に入れる(見た目は style.css)。
+  // ボタンで値が変わることもあるので、操作のたびに部品の中の全部を合わせる
+  function fillRanges(body) {
+    const fill = () => body.querySelectorAll('input[type="range"]').forEach((r) => {
+      r.style.setProperty('--p', `${((r.value - r.min) / (r.max - r.min)) * 100}%`);
+    });
+    fill();
+    ['input', 'click'].forEach((type) => body.addEventListener(type, fill));
+  }
+
   // 部品を1つ描く。set は、はじめの数値(問題のあとに開くときに渡す)
   function mount(body, id, set) {
     if (!REG[id]) return false;
     REG[id].render(body, set || {});
     keepFocus(body);
+    fillRanges(body);
     return true;
   }
 

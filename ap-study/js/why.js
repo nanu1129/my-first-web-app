@@ -47,8 +47,7 @@ const Why = (() => {
     return (own && own[at]) || meaning(q.choices[i], q.partId);
   }
 
-  // 「(24 ÷ 1.5 ÷ 0.8)」のような式は、途中で改行せず、ひとまとまりで次の行へ送る(狭い画面で読みにくいため)
-  const html = (s) => esc(s).replace(/\((?:[^()]|\([^()]*\))*\)。?/g, (m) => (/\d.*[×÷+−]/.test(m) ? `<span class="note-calc">${m}</span>` : m));
+  const html = (s) => Wrap.keep(esc(s)); // 式は途中で改行しない
 
   // 答え合わせのあと、選択肢の下に添える
   function tag(q, i) {

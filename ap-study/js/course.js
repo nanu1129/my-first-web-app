@@ -829,6 +829,7 @@ const Course = (() => {
     const place = trend ? `新しいテーマ(${part.name})` : part.name;
     const half = Quiz.partials().find((x) => x.id === `check:${unit.id}` && x.answered < x.total); // 途中の確認テスト
     Nav.at(`lesson/${unit.id}`, unit.title);
+    const mark = KeyTerm.marker(unit); // 段落の中の大事な言葉に印を付ける
 
     // 広い画面(PC)では、左に目次(読んでいる節に印が付く)、右に本文を並べる。狭い画面では目次は本文の中にだけ出す
     $lesson().innerHTML = `
@@ -846,7 +847,7 @@ const Course = (() => {
         <h2 class="lesson-title">${esc(unit.title)}</h2>
         <p class="lesson-meta">読了目安 約${unit.minutes}分 ・ 確認テスト ${unit.checks.length}問(80%で合格) ・ 直近8回の試験で${Order.seenOf(unit)}問${cleared ? ' ・ 完了済み' : ''}</p>
         ${Number.isInteger(secIdx) ? '' : renderContinue(unit, half, cleared)}
-        ${unit.story ? `<div class="story-box"><p><span class="sb-label">たとえると…</span>${esc(unit.story)}</p></div>` : ''}
+        ${unit.story ? `<div class="story-box"><p class="sb-label">たとえると…</p><p>${esc(unit.story)}</p></div>` : ''}
         ${Order.active() && Order.sectionOf(unit.id) ? `
         <div class="udemy-banner">
           <span class="udemy-tag">Udemy §${Order.sectionOf(unit.id).no}</span>
@@ -856,7 +857,7 @@ const Course = (() => {
           <p class="toc-label">このユニットで学ぶこと</p>
           <ol>${unit.sections.map((sec, i) => `<li><button data-sec="${i}">${esc(sec.h)}</button></li>`).join('')}</ol>
         </nav>
-        ${unit.sections.map((sec, i) => renderSection(sec, i, unit.id)).join('')}
+        ${unit.sections.map((sec, i) => renderSection(sec, i, unit.id, mark)).join('')}
         ${renderSummary(unit)}
         <div class="lesson-cta">
           <p>読み終えたら、一問一答で理解をチェックしましょう。<br>${Math.ceil(unit.checks.length * (AP.PASS_RATE))}問以上の正解でユニット完了です。</p>
@@ -878,12 +879,6 @@ const Course = (() => {
     const resume = document.getElementById('read-resume');
     if (resume) resume.addEventListener('click', () => jumpTo(Number(resume.dataset.pos)));
     $lesson().querySelectorAll('.lesson-pager [data-unit]').forEach((b) => b.addEventListener('click', () => openLesson(b.dataset.unit)));
-    $lesson().querySelectorAll('.seen-more').forEach((b) => b.addEventListener('click', () => {
-      const more = [...b.parentElement.querySelectorAll('a[hidden]')];
-      more.forEach((a) => { a.hidden = false; });
-      more[0].focus({ preventScroll: true });
-      b.remove();
-    }));
     bindSummary(unit);
     ArtPlayer.init($lesson());
     Widgets.init($lesson());
@@ -956,11 +951,11 @@ const Course = (() => {
   function renderExample(ex) {
     return `<div class="example-box">
         <p class="example-label">例題</p>
-        <p class="example-q">${esc(ex.q)}</p>
+        <p class="example-q">${Wrap.keep(esc(ex.q))}</p>
         <details>
           <summary>考えてから、解き方と答えを見る</summary>
-          ${ex.steps ? `<ol class="example-steps">${ex.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
-          <p class="example-a"><span>答え</span>${esc(ex.a)}</p>
+          ${ex.steps ? `<ol class="example-steps">${ex.steps.map((s) => `<li>${Wrap.keep(esc(s))}</li>`).join('')}</ol>` : ''}
+          <p class="example-a"><span>答え</span>${Wrap.keep(esc(ex.a))}</p>
         </details>
       </div>`;
   }
@@ -994,9 +989,9 @@ const Course = (() => {
   const STEP_RE = /^[\u2460-\u2473]/; // ①〜⑳
   function listItem(text) {
     const m = text.match(/^([^:：。]{1,32})(: |：)/);
-    return m ? `<b>${esc(m[1])}</b>${m[2]}${esc(text.slice(m[0].length))}` : esc(text);
+    return Wrap.keep(m ? `<b>${esc(m[1])}</b>${m[2]}${esc(text.slice(m[0].length))}` : esc(text));
   }
-  function renderBody(body) {
+  function renderBody(body, mark) {
     let html = '', open = null;
     const close = () => { if (open) html += `</${open}>`; open = null; };
     body.split('\n').filter(Boolean).forEach((line) => {
@@ -1008,34 +1003,33 @@ const Course = (() => {
       }
       if (kind === 'ul') html += `<li>${listItem(line.slice(1).trim())}</li>`;
       else if (kind === 'ol') html += `<li><span class="step-no">${line[0]}</span><span>${listItem(line.slice(1).trim())}</span></li>`;
-      else html += `<p>${esc(line)}</p>`;
+      else html += `<p>${Wrap.keep(mark(line))}</p>`;
     });
     close();
     return html;
   }
 
-  // その節の論点が出た回。押すと、過去問道場(応用情報技術者試験ドットコム)の、その問題と解説のページを開く
-  const SEEN_SHOWN = 4; // はじめから出しておく数(新しい回から)。残りは「ほか◯問」を押すと出る
+  // その節の論点が出た回。見出しのすぐ下では数だけを見せ、押すと回の一覧が開く(リンクが何行も並んで、本文の邪魔をしないように)。
+  // 回を押すと、過去問道場(応用情報技術者試験ドットコム)の、その問題と解説のページを開く
   function renderSeen(sec) {
     const tags = Order.tagsOf(sec);
     if (!tags.length) return '';
-    const links = tags.map((x, i) => {
+    const links = tags.map((x) => {
       const [id, no] = x.split('-');
       const name = `${{ r: '令和', h: '平成' }[id[0]]}${Number(id.slice(1, 3))}年${{ a: '秋', s: '春', o: '10月' }[id[3]]} 問${no}`;
-      return `<a href="${PastNote.qUrl(id, no)}" target="_blank" rel="noopener"${i < SEEN_SHOWN ? '' : ' hidden'}>${name}</a>`;
+      return `<a href="${PastNote.qUrl(id, no)}" target="_blank" rel="noopener">${name}</a>`;
     });
-    const rest = tags.length - SEEN_SHOWN;
-    return `<p class="sec-seen"><span>直近8回で<b>${tags.length}問</b></span>${links.join('')}${rest > 0 ? `<button type="button" class="seen-more">ほか${rest}問</button>` : ''}</p>`;
+    return `<details class="sec-seen"><summary>直近8回で<b>${tags.length}問</b>出た</summary><p>${links.join('')}</p></details>`;
   }
 
-  function renderSection(sec, i, unitId) {
-    const paras = renderBody(sec.body);
+  function renderSection(sec, i, unitId, mark) {
+    const paras = renderBody(sec.body, mark);
     const code = sec.code ? `<pre class="lesson-code">${esc(sec.code)}</pre>` : '';
     const tables = (sec.tables || (sec.table ? [sec.table] : [])).map(renderTable).join('');
     const example = sec.example ? renderExample(sec.example) : '';
     const points = sec.points
       ? `<div class="points-box"><p class="points-label">POINT</p>
-           <ul>${sec.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>`
+           <ul>${sec.points.map((p) => `<li>${Wrap.keep(esc(p))}</li>`).join('')}</ul></div>`
       : '';
     const art = [].concat(sec.art || []).map((id) => ArtPlayer.figureHtml(id)).join(''); // 図は1つの節に複数でもよい
     const widget = sec.widget ? Widgets.html(sec.widget) : '';

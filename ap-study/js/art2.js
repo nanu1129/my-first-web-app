@@ -81,11 +81,11 @@
   // ---- DMZ(静止画) ----
   {
     let s = box(30, 60, 110, 60, 'インターネット', { fill: C.s2, stroke: 'none', fs: 12, col: C.ink2 });
-    s += box(165, 55, 34, 70, 'F\nW', { fill: C.ng, stroke: 'none', col: '#fff', fs: 13 });
+    s += box(165, 55, 34, 70, 'F\nW', { fill: C.ng, stroke: 'none', col: C.accInk, fs: 13 });
     s += box(225, 40, 140, 100, '', { fill: C.goldSoft, stroke: C.gold, dash: true });
     s += txt(295, 56, 'DMZ', { fs: 12, w: 900, col: C.gold });
     s += box(245, 72, 100, 52, 'Webサーバ\nメールサーバ', { fs: 11, col: C.ink });
-    s += box(390, 55, 34, 70, 'F\nW', { fill: C.ng, stroke: 'none', col: '#fff', fs: 13 });
+    s += box(390, 55, 34, 70, 'F\nW', { fill: C.ng, stroke: 'none', col: C.accInk, fs: 13 });
     s += box(450, 40, 90, 100, '社内LAN\n(内部NW)', { fill: C.accSoft, stroke: C.acc, col: C.acc, fs: 12 });
     s += arrow(142, 90, 163, 90, { col: C.ink3 }) + arrow(201, 90, 223, 90, { col: C.ink3 });
     s += arrow(367, 90, 388, 90, { col: C.ink3 }) + arrow(426, 90, 448, 90, { col: C.ink3 });
@@ -139,7 +139,7 @@
     s += arrow(360, 40, 445, 88, { col: C.acc });
     s += arrow(470, 145, 360, 188, { col: C.acc });
     s += arrow(205, 188, 95, 145, { col: C.acc });
-    s += arrow(95, 90, 200, 45, { col: C.acc, label: '次のスプリントへ', dx: -20, dy: -14, lfs: 10.5 });
+    s += arrow(95, 90, 200, 45, { col: C.acc, label: '次のスプリントへ', dx: -36, dy: -20, lfs: 10.5 });
     AP.art['scrum'] = {
       frames: [{ svg: svg(230, s), cap: 'スクラム: スプリントを繰り返し、動くソフトウェアを頻繁にリリースする。' }],
     };
@@ -155,13 +155,13 @@
     s += node(480, 88, '終了', true);
     s += arrow(96, 96, 178, 52, { col: C.ink3 });
     s += arrow(256, 47, 338, 47, { col: C.ink3 });
-    s += arrow(416, 42, 490, 82, { col: C.ink3, label: '上の経路: 3+2 = 5日', dx: -70, dy: -18, lfs: 10.5 });
+    s += arrow(416, 42, 490, 82, { col: C.ink3 }) + txt(297, 17, '上の経路: 3+2 = 5日', { fs: 11, col: C.ink3, w: 700 });
     s += arrow(96, 112, 178, 158, { col: C.ng, sw: 3 });
     s += arrow(256, 162, 338, 162, { col: C.ng, sw: 3 });
-    s += arrow(416, 168, 490, 128, { col: C.ng, sw: 3, label: '下の経路: 4+4 = 8日', dx: -70, dy: 20, lfs: 10.5 });
-    s += txt(280, 212, 'クリティカルパス = C→D(最長8日)。この経路の遅れ=プロジェクト全体の遅れ', { fs: 12, col: C.ng, w: 700 });
+    s += arrow(416, 168, 490, 128, { col: C.ng, sw: 3 }) + txt(297, 193, '下の経路: 4+4 = 8日', { fs: 11, col: C.ng, w: 700 });
+    s += txt(280, 219, 'クリティカルパス = C→D(最長8日)。この経路の遅れ=プロジェクト全体の遅れ', { fs: 12, col: C.ng, w: 700 });
     AP.art['critical-path'] = {
-      frames: [{ svg: svg(232, s), cap: '全体の所要日数は最長経路(クリティカルパス)で決まる。余裕ゼロの経路。' }],
+      frames: [{ svg: svg(238, s), cap: '全体の所要日数は最長経路(クリティカルパス)で決まる。余裕ゼロの経路。' }],
     };
   }
 
@@ -206,18 +206,18 @@
     s += txt(44, 110, '金額', { fs: 11, col: C.ink3, w: 700 });
     // 固定費(水平線 y=150)・総費用(150→90)・売上(190→40)
     s += `<line x1="60" y1="150" x2="500" y2="150" stroke="${C.ink3}" stroke-width="2" stroke-dasharray="5 4"/>`;
-    s += txt(462, 138, '固定費', { fs: 11, col: C.ink3, w: 700 });
+    s += txt(480, 140, '固定費', { fs: 11, col: C.ink3, w: 700 });
     s += `<line x1="60" y1="150" x2="500" y2="82" stroke="${C.gold}" stroke-width="2.5"/>`;
-    s += txt(462, 70, '総費用(固定費+変動費)', { fs: 11, col: C.gold, w: 700 });
+    s += txt(452, 108, '総費用(固定費+変動費)', { fs: 11, col: C.gold, w: 700 });
     s += `<line x1="60" y1="190" x2="500" y2="36" stroke="${C.acc}" stroke-width="2.5"/>`;
     s += txt(500, 24, '売上高', { fs: 11, col: C.acc, w: 700 });
     // 交点: 売上線 y=190-(x-60)*154/440, 費用線 y=150-(x-60)*68/440 → 交点 x≈408, y≈96 概算
     // 実際: 190-154t = 150-68t → 40 = 86t → t=0.465 → x=60+440*0.465≈265, y≈118
     s += `<circle cx="265" cy="118" r="7" fill="${C.ng}"/>`;
     s += `<line x1="265" y1="118" x2="265" y2="190" stroke="${C.ng}" stroke-width="1.5" stroke-dasharray="4 3"/>`;
-    s += txt(265, 100, '損益分岐点(利益ゼロ)', { fs: 11.5, col: C.ng, w: 900 });
-    s += txt(190, 165, '損失', { fs: 12, col: C.ng, w: 700 });
-    s += txt(400, 60, '利益', { fs: 12, col: C.ok, w: 700 });
+    s += txt(214, 94, '損益分岐点(利益ゼロ)', { fs: 11.5, col: C.ng, w: 900 });
+    s += txt(108, 161, '損失', { fs: 12, col: C.ng, w: 700 });
+    s += txt(452, 71, '利益', { fs: 12, col: C.ok, w: 700 });
     AP.art['breakeven'] = {
       frames: [{ svg: svg(225, s), cap: '売上線と総費用線の交点が損益分岐点。右側(売上が大きい側)が利益。固定費÷(1−変動費率)で計算。' }],
     };

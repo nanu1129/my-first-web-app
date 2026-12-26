@@ -53,14 +53,14 @@
       s += box(215, 70, 130, 46, 'キャッシュ\nDNSサーバ', { fill: C.accSoft, stroke: C.acc, col: C.acc, fs: 11.5 });
       s += box(430, 20, 110, 40, 'ルート\nサーバ', { fs: 11 });
       s += box(430, 120, 110, 40, '権威DNS\n(example.jp担当)', { fs: 10 });
-      if (step >= 0) s += arrow(134, 85, 211, 85, { col: step === 0 ? C.acc : C.ink3, label: '① example.jpのIPは?', dy: -12, lfs: 10.5 });
+      if (step >= 0) s += arrow(134, 85, 211, 85, { col: step === 0 ? C.acc : C.ink3, label: '① example.jpのIPは?', dy: -27, lfs: 10.5 });
       if (step === 1) {
-        s += arrow(340, 75, 428, 45, { col: C.acc, label: '② 知らないので順にたずねる', dx: -30, dy: -12, lfs: 10.5 });
+        s += arrow(340, 75, 428, 45, { col: C.acc, label: '② 知らないので順にたずねる', dx: -52, dy: -26, lfs: 10.5 });
         s += arrow(350, 100, 428, 133, { col: C.acc });
       }
       if (step >= 2) {
-        s += arrow(428, 145, 350, 105, { col: C.ink3, label: '③ 203.0.113.5 だよ', dx: 55, dy: 16, lfs: 10.5 });
-        s += arrow(211, 100, 134, 100, { col: C.ok, label: '④ 回答(しばらく記憶=キャッシュ)', dy: 18, lfs: 10.5 });
+        s += arrow(428, 145, 350, 105, { col: C.ink3, label: '③ 203.0.113.5 だよ', dx: -10, dy: 47, lfs: 10.5 });
+        s += arrow(211, 100, 134, 100, { col: C.ok, label: '④ 回答(しばらく記憶=キャッシュ)', dy: 28, lfs: 10.5 });
       }
       return svg(185, s);
     }
