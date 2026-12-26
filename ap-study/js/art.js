@@ -385,9 +385,9 @@ const ArtPlayer = (() => {
   // ---- OSI参照モデルとTCP/IP(静止画) ----
   {
     const osi = ['アプリケーション層', 'プレゼンテーション層', 'セッション層', 'トランスポート層', 'ネットワーク層', 'データリンク層', '物理層'];
-    let s = txt(155, 22, 'OSI参照モデル(7階層)', { fs: 12.5, w: 900, col: C.ink });
+    let s = txt(147, 22, 'OSI参照モデル(7階層)', { fs: 12.5, w: 900, col: C.ink });
     osi.forEach((n, i) => {
-      s += box(60, 36 + i * 32, 190, 28, `${7 - i}. ${n}`, { fs: 11, fill: i >= 3 ? C.accSoft : C.s2, stroke: 'none', col: i >= 3 ? C.acc : C.ink2 });
+      s += box(52, 36 + i * 32, 190, 28, `${7 - i}. ${n}`, { fs: 11, fill: i >= 3 ? C.accSoft : C.s2, stroke: 'none', col: i >= 3 ? C.acc : C.ink2 });
     });
     const tcp = [
       ['アプリケーション層', 'HTTP・SMTP・DNS', 96],
@@ -396,11 +396,11 @@ const ArtPlayer = (() => {
       ['ネットワーク\nインタフェース層', 'イーサネット', 64],
     ];
     let y = 36;
-    s += txt(400, 22, 'TCP/IP(4階層)', { fs: 12.5, w: 900, col: C.ink });
+    s += txt(355, 22, 'TCP/IP(4階層)', { fs: 12.5, w: 900, col: C.ink });
     tcp.forEach(([n, proto]) => {
       const h = n.includes('\n') ? 60 : (n === 'アプリケーション層' ? 92 : 28);
-      s += box(300, y, 160, h, n, { fs: 11, fill: C.surf, col: C.ink });
-      s += txt(475, y + h / 2, proto, { a: 'start', fs: 10.5, col: C.ink3, w: 700 });
+      s += box(275, y, 160, h, n, { fs: 11, fill: C.surf, col: C.ink });
+      s += txt(446, y + h / 2, proto, { a: 'start', fs: 10.5, col: C.ink3, w: 700 });
       y += h + 4;
     });
     AP.art['osi'] = {

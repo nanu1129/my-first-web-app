@@ -118,7 +118,7 @@ const Afternoon = (() => {
         <summary class="pm-head"><h3>科目Bで解く分野</h3>
           <span class="pm-count ${chosen.length >= 4 ? 'ok' : ''}">${chosen.length}/4 選択${chosen.length > 4 ? '(予備つき)' : ''}</span>
           ${chosen.length >= 4 ? '<span class="pf-fold">たたむ</span>' : ''}
-          <span class="pf-sum">問1と、${fields().filter((f) => chosen.includes(f.id)).map((f) => `問${f.no} ${esc(f.name)}`).join('・')} <b>選び直す</b></span></summary>
+          <span class="pf-sum">問1と、${fields().filter((f) => chosen.includes(f.id)).map((f) => `<span class="nb">問${f.no} ${esc(f.name)}</span>`).join('・')} <b>選び直す</b></span></summary>
         <p class="pm-note">本番で解く4分野を選びます(予備にもう1分野まで)。「科目A ○%」は、その分野の土台になる科目Aのパートの正答率です。選ぶときの目安にしてください。</p>
         <div class="pf-grid">${chips}</div>
         ${fieldMsg ? `<p class="pm-msg" role="status">${esc(fieldMsg)}</p>` : ''}
@@ -174,7 +174,7 @@ const Afternoon = (() => {
       <section class="pm-panel" id="pm-past">
         <div class="pm-head"><h3>IPAの過去問(科目B)</h3><a class="pm-link" href="${Plan.PAST_URL}" target="_blank" rel="noopener">問題と解答例(IPA)</a></div>
         <p class="pm-note">1問30分を目安に解き、IPAが公開している解答例と比べて自己採点(%)を記録します。各問60%以上がひとつの目安です。</p>
-        <p class="pm-next">${next ? `次の1問: <b>${esc(next.exam.name)} 問${next.field.no}(${esc(next.field.name)})</b>` : '選んだ分野の過去問をすべて記録しました。点の低い問題から解き直しましょう。'}</p>
+        <p class="pm-next">${next ? `次の1問: <b><span class="nb">${esc(next.exam.name)}</span> <span class="nb">問${next.field.no}(${esc(next.field.name)})</span></b>` : '選んだ分野の過去問をすべて記録しました。点の低い問題から解き直しましょう。'}</p>
         <form class="pm-form" id="pm-form">
           <select id="pm-exam" aria-label="試験">${exams.map((e) => `<option value="${e.id}" ${e.id === cur.exam ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select>
           <select id="pm-field" aria-label="問題">${targets.map((f) => `<option value="${f.id}" ${f.id === curField.id ? 'selected' : ''}>問${f.no} ${esc(f.name)}</option>`).join('')}</select>
@@ -494,7 +494,7 @@ const Afternoon = (() => {
     return `
       <div class="feedback ${ok ? 'ok' : 'ng'}">
         <p class="feedback-head">${ok ? '正解!この調子!' : `残念、不正解… 正解は「${KEYS[q.answer]}」。本文に根拠があるので探してみよう`}</p>
-        <p class="feedback-exp">${esc(q.exp)}</p>
+        <p class="feedback-exp">${Wrap.keep(esc(q.exp))}</p>
       </div>`;
   }
 
@@ -521,7 +521,7 @@ const Afternoon = (() => {
           ${hits.length ? `
             <p class="model-label" style="margin-top:10px">採点の着眼点(キーワード)</p>
             <div class="kw-list">${hits.map((h) => `<span class="kw ${h.hit ? 'hit' : ''}">${h.hit ? '含む: ' : ''}${esc(h.k)}</span>`).join('')}</div>` : ''}
-          <p class="feedback-exp" style="margin-top:10px">${esc(q.exp)}</p>
+          <p class="feedback-exp" style="margin-top:10px">${Wrap.keep(esc(q.exp))}</p>
         </div>
         ${done ? '' : `
           <div class="grade-box">
@@ -583,15 +583,15 @@ const Afternoon = (() => {
     const miss = cs.questions.map((q, i) => ({ q, a: answers[i], p: pts[i], i })).filter((x) => x.p < 1);
     const review = miss.length ? `
       <div class="review-list">
-        <h3 style="font-size:14px;font-weight:900;margin-bottom:10px">見直し(${miss.length}問)</h3>
+        <h3>見直し(${miss.length}問)</h3>
         ${miss.map(({ q, a, p, i }) => `
           <div class="review-item">
             <p class="rv-meta">設問${i + 1}${q.type === 'write' ? ' ・ 記述式' : ''} ・ ${mark(p)}</p>
             <p class="rv-q">${esc(q.q)}</p>
             ${q.type === 'write'
-              ? `<p><span class="rv-a">解答例: ${esc(q.model)}</span></p>${a && a.text ? `<p class="rv-mine">自分の解答: ${esc(a.text)}</p>` : ''}`
-              : `<p><span class="rv-a">正解: ${KEYS[q.answer]} ${esc(q.choices[q.answer])}</span> / <span class="rv-your">自分の解答: ${KEYS[a]} ${esc(q.choices[a])}</span></p>`}
-            <p class="rv-exp">${esc(q.exp)}</p>
+              ? `<p class="rv-a">解答例: ${esc(q.model)}</p>${a && a.text ? `<p class="rv-mine">自分の解答: ${esc(a.text)}</p>` : ''}`
+              : `<p class="rv-a">正解: ${KEYS[q.answer]} ${esc(q.choices[q.answer])}</p><p class="rv-your">自分の解答: ${KEYS[a]} ${esc(q.choices[a])}</p>`}
+            <p class="rv-exp">${Wrap.keep(esc(q.exp))}</p>
             ${q.choices ? Why.review(q, a) : ''}
             ${Hands.slot(`${cs.id}-${i}`)}
           </div>`).join('')}

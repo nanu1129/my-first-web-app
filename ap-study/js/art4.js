@@ -17,7 +17,7 @@
       Object.entries(N).forEach(([v, [x, y]]) => {
         s += circle(x, y, 20, C.surf, C.acc) + txt(x, y, v, { fs: 13, w: 700, col: C.ink });
         const k = order.indexOf(Number(v)) + 1;
-        s += circle(x + 20, y - 18, 10, C.gold) + txt(x + 20, y - 18, k, { fs: 11, w: 700, col: '#fff' });
+        s += circle(x + 20, y - 18, 10, C.gold) + txt(x + 20, y - 18, k, { fs: 11, w: 700, col: C.accInk });
       });
       s += txt(280, 222, `${label}: ${order.join(' → ')}`, { fs: 13, w: 700, col: C.acc });
       return svg(245, s);

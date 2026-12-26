@@ -1272,7 +1272,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await answer(page, false);
     const calc = await page.evaluate(() => ({
       rows: [...document.querySelectorAll('#view-quiz .choice')].map((b) => b.lastElementChild.innerText.replace(/\n+/g, ' / ')),
-      lines: [...document.querySelectorAll('#view-quiz .note-calc')].map((f) => Math.round(f.getBoundingClientRect().height / parseFloat(getComputedStyle(f).lineHeight))),
+      lines: [...document.querySelectorAll('#view-quiz .choice-note .calc')].map((f) => Math.round(f.getBoundingClientRect().height / parseFloat(getComputedStyle(f).lineHeight))),
       over: document.documentElement.scrollWidth - window.innerWidth,
     }));
     ok(/^16秒 \/ 伝送効率の80%を考えない値/.test(calc.rows[0]) && calc.rows[1] === '20秒' && /^25秒 \/ .*\(24 ÷ 1\.5 ÷ 0\.8 ÷ 0\.8\)$/.test(calc.rows[2]) && /^32秒 \/ .+/.test(calc.rows[3]),
@@ -2511,7 +2511,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       const bar = () => p3.evaluate(() => document.querySelector('meta[name="theme-color"]').content);
       const light = await bar();
       await p3.click('#theme-toggle');
-      ok(light === '#FAF9F6' && await bar() === '#1F1E25', 'ダーク表示にすると、スマホの上端の帯の色も暗くなる', [light, await bar()]);
+      ok(light === '#FAF9F6' && await bar() === '#12141A', 'ダーク表示にすると、スマホの上端の帯の色も暗くなる', [light, await bar()]);
       await c3.close();
     }
     await ctx.close();
@@ -2803,7 +2803,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       await page.evaluate(() => Plan.setPmChosen(['db', 'nw', 'pm', 'sm']));
       await menu();
       const height = () => page.evaluate(() => document.documentElement.scrollHeight);
-      ok(await height() < 3600 && await overflow(page) <= 0, '午後演習の一覧: スマホでも、長文と過去問の一覧まで含めて4画面ほどに収まる(前は8画面以上)', await height());
+      ok(await height() < 844 * 5 && await overflow(page) <= 0, '午後演習の一覧: スマホでも、長文と過去問の一覧まで含めて5画面に収まる(前は8画面以上)', await height());
       ok((await up()).includes('次に解く1題') && (await up()).includes('標的型攻撃への対応') && await opened() === 'sec', '午後演習の一覧: いちばん上で次の1題を案内し、その分野だけを開いておく', [await up(), await opened()]);
       ok((await page.locator('[data-case="case-sec2"].pick-row').innerText()).includes('脆弱性の名前と対策'), '午後演習の一覧: 各行に、問われることを出す');
       ok(await page.evaluate(() => !document.getElementById('pm-fields').open) && (await page.locator('.pf-sum').innerText()).includes('問5 ネットワーク・問6 データベース・問9'), '午後演習の一覧: 4分野を選んだあとは、分野の選択をたたんで名前だけを出す', await page.locator('.pf-sum').innerText());
@@ -3049,15 +3049,17 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(await overflow(page) <= 0, `${T}: 学習マップで横はみ出しなし`);
     ok(await page.locator('.task-row[data-act="points"]').count() === 0, `${T}: 基礎固めの時期は、よく出る順の見直しをメニューに入れない`);
 
-    // 教材: 出た回は新しいものから4つを出し、残りは押すと出る
+    // 教材: 節の見出しの下には出た数だけを出し、押すと出た回が開く
     await page.evaluate(() => Course.openLesson('computer-5'));
     ok(num(await page.locator('.lesson-meta').innerText()) === num(rows.find((t) => t.includes('仮想化とクラウド'))), `${T}: 基礎の教材にも、出た問題の数が出る`);
-    const seen = page.locator('.sec-seen', { has: page.locator('.seen-more') }).first();
-    const links = seen.locator('a:visible'), all = num(await seen.innerText());
-    ok(await links.count() === 4 && all > 4 && (await seen.locator('.seen-more').innerText()) === `ほか${all - 4}問`, `${T}: 節に、新しい回から4つと、残りの数が出る`, await seen.innerText());
-    await seen.locator('.seen-more').click();
-    const sec = page.locator('.sec-seen').filter({ hasText: `直近8回で${all}問` }).first();
-    ok(await sec.locator('a:visible').count() === all && await page.evaluate(() => document.activeElement.matches('.sec-seen a:nth-of-type(5)')), `${T}: 「ほか」を押すと、すべての回が出る`);
+    const seen = page.locator('.sec-seen').filter({ has: page.locator('a:nth-of-type(5)') }).first();
+    const links = seen.locator('a:visible'), all = num(await seen.locator('summary').innerText());
+    ok(all > 4 && await links.count() === 0 && /^直近8回で\d+問出た$/.test((await seen.innerText()).replace(/\s/g, '')), `${T}: 節の見出しの下には、出た数だけが出る`, await seen.innerText());
+    await seen.locator('summary').click();
+    ok(await links.count() === all, `${T}: 出た数を押すと、すべての回が出る`, await links.count());
+    await page.keyboard.press('Enter');
+    ok(await links.count() === 0, `${T}: もう一度押すと閉じる(キーボードでも)`);
+    await seen.locator('summary').click();
     ok(await overflow(page) <= 0, `${T}: 教材で横はみ出しなし`);
 
     // 確認テストの結果: 読み直す節に、出た数を添える
@@ -3682,6 +3684,150 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   });
 
   // ---- G. Service Worker: 2回目からはバージョン付きのファイルをキャッシュから読み、オフラインでも開ける ----
+  // ===== U. 見た目(ダーク・狭い画面・大事な言葉の印) =====
+  await section('U', async () => {
+    const BG = { dark: 'rgb(18, 20, 26)', light: 'rgb(250, 249, 246)' };
+    const open = async ({ os = 'light', saved, vp = { width: 390, height: 844 }, state, noJs, hash = '' }) => {
+      const x = await newPage(browser, vp, state, errors, `U-${os}-${saved || 'なし'}`);
+      await x.page.emulateMedia({ colorScheme: os });
+      if (saved) await x.page.addInitScript((t) => localStorage.setItem('ap-theme', t), saved);
+      if (noJs) await x.ctx.route('**/js/*.js*', (r) => r.abort());
+      await x.page.goto(BASE + hash);
+      if (!noJs) await x.page.waitForSelector('main .view:not([hidden])');
+      return x;
+    };
+    const look = (page) => page.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, bar: document.querySelector('meta[name="theme-color"]').content, scheme: getComputedStyle(document.documentElement).colorScheme }));
+
+    // 開いた瞬間の色: スクリプトがまだ1つも動いていないときの見た目で確かめる(ここがライトだと、開くたびに一瞬白く光る)
+    for (const [os, saved, want] of [['light', 'dark', 'dark'], ['dark', undefined, 'dark'], ['dark', 'light', 'light'], ['light', undefined, 'light']]) {
+      const { ctx, page } = await open({ os, saved, noJs: true });
+      const v = await look(page);
+      ok(v.bg === BG[want] && v.scheme === want && v.bar === (want === 'dark' ? '#12141A' : '#FAF9F6'), `開いた瞬間から${want === 'dark' ? 'ダーク' : 'ライト'}で出る(OSは${os}、選んだのは${saved || 'なし'})`, v);
+      await ctx.close();
+    }
+
+    // ダークで、読みにくい文字がない。文字の色と、その後ろの面の色から計算する
+    const faint = (page) => page.evaluate(() => {
+      const rgb = (c) => (c.match(/[\d.]+/g) || []).map(Number);
+      const parse = (c) => { const m = c.startsWith('color(srgb') ? rgb(c.slice(11)).map((v, i) => (i < 3 ? v * 255 : v)) : rgb(c); return [m[0], m[1], m[2], m[3] === undefined ? 1 : m[3]]; };
+      const over = (f, b) => [0, 1, 2].map((i) => f[i] * f[3] + b[i] * (1 - f[3]));
+      const lum = (c) => { const [r, g, b] = c.map((v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const bad = new Set();
+      document.querySelectorAll('main .view:not([hidden]) *').forEach((el) => {
+        if (el.closest('svg') || el.disabled || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || !el.offsetParent) return;
+        const chain = []; let alpha = 1;
+        for (let q = el; q; q = q.parentElement) { chain.push(q); alpha *= Number(getComputedStyle(q).opacity); }
+        const back = chain.reverse().reduce((b, q) => over(parse(getComputedStyle(q).backgroundColor), b), [18, 20, 26]);
+        const ink = parse(getComputedStyle(el).color);
+        const front = over([ink[0], ink[1], ink[2], ink[3] * alpha], back);
+        const [x, y] = [lum(front), lum(back)].sort((p, q) => q - p);
+        const c = (x + 0.05) / (y + 0.05);
+        if (c < 4.45) bad.add(`${el.tagName}.${el.className} ${c.toFixed(1)} 「${el.textContent.trim().slice(0, 12)}」`);
+      });
+      return [...bad].slice(0, 6);
+    });
+    {
+      const { ctx, page } = await open({ os: 'dark' });
+      const SHOW = {
+        教材: () => Course.openLesson('computer-5'),
+        一問一答: () => Quiz.start({ title: '確認', mode: 'practice', onBack() { App.goHome(); }, questions: [AP.allQuestions.find((q) => q.qid === 'network-256')] }),
+        実践: () => App.show('practice'),
+        暗記: () => App.show('cards'),
+        模試: () => App.show('exam'),
+      };
+      for (const [name, fn] of Object.entries(SHOW)) {
+        await page.evaluate(fn);
+        await page.waitForTimeout(80);
+        if (name === '一問一答') await answer(page, false);
+        await page.waitForTimeout(250);
+        const bad = await faint(page);
+        ok(bad.length === 0, `ダーク: ${name}に、読みにくい文字がない(コントラスト4.5以上)`, bad);
+      }
+
+      // 教材の大事な言葉: ダークは文字の色、ライトは蛍光ペンの線
+      await page.evaluate(() => Course.openLesson('computer-1'));
+      const term = () => page.evaluate(() => { const k = document.querySelector('#view-lesson .kt'), p = k.closest('p'); return { text: k.textContent, n: document.querySelectorAll('#view-lesson .kt').length, same: getComputedStyle(k).color === getComputedStyle(p).color, line: getComputedStyle(k).backgroundImage !== 'none', body: parseFloat(getComputedStyle(p).fontSize) }; });
+      const dk = await term();
+      ok(dk.n >= 5 && !dk.same && !dk.line && dk.body >= 16, '教材: 大事な言葉に色が付く(ダーク)。本文は16px以上', dk);
+      await page.click('#theme-toggle');
+      const lt = await term();
+      ok(lt.same && lt.line && (await look(page)).bg === BG.light, '教材: ライトに切り替えると、大事な言葉は蛍光ペンの線になる', lt);
+      await page.click('#theme-toggle');
+      ok((await look(page)).bg === BG.dark, 'もう一度押すと、ダークに戻る');
+      // ダークのまま印刷しても、白い紙に黒い字
+      await page.emulateMedia({ media: 'print' });
+      const pr = await page.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, ink: getComputedStyle(document.querySelector('.lesson-list li')).color }));
+      ok(pr.bg === 'rgb(255, 255, 255)' && pr.ink === 'rgb(51, 49, 59)', 'ダークのまま印刷しても、白い紙に黒い字で出る', pr);
+      await page.emulateMedia({ media: 'screen' });
+
+      // 式は、かっこの途中で折り返さない
+      await page.setViewportSize({ width: 360, height: 700 });
+      await page.evaluate(() => Course.openLesson('computer-2'));
+      const calc = await page.evaluate(() => [...document.querySelectorAll('#view-lesson .calc')].filter((x) => x.offsetParent).map((x) => [x.textContent, Math.round(x.getBoundingClientRect().height / parseFloat(getComputedStyle(x).lineHeight))]));
+      ok(calc.length >= 3 && calc.every((x) => x[1] === 1), '教材: 狭いスマホでも、かっこの中の式が途中で折り返さない', calc.filter((x) => x[1] !== 1));
+
+      // ハンズオン: 8ビットは1列に並び、スライダーの左側は値に合わせて塗られる
+      await page.setViewportSize({ width: 320, height: 700 });
+      const bits = await page.evaluate(() => {
+        const box = document.querySelector('#view-lesson .lesson-paper');
+        box.innerHTML = '<div id="u-bits"></div><div id="u-range"></div>';
+        Hands.show(document.getElementById('u-bits'), 'chk-basics-1-0');
+        Hands.show(document.getElementById('u-range'), 'network-31');
+        const b = [...box.querySelectorAll('.w-bit')].map((x) => x.getBoundingClientRect());
+        return { n: b.length, rows: new Set(b.map((r) => r.top)).size, w: Math.min(...b.map((r) => r.width)), right: Math.max(...b.map((r) => r.right)) };
+      });
+      ok(bits.n === 8 && bits.rows === 1 && bits.w >= 24 && bits.right <= 320, 'ハンズオン: 幅320pxでも、8ビットが1列に並ぶ', bits);
+      const fill = () => page.evaluate(() => { const r = document.querySelector('#u-range input[type=range]'); return [Number(r.value), Math.round(parseFloat(r.style.getPropertyValue('--p'))), Math.round(((r.value - r.min) / (r.max - r.min)) * 100)]; });
+      const f0 = await fill();
+      await page.focus('#u-range input[type=range]');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      const f1 = await fill();
+      ok(f0[1] === f0[2] && f1[1] === f1[2] && f1[0] > f0[0] && f1[1] > f0[1], 'ハンズオン: スライダーの塗りが、値に合わせて動く', [f0, f1]);
+      await ctx.close();
+    }
+
+    // 指で使う端末: 入力欄の字は16px以上(小さいと、iPhone では押したときに画面が勝手に拡大する)
+    {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, serviceWorkers: 'block' });
+      await ctx.route('**/js/firebase-config.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: NO_SYNC }));
+      const page = await ctx.newPage();
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      const small = [];
+      for (const nav of ['home', 'cards', 'stats']) {
+        await page.click(`#main-nav [data-nav="${nav}"]`);
+        small.push(...await page.evaluate(() => [...document.querySelectorAll('main .view:not([hidden]) :is(input:not([type=range], [type=checkbox]), select, textarea)')].filter((x) => parseFloat(getComputedStyle(x).fontSize) < 16).map((x) => x.id || x.className)));
+      }
+      ok(small.length === 0, 'スマホ: 入力欄の字が16px以上で、押しても画面が拡大しない', small);
+      await ctx.close();
+    }
+
+    // 幅320pxでも、右にはみ出して切れるものがない(ページは横に動かないので、切れると読めない)
+    const cut = (page) => page.evaluate(() => {
+      const hits = [];
+      document.querySelectorAll('main .view:not([hidden]) *').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (!r.width || r.right <= innerWidth + 0.6) return;
+        for (let q = el.parentElement; q && q !== document.body; q = q.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(q).overflowX)) return;
+        hits.push(`${el.tagName}.${typeof el.className === 'string' ? el.className : ''} +${Math.round(r.right - innerWidth)}`);
+      });
+      return hits.slice(0, 5);
+    });
+    for (const [label, state] of [['はじめて開いたとき', undefined], ['記録があるとき', seeded(Date.now())]]) {
+      const { ctx, page } = await open({ os: 'dark', vp: { width: 320, height: 640 }, state });
+      const res = {};
+      for (const nav of ['home', 'practice', 'exam', 'cards', 'stats']) {
+        await page.click(`#main-nav [data-nav="${nav}"]`);
+        await page.waitForTimeout(120);
+        const hits = await cut(page);
+        if (hits.length || await overflow(page) > 0) res[nav] = hits;
+      }
+      ok(Object.keys(res).length === 0, `幅320px: 5つのタブで、右に切れるものがない(${label})`, res);
+      await ctx.close();
+    }
+  });
+
   await section('G', async () => {
   {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });

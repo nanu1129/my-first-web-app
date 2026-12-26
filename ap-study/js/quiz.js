@@ -134,7 +134,7 @@ const Quiz = (() => {
         ${state.resumed ? `<p class="quiz-resumed" role="status">前回の続き(${idx + 1}問目)から始めています。<button class="btn-text" id="quiz-restart">はじめから解く</button></p>` : ''}
         <div class="q-card">
           <div class="q-card-top">${q.source ? `<span class="q-source">${esc(q.source)}</span>` : '<span></span>'}${toggle}</div>
-          <p class="q-text">${esc(q.q)}</p>
+          <p class="q-text">${Wrap.keep(esc(q.q))}</p>
           ${hidden
             ? `<div class="recall-prompt">
                  <p>答えを頭に思い浮かべてから、選択肢を開こう。<br><span class="rp-sub">思い出そうとするほど記憶に定着します。</span></p>
@@ -234,7 +234,7 @@ const Quiz = (() => {
     document.getElementById('quiz-feedback').innerHTML = `
       <div class="feedback ${correct ? 'ok' : 'ng'}">
         <p class="feedback-head">${correct ? '正解!この調子!' : `残念、不正解… 正解は「${KEYS[q.answer]}」。解説を読んで整理しよう`}</p>
-        <p class="feedback-exp">${esc(q.exp || '')}</p>
+        <p class="feedback-exp">${Wrap.keep(esc(q.exp || ''))}</p>
         ${correct ? '' : relatedBox(q)}
         ${reasons}${unsure}
       </div>`;
@@ -507,9 +507,9 @@ const Quiz = (() => {
       <div class="review-item">
         ${isMock ? `<p class="rv-meta">問${i + 1} ・ ${a ? (a.correct ? '○ 正解' : '× 不正解') : '未回答'} ・ 考えた時間 ${fmtTime(Math.round(state.times[i] / 1000))}${state.flags.has(i) ? ' ・ 見直しの印あり' : ''}</p>` : ''}
         <p class="rv-q">${esc(q.q)}</p>
-        <p><span class="rv-a">正解: ${KEYS[q.answer]} ${esc(q.choices[q.answer])}</span>
-        ${a ? (a.correct ? '' : ` / <span class="rv-your">自分の解答: ${KEYS[a.picked]} ${esc(q.choices[a.picked])}</span>`) : ' / <span class="rv-your">未回答</span>'}</p>
-        <p class="rv-exp">${esc(q.exp || '')}</p>
+        <p class="rv-a">正解: ${KEYS[q.answer]} ${esc(q.choices[q.answer])}</p>
+        ${a ? (a.correct ? '' : `<p class="rv-your">自分の解答: ${KEYS[a.picked]} ${esc(q.choices[a.picked])}</p>`) : '<p class="rv-your">未回答</p>'}
+        <p class="rv-exp">${Wrap.keep(esc(q.exp || ''))}</p>
         ${a && !a.correct ? Why.review(q, a.picked) : ''}
         ${lessonBtn(q)}
         ${Hands.slot(q.qid)}
@@ -617,17 +617,23 @@ const Quiz = (() => {
     window.scrollTo(0, 0);
     fitCbt();
   }
-  // 4つの選択肢が「次へ」の帯の下に隠れる問題だけ、字と余白を少し詰める。
+  // 4つの選択肢が「次へ」の帯の下に隠れる問題だけ、字と余白を少し詰める。それでも隠れるときは、もう1段だけ詰める。
+  // 2段詰めても入りきらない長い問題は、どのみち下げて読むので、字の大きい1段目にしておく。
   // 決めるのは、問題を開いたときと画面の幅が変わったとき(スマホの向きを変えたとき)だけ。
   // 答えを選んだときや、アドレスバーの出入りで高さだけが変わったときは決め直さない(読んでいる途中で字の大きさを変えないため)
+  const TIGHT = ['is-tight', 'is-tighter']; // 詰めかたの1段目と2段目(style.css)
   function fitCbt() {
     const shell = $view().querySelector('.cbt');
     const page = document.documentElement;
-    shell.classList.remove('is-tight');
-    const end = shell.querySelector('.choices').getBoundingClientRect().bottom + window.scrollY;
+    const tighten = (n) => { shell.classList.remove(...TIGHT); shell.classList.add(...TIGHT.slice(0, n)); };
+    const fits = (n) => {
+      tighten(n);
+      return shell.querySelector('.choices').getBoundingClientRect().bottom + window.scrollY <= page.clientHeight - shell.querySelector('.cbt-nav').offsetHeight;
+    };
+    const n = [0, 1, 2].find(fits);
     state.width = page.clientWidth;
-    state.tight = end > page.clientHeight - shell.querySelector('.cbt-nav').offsetHeight;
-    shell.classList.toggle('is-tight', state.tight);
+    state.tight = n === undefined ? 1 : n;
+    tighten(state.tight);
     markMore();
   }
   // 詰めても選択肢の続きが帯の下に残るときは、帯の上に「続きが下にあります」と出す(読み落としたまま「次へ」を押さないように)
@@ -691,7 +697,7 @@ const Quiz = (() => {
       </div>` : '';
 
     $view().innerHTML = `
-      <div class="quiz-shell cbt ${state.tight ? 'is-tight' : ''}">
+      <div class="quiz-shell cbt ${TIGHT.slice(0, state.tight || 0).join(' ')}">
         <div class="cbt-bar">
           <div class="quiz-top">
             <span class="quiz-top-label">${esc(cfg.title)}</span>
@@ -705,7 +711,7 @@ const Quiz = (() => {
             <span class="cbt-no">問${idx + 1}<small> / ${total}</small></span>
             <button class="cbt-flag ${flags.has(idx) ? 'on' : ''}" id="cbt-flag" aria-pressed="${flags.has(idx)}">${flags.has(idx) ? '見直しの印あり' : '後で見直す'}</button>
           </div>
-          <p class="q-text">${esc(q.q)}</p>
+          <p class="q-text">${Wrap.keep(esc(q.q))}</p>
           <div class="choices">
             ${q.choices.map((c, i) => `
               <button class="choice ${picks[idx] === i ? 'is-picked' : ''}" data-i="${i}" aria-pressed="${picks[idx] === i}">

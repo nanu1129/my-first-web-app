@@ -6,14 +6,24 @@
   <title>マナビット | 応用情報技術者試験の学習サイト</title>
   <meta name="description" content="応用情報技術者試験の学習サイト「マナビット」。教材で学び、一問一答で確認し、本番レベル演習で仕上げる段階式カリキュラム。模擬試験・午後演習・暗記カード・間隔反復・学習計画つき。">
   <meta name="theme-color" content="#FAF9F6">
+  <script>
+    // 選んである明暗を、最初の表示の前に付ける(あとから付けると、暗い画面で使う人には開くたびに一瞬白く光って見える)。
+    // ブラウザの上の帯の色も一緒に合わせる(色は style.css の --bg と同じ)
+    (() => {
+      let theme = null;
+      try { theme = localStorage.getItem('ap-theme'); } catch (e) { /* 保存が使えないときは、OSの設定に合わせる */ }
+      if (theme) document.documentElement.dataset.theme = theme;
+      if (theme ? theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches) document.querySelector('meta[name="theme-color"]').content = '#12141A';
+    })();
+  </script>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="マナビット">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&family=M+PLUS+1+Code:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=48">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600&family=Zen+Maru+Gothic:wght@700&family=M+PLUS+1+Code:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=49">
 </head>
 <body>
   <header class="site-header">
@@ -130,40 +140,42 @@
   <script src="js/backup.js?v=1"></script>
   <script src="js/order.js?v=5"></script>
   <script src="js/sync.js?v=5"></script>
-  <script src="js/why.js?v=4"></script>
-  <script src="js/quiz.js?v=16"></script>
+  <script src="js/wrap.js?v=1"></script>
+  <script src="js/why.js?v=5"></script>
+  <script src="js/quiz.js?v=17"></script>
   <script src="js/coach.js?v=5"></script>
   <script src="js/relate.js?v=1"></script>
-  <script src="js/art.js?v=5"></script>
-  <script src="js/art2.js?v=3"></script>
-  <script src="js/art3.js?v=1"></script>
-  <script src="js/art4.js?v=2"></script>
+  <script src="js/art.js?v=6"></script>
+  <script src="js/art2.js?v=4"></script>
+  <script src="js/art3.js?v=2"></script>
+  <script src="js/art4.js?v=3"></script>
   <script src="js/art5.js?v=6"></script>
   <script src="js/art6.js?v=3"></script>
   <script src="js/art7.js?v=1"></script>
   <script src="js/art8.js?v=1"></script>
-  <script src="js/widgets.js?v=14"></script>
+  <script src="js/widgets.js?v=15"></script>
   <script src="js/hands.js?v=1"></script>
   <script src="js/plan.js?v=17"></script>
   <script src="js/calendar.js?v=1"></script>
-  <script src="js/course.js?v=29"></script>
+  <script src="js/keyterm.js?v=1"></script>
+  <script src="js/course.js?v=30"></script>
   <script src="js/exam.js?v=13"></script>
   <script src="js/mocklog.js?v=1"></script>
   <script src="js/cards.js?v=9"></script>
-  <script src="js/notes.js?v=5"></script>
+  <script src="js/notes.js?v=6"></script>
   <script src="js/rank.js?v=1"></script>
   <script src="js/practice.js?v=9"></script>
   <script src="js/drillgens.js?v=2"></script>
-  <script src="js/drill.js?v=9"></script>
+  <script src="js/drill.js?v=10"></script>
   <script src="js/traceset.js?v=1"></script>
   <script src="js/trace.js?v=7"></script>
   <script src="js/write.js?v=1"></script>
   <script src="js/clock.js?v=1"></script>
-  <script src="js/afternoon.js?v=17"></script>
-  <script src="js/paper.js?v=2"></script>
+  <script src="js/afternoon.js?v=18"></script>
+  <script src="js/paper.js?v=3"></script>
   <script src="js/pastnote.js?v=3"></script>
   <script src="js/search.js?v=2"></script>
   <script src="js/stats.js?v=21"></script>
-  <script src="js/app.js?v=16"></script>
+  <script src="js/app.js?v=17"></script>
 </body>
 </html>

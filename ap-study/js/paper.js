@@ -550,7 +550,7 @@ const Paper = (() => {
     return `
       <section class="pm-panel" id="pm-papers">
         <div class="pm-head"><h3>科目Bの長文(本番サイズ・${all().length}問)</h3><span class="pm-count">クリア ${all().filter(cleared).length}</span></div>
-        <p class="pm-note">本番に近い長さの文章と図表を読んで、10か所あまりの設問に答えます。1問30分が目安です。採点のあとは、<b>答えの根拠が本文のどこにあるか</b>を1つずつ確かめられます。</p>
+        <p class="pm-note">本番に近い長さの文章と図表を読んで、<span class="nb">10か所</span>あまりの設問に答えます。1問30分が目安です。採点のあとは、<b>答えの根拠が本文のどこにあるか</b>を1つずつ確かめられます。</p>
         <div class="pick-list">${main.map(row).join('')}</div>
         ${rest.length ? `<details class="case-others pq-others"${othersOpen ? ' open' : ''}><summary>選んでいない分野の長文(${rest.length}問)</summary><div class="pick-list">${rest.map(row).join('')}</div></details>` : ''}
         <p class="pm-foot">問1と4問を150分で続けて解く「科目Bの模試」は、<button class="btn-text" id="pq-to-mock">模試タブ</button>にあります。</p>

@@ -135,8 +135,8 @@ const Drill = (() => {
     return `
       <div class="feedback ${ok ? 'ok' : 'ng'}">
         <p class="feedback-head">${ok ? '正解!' : `残念、不正解… 正解は「${esc(show(ans))}${esc(/^\(/.test(unit) ? '' : unit)}」`}</p>
-        ${note ? `<p class="drill-note">${esc(note)}</p>` : ''}
-        <p class="feedback-exp">${esc(exp)}</p>
+        ${note ? `<p class="drill-note">${Wrap.keep(esc(note))}</p>` : ''}
+        <p class="feedback-exp">${Wrap.keep(esc(exp))}</p>
         ${ok ? '' : `<div class="drill-formula">${hintHtml(g)}</div>`}
         <button class="btn-mini drill-lesson" id="drill-lesson">${ok ? '教材を見る' : '教材で確認'} →</button>
       </div>
