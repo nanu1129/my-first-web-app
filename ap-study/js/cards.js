@@ -10,7 +10,10 @@ const Cards = (() => {
   let deck = [];
   let flipped = false;
   let doneInSession = 0;
-  let section = 'cards';    // 'cards'(用語カード) | 'formulas'(公式集) | 'points'(要点まとめ)
+  let last = null;          // 直前に答えたカード(「1枚戻す」で使う)
+  let hold = false;         // 教材を見に行っているあいだ、カードの並びをそのまま残す
+  let leaving = false;      // スワイプしたカードが画面の外へ出ていくところ
+  let section = 'cards';    // 'cards'(用語カード) | 'pairs'(くらべる) | 'formulas'(公式集) | 'points'(要点まとめ)
 
   function esc(s) {
     const div = document.createElement('div');
@@ -58,18 +61,22 @@ const Cards = (() => {
       : Quiz.shuffle(AP.terms.filter((t) => filter === 'all' || t.partId === filter));
     flipped = false;
     doneInSession = 0;
+    last = null;
   }
 
   // 場所の名前。公式集・要点まとめを見ていたら、読み込み直してもそこへ戻る
   const place = () => (section === 'cards' ? 'cards' : `cards/${section}${section === 'points' && Notes.isRank() ? '/rank' : ''}`);
   function render() {
     Nav.at(place(), '暗記');
-    buildDeck();
+    if (!hold || !deck.length) buildDeck();
+    if (section === 'cards') hold = false;
+    leaving = false;
     paint();
   }
-  // sub: 要点まとめの 'rank'(よく出る順)/ quiz: 要点を隠して思い出す
+  // sub: 要点まとめの 'rank'(よく出る順)、くらべるの組のID / quiz: 要点を隠して思い出す
   function open(sec, sub, quiz) {
-    section = ['formulas', 'points'].includes(sec) ? sec : 'cards';
+    section = ['pairs', 'formulas', 'points'].includes(sec) ? sec : 'cards';
+    if (section === 'pairs' && sub) { Pairs.show(sub); render(); Pairs.scrollToOpened(); return; }
     if (section === 'points') Notes.openRank(sub === 'rank', quiz);
     render();
   }
@@ -82,9 +89,9 @@ const Cards = (() => {
     return { cls: s.box >= 3 ? 'solid' : 'known', label: s.due <= Date.now() ? '復習の時期' : `次回 ${d.getMonth() + 1}/${d.getDate()}` };
   }
 
-  // 暗記タブの切り替え(用語カード / 公式集 / 要点まとめ)
+  // 暗記タブの切り替え(用語カード / くらべる / 公式集 / 要点まとめ)
   function sectionTabs() {
-    const tabs = [['cards', '用語カード'], ['formulas', '公式集'], ['points', '要点まとめ']];
+    const tabs = [['cards', '用語カード'], ['pairs', 'くらべる'], ['formulas', '公式集'], ['points', '要点まとめ']];
     return `<div class="memo-tabs" role="tablist">${tabs.map(([k, v]) => `
       <button class="memo-tab ${section === k ? 'is-active' : ''}" data-section="${k}" role="tab" aria-selected="${section === k}">${v}</button>`).join('')}</div>`;
   }
@@ -101,11 +108,11 @@ const Cards = (() => {
     Nav.replace(); // 分野やよく出る順の切り替えでは、戻る先を増やさない
     Nav.at(place(), '暗記');
     $view().innerHTML = `
-      <h2 class="view-title">暗記</h2>
-      ${sectionTabs()}
-      ${section === 'formulas' ? Notes.formulasHtml() : Notes.pointsHtml()}`;
+      ${section === 'pairs' && Pairs.asking() ? '' : `<h2 class="view-title">暗記</h2>${sectionTabs()}`}
+      ${section === 'pairs' ? Pairs.html() : section === 'formulas' ? Notes.formulasHtml() : Notes.pointsHtml()}`;
     bindTabs();
-    Notes.bind($view(), paintNotes);
+    if (section === 'pairs') Pairs.bind($view(), paintNotes);
+    else Notes.bind($view(), paintNotes);
   }
 
   function paint() {
@@ -114,7 +121,7 @@ const Cards = (() => {
     const solid = AP.terms.filter((t) => { const s = Store.cardState(keyOf(t)); return s && s.box >= 3; }).length;
     const chips = [
       `<button class="chip ${filter === 'all' ? 'is-active' : ''}" data-filter="all">すべての分野</button>`,
-      ...AP.parts.map((p) => `<button class="chip ${filter === p.id ? 'is-active' : ''}" data-filter="${p.id}">${p.name}</button>`),
+      ...AP.parts.map((p) => `<button class="chip ${filter === p.id ? 'is-active' : ''}" data-filter="${p.id}">${Field.label(p.id)}</button>`),
     ].join('');
 
     const t = deck[0];
@@ -125,7 +132,8 @@ const Cards = (() => {
     const restDue = t ? 0 : dueCards(filter).length;
     const cardHtml = t
       ? `
-      <button class="flashcard ${flipped ? 'is-flipped' : ''}" id="flashcard" aria-label="カードをめくる">
+      <button class="flashcard ${flipped ? 'is-flipped' : ''}" id="flashcard" data-f="${t.partId}" aria-label="カードをめくる">
+        <span class="sw-tag is-yes">覚えた</span><span class="sw-tag is-no">まだ</span>
         <span class="flashcard-inner">
           <span class="card-face front">
             <span class="cf-label">${st ? (st.box === 0 ? '学習中' : '復習') : '新しい用語'}</span>
@@ -137,7 +145,7 @@ const Cards = (() => {
           </span>
           <span class="card-face back">
             <span class="cf-label">${reverse ? '用語' : '意味'}</span>
-            <span class="cf-term" style="font-size:${reverse ? 22 : 18}px">${esc(t.term)}</span>
+            <span class="cf-term is-${reverse ? 'ans' : 'sub'}">${esc(t.term)}</span>
             <span class="cf-def">${esc(t.def)}</span>
           </span>
         </span>
@@ -146,8 +154,10 @@ const Cards = (() => {
         <button class="btn btn-dontknow" id="card-no">まだ<small>もう一度出す</small></button>
         <button class="btn btn-know" id="card-yes">覚えた<small>次は${nextDays}日後</small></button>
       </div>
+      <div class="card-more">${undoHtml()}<span class="card-links" id="card-links" ${flipped ? '' : 'hidden'}>${Pairs.of(t.term) ? '<button type="button" class="btn-mini" id="card-pair">似た用語とくらべる →</button>' : ''}<button type="button" class="btn-mini" id="card-lesson">教材で読む →</button></span></div>
       <p class="card-counter">残り ${deck.length} 枚 ・ 覚えた用語 ${known} / ${AP.terms.length}(しっかり定着 ${solid})</p>
-      <p class="card-keys">キーボード: Space でめくる ・ ← まだ ・ → 覚えた</p>`
+      <p class="card-keys">キーボード: Space でめくる ・ ← まだ ・ → 覚えた ・ Backspace で1枚戻す</p>
+      <p class="card-keys is-touch">カードを右へ払うと「覚えた」、左へ払うと「まだ」</p>`
       : `<div class="cards-empty">
            <p class="ce-title">${mode === 'today' ? (doneInSession || Store.actsToday().cards ? '今日のカードは完了!' : '今日のカードはありません') : 'すべてのカードを確認しました'}</p>
            <p>${mode === 'today'
@@ -155,6 +165,7 @@ const Cards = (() => {
              : 'おつかれさま。「今日のカード」に戻ると、忘れかけたカードから復習できます。'}</p>
            ${mode === 'today' && restDue ? `<button class="btn btn-primary" id="cards-more">続けて復習する(期限の来たカード あと${restDue}枚)</button>` : ''}
            ${mode === 'today' ? '<button class="btn btn-ghost" id="cards-all">すべてのカードを順に見る</button>' : '<button class="btn btn-ghost" id="cards-today">今日のカードに戻る</button>'}
+           ${last ? `<p>${undoHtml()}</p>` : ''}
          </div>`;
 
     const listTerms = AP.terms.filter((x) => filter === 'all' || x.partId === filter);
@@ -213,12 +224,59 @@ const Cards = (() => {
     if (allBtn) allBtn.addEventListener('click', () => { mode = 'all'; render(); });
     const todayBtn = document.getElementById('cards-today');
     if (todayBtn) todayBtn.addEventListener('click', () => { mode = 'today'; render(); });
+    const undoBtn = document.getElementById('card-undo');
+    if (undoBtn) undoBtn.addEventListener('click', undo);
     const card = document.getElementById('flashcard');
     if (card) {
-      card.addEventListener('click', flip);
+      bindSwipe(card);
       document.getElementById('card-yes').addEventListener('click', () => mark(true));
       document.getElementById('card-no').addEventListener('click', () => mark(false));
+      document.getElementById('card-lesson').addEventListener('click', () => {
+        const at = TermLink.find(deck[0].term, deck[0].partId, deck[0].unit);
+        if (!at) return;
+        hold = true;
+        Course.openLesson(at.unit.id, at.idx);
+      });
+      const pairBtn = document.getElementById('card-pair');
+      if (pairBtn) pairBtn.addEventListener('click', () => { const id = Pairs.of(deck[0].term).id; hold = true; open('pairs', id); });
     }
+  }
+  const undoHtml = () => (last ? '<button type="button" class="btn-mini card-undo" id="card-undo">↩ 1枚戻す</button>' : '<span></span>');
+
+  // スワイプ: 右へ払うと「覚えた」、左へ払うと「まだ」。縦に動かしたときは、ふつうに画面を送る
+  const SWIPE = 84; // この幅(px)より大きく動かして離すと、答えたことにする
+  function bindSwipe(card) {
+    let from = null, dx = 0, moved = false;
+    const move = (x) => { dx = x; card.style.setProperty('--dx', `${x}px`); card.dataset.swipe = Math.abs(x) < 24 ? '' : x > 0 ? 'yes' : 'no'; card.classList.toggle('is-far', Math.abs(x) >= SWIPE); };
+    const back = () => { from = null; card.classList.remove('is-dragging'); move(0); };
+    card.addEventListener('click', () => { if (!moved) flip(); });
+    card.addEventListener('pointerdown', (e) => {
+      if (leaving || !e.isPrimary || e.button) return;
+      moved = false;
+      from = { x: e.clientX, y: e.clientY };
+    });
+    card.addEventListener('pointermove', (e) => {
+      if (!from || !e.isPrimary) return;
+      const x = e.clientX - from.x;
+      if (!moved) {
+        if (Math.abs(x) < 10 || Math.abs(x) < Math.abs(e.clientY - from.y)) return;
+        moved = true;
+        card.setPointerCapture(e.pointerId);
+        card.classList.add('is-dragging');
+      }
+      move(x);
+    });
+    card.addEventListener('pointercancel', back);
+    card.addEventListener('pointerup', () => {
+      if (!from) return;
+      const known = dx > 0;
+      if (Math.abs(dx) < SWIPE) { back(); return; }
+      from = null;
+      leaving = true;
+      card.classList.remove('is-dragging');
+      move((known ? 1 : -1) * window.innerWidth);
+      setTimeout(() => { leaving = false; if (document.contains(card)) mark(known); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 170);
+    });
   }
 
   function flip() {
@@ -226,15 +284,18 @@ const Cards = (() => {
     if (!card) return;
     flipped = !flipped;
     card.classList.toggle('is-flipped', flipped);
+    document.getElementById('card-links').hidden = !flipped; // 答えを見るまでは、ヒントにならないように出さない
   }
 
   function mark(known) {
     const t = deck[0];
-    if (!t) return;
-    const isNew = !Store.cardState(keyOf(t));
+    if (!t || leaving) return;
+    const prev = Store.cardState(keyOf(t));
+    const isNew = !prev, isRev = !isNew && known && !newKeys.has(keyOf(t));
+    last = { t, known, isRev, prev: prev && { box: prev.box, due: prev.due } };
     Store.cardReview(keyOf(t), known);
     if (isNew) { Store.logAct('cardNew'); newKeys.add(keyOf(t)); }
-    else if (known && !newKeys.has(keyOf(t))) Store.logAct('cardRev'); // 今日の復習の枚数(「まだ」は、覚えたときに数える)
+    else if (isRev) Store.logAct('cardRev'); // 今日の復習の枚数(「まだ」は、覚えたときに数える)
     Store.logAct('cards');
     deck.shift();
     if (!known) deck.push(t); // 「まだ」は、ほかのカードのあとでもう一度
@@ -243,10 +304,27 @@ const Cards = (() => {
     paint();
   }
 
+  // 1枚戻す: 押しまちがえたカードを、答える前に戻してもう一度見せる。
+  // 新しい用語の枚数は減らさない(もう一度答えたときに、二重には数えない)
+  function undo() {
+    if (!last || leaving) return;
+    const { t, known, isRev, prev } = last;
+    Store.cardRestore(keyOf(t), prev);
+    if (isRev) Store.logAct('cardRev', -1);
+    Store.logAct('cards', -1);
+    if (!known) deck.pop();
+    deck.unshift(t);
+    doneInSession -= 1;
+    last = null;
+    flipped = false;
+    paint();
+  }
+
   // キーボード操作(用語カードの画面を表示しているときだけ)
   document.addEventListener('keydown', (e) => {
     const v = $view();
     if (!v || v.hidden || e.target.closest('input, select, textarea')) return;
+    if (e.key === 'Backspace' && last && document.getElementById('card-undo')) { e.preventDefault(); undo(); return; }
     if (!document.getElementById('flashcard')) return;
     if (e.key === ' ') { e.preventDefault(); flip(); } else if (e.key === 'ArrowLeft') mark(false); else if (e.key === 'ArrowRight') mark(true);
   });

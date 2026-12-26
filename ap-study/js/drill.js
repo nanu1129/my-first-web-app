@@ -166,11 +166,11 @@ const Drill = (() => {
     $view().innerHTML = `
       <div class="crumb"><button data-back>実践トレーニング</button> › 計算ドリル</div>
       <h2 class="view-title">計算ドリル</h2>
-      <p class="view-lead">出すたびに数値が変わります。電卓を使わず、手で計算してみましょう(本試験でも電卓は使えません)。</p>
+      <p class="view-lead">出すたびに数値が変わります。本番(CBT)では画面の電卓を使えるので、ここでも「電卓」を開いて解けます。けた数の少ない計算は、手で計算するほうが速く済みます。</p>
       <div class="drill-layout">
         <div class="drill-main">
           <div class="q-card drill-card">
-            <p class="q-source">${esc(g.name)}</p>
+            <div class="q-line"><p class="q-source">${esc(g.name)}</p>${Tools.buttons(['calc'])}</div>
             <p class="q-text">${esc(current.q)}</p>
             ${done ? '' : `<details class="drill-hint"><summary>公式を見る</summary>${hintHtml(g)}</details>`}
             <div class="drill-input-row">

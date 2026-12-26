@@ -8,6 +8,7 @@ const Plan = (() => {
     { name: '令和8年度 前期', apply: ['2026-10-06', '2026-11-07'], a: ['2026-10-28', '2026-11-10'], b: ['2026-11-24', '2026-12-06'] },
     { name: '令和8年度 後期', apply: ['2027-01-27', '2027-02-16'], a: ['2027-02-06', '2027-02-19'], b: ['2027-03-03', '2027-03-15'], last: true },
   ];
+  const BOOK_BY = 3; // 受ける日の何日前まで予約できるか(IPAの案内。空席がある場合)
   const DEFAULT_A = '2027-02-06'; // 後期・科目Aの初日(予約した日に変更する)
   const OLD_DEFAULT = '2027-02-21'; // 旧版の既定値(紙の試験を想定していた頃)
   // 1日の復習で出す問題数の上限(基礎固め・演習期・仕上げ・科目B対策)。
@@ -203,6 +204,8 @@ const Plan = (() => {
       now: stage === 'A' && (phaseIdx >= 1 || unitsRemaining === 0),
       days: Math.max(1, Math.round((trendEnd - today) / DAY)),
     };
+    // まだ試験に出ていない新しい論点: 出たことのある論点をすべて終えたら、「時間があれば」にすすめる
+    const freshLeft = Order.freshUnits().filter((u) => !Store.isUnitCleared(u.id));
     // 今日の復習: 上限(limit)から、今日すでに復習した問題数を引いた残り(left)が「今日の分」。終えたら、期限の来た問題が残っていても完了にする
     const reviewed = acts.review || 0;
     const review = { due: dueCount, limit: reviewLimit(phaseIdx) };
@@ -222,6 +225,7 @@ const Plan = (() => {
       if (today <= to) {
         apply = {
           from, to, open: today >= from, soon: today >= new Date(from.getTime() - 21 * DAY),
+          by: new Date(Math.min(to.getTime(), exam.getTime() - BOOK_BY * DAY)), // 予約できる最後の日
           done: !!Store.pref(`applied-${sched.name}`, false), key: `applied-${sched.name}`, name: sched.name,
           aRange: sched.a.map(parse), bRange: sched.b.map(parse),
         };
@@ -293,6 +297,12 @@ const Plan = (() => {
           sub: `${n > 1 ? `次: ${trend.next.title}。` : ''}直近8回の試験で${Order.seenOf(trend.next)}問 出た論点(残り${trend.left}ユニット)`,
         });
       }
+    }
+    if (trend.now && !trend.left && freshLeft.length) {
+      add({
+        act: 'trend', id: freshLeft[0].id, optional: true, mins: siteTime(freshLeft[0]), label: `新しい論点: ${freshLeft[0].title}`,
+        sub: `2025〜2026年の制度や技術。まだ試験に出ていないので、時間のある日に(残り${freshLeft.length}ユニット)`,
+      });
     }
     // パートを終えたら、基礎固めの時期でも一度は本番レベル演習に挑戦する(覚えた直後に本番形式で確かめる)
     if (stage === 'A' && nextPart && (phaseIdx >= 1 || !Store.partExamState(nextPart.id))) {
@@ -394,13 +404,22 @@ const Plan = (() => {
         ? { act: 'cards', label: `用語カード ${cardCount}枚`, sub: '忘れかけた用語と、新しい用語', done: false, mins: Math.ceil(cardCount / 4) }
         : { act: 'cards', label: '用語カード', sub: `${acts.cards}枚 確認しました`, done: true });
     }
-    if (apply && apply.open && !apply.done) {
-      tasks.unshift({ act: 'apply', label: '受験の申込み(CBTの会場と日時を予約)', sub: `申込受付は${jp(apply.to)}まで`, done: false, mins: 15 });
+    // 会場と日時を予約できるのは、受ける日の3日前まで。それを過ぎたら、この日の申込みはもうできないので出さない
+    if (apply && apply.open && !apply.done && daysLeft >= BOOK_BY) {
+      tasks.unshift({ act: 'apply', label: '受験の申込み(CBTの会場と日時を予約)', sub: `${jp(exam)}に受けるなら、予約は${jp(apply.by)}まで(空席がある場合)`, done: false, mins: 15 });
+    }
+    // 試験の前日と当日: 新しいことは始めない。持ち物を確かめて、いつもの復習だけにする(本番ガイドと同じ)
+    if (stage !== 'done' && daysLeft <= 1) {
+      const keep = tasks.filter((t) => ['review', 'points', 'cards'].includes(t.act));
+      tasks.splice(0, tasks.length, {
+        act: 'guide', label: daysLeft ? '持ち物と、当日の流れを確かめる' : '持ち物を確かめて出かける',
+        sub: daysLeft ? '本人確認書類・予約した会場と時刻・会場までの行き方' : '開始の15分前までに受付をする', done: Guide.ready(), mins: 5,
+      }, ...keep);
     }
     // ---- 使える時間が設定されていれば、その時間に収まる分を「今日やること」、残りを「時間があれば」に分ける ----
     // 復習・用語カード(忘れる前に見直すもの)と、その時期の中心になる課題1つは、必ず「今日やること」に入れる
     if (budget != null) {
-      const always = new Set(['apply', 'review', 'cards', 'pmfields']);
+      const always = new Set(['apply', 'guide', 'review', 'cards', 'pmfields']);
       // 中心になる課題: 教材 → 過去問・模試 → 週1回の科目Bの問題 → 演習・ドリル の順で、今日あるものを1つ
       const mainOrder = stage === 'B'
         ? ['mockb', 'paper', 'pmpast', 'case', 'udemy', 'trace']
@@ -409,7 +428,7 @@ const Plan = (() => {
       let used = 0;
       tasks.forEach((t) => { if (always.has(t.act) || t === main) { t.core = true; used += t.mins || 0; } });
       tasks.forEach((t) => {
-        if (t.core) return;
+        if (t.core || t.optional) return;
         if (used + (t.mins || 0) <= budget) { t.core = true; used += t.mins || 0; } else t.optional = true;
       });
     }

@@ -61,7 +61,8 @@ const Quiz = (() => {
       // 本番のCBTと同じく、答えはいつでも変えられ、前後の問題へ自由に移動できる
       const n = config.questions.length;
       Object.assign(state, { picks: Array(n).fill(null), flags: new Set(), times: Array(n).fill(0), enteredAt: Date.now(), panel: null, done: false });
-      if (restore) {
+      if (!restore) Tools.clearMemo('mock');
+      else {
         Object.assign(state, { picks: restore.picks.slice(), flags: new Set(restore.flags), times: restore.times.slice(), idx: restore.idx, remainSec: restore.remainSec });
       }
     } else if (restore) {
@@ -116,6 +117,9 @@ const Quiz = (() => {
       <div class="quiz-progress"><div class="quiz-progress-fill" style="width:${pct}%"></div></div>`;
   }
 
+  // 出典。「科目A 頻出テーマ(セキュリティ)」の分野名は、となりに付ける分野の札と重なるので省く
+  const sourceOf = (q) => (q.source ? `<span class="q-source">${esc(q.source.replace(/\(.*\)$/, ''))}</span>` : '');
+
   function renderQuestion() {
     if (state.cfg.mode === 'mock') { renderCbt(); return; }
     const { cfg, idx } = state;
@@ -127,13 +131,15 @@ const Quiz = (() => {
       ? `<button class="recall-toggle ${state.recall ? 'on' : ''}" id="recall-toggle" role="switch" aria-checked="${state.recall}">
            <span class="rt-dot"></span>想起モード</button>`
       : '';
+    const calc = Pick.isCalc(q); // 計算問題では、本番と同じように電卓を使える
+    if (!calc) Tools.leave();
 
     $view().innerHTML = `
       <div class="quiz-shell">
         ${header()}
         ${state.resumed ? `<p class="quiz-resumed" role="status">前回の続き(${idx + 1}問目)から始めています。<button class="btn-text" id="quiz-restart">はじめから解く</button></p>` : ''}
         <div class="q-card">
-          <div class="q-card-top">${q.source ? `<span class="q-source">${esc(q.source)}</span>` : '<span></span>'}${toggle}</div>
+          <div class="q-card-top"><span class="q-from">${Field.tag(q.partId)}${sourceOf(q)}</span><span class="q-tools">${calc ? Tools.buttons(['calc']) : ''}${toggle}</span></div>
           <p class="q-text">${Wrap.keep(esc(q.q))}</p>
           ${hidden
             ? `<div class="recall-prompt">
@@ -235,7 +241,7 @@ const Quiz = (() => {
       <div class="feedback ${correct ? 'ok' : 'ng'}">
         <p class="feedback-head">${correct ? '正解!この調子!' : `残念、不正解… 正解は「${KEYS[q.answer]}」。解説を読んで整理しよう`}</p>
         <p class="feedback-exp">${Wrap.keep(esc(q.exp || ''))}</p>
-        ${correct ? '' : relatedBox(q)}
+        ${correct ? '' : Pairs.hint(q.choices[q.answer], q.choices[i]) + relatedBox(q)}
         ${reasons}${unsure}
       </div>`;
     const unsureBtn = document.getElementById('unsure-btn');
@@ -472,6 +478,7 @@ const Quiz = (() => {
   function renderResult(r) {
     const { cfg } = state;
     mockUi(false);
+    Tools.leave();
     // 分野別内訳(模試用)
     let breakdown = '';
     if (cfg.mode === 'mock') {
@@ -486,7 +493,7 @@ const Quiz = (() => {
         .filter((p) => byPart[p.id])
         .map((p) => {
           const b = byPart[p.id];
-          return `<div class="result-breakdown-row"><span>${p.name}</span><b>${b.c} / ${b.t}</b></div>`;
+          return `<div class="result-breakdown-row"><span>${Field.label(p.id)}</span><b>${b.c} / ${b.t}</b></div>`;
         }).join('')}</div>`;
     }
 
@@ -648,6 +655,7 @@ const Quiz = (() => {
     if (!inMock()) return;
     if (state.width !== document.documentElement.clientWidth) fitCbt(); else markMore();
   });
+  window.addEventListener('ap-size', () => { if (inMock()) fitCbt(); });
   function toggleFlag() {
     const f = state.flags;
     if (f.has(state.idx)) f.delete(state.idx); else f.add(state.idx);
@@ -709,6 +717,7 @@ const Quiz = (() => {
         <div class="q-card">
           <div class="q-card-top">
             <span class="cbt-no">問${idx + 1}<small> / ${total}</small></span>
+            ${Tools.buttons(['calc', 'memo'], 'mock')}
             <button class="cbt-flag ${flags.has(idx) ? 'on' : ''}" id="cbt-flag" aria-pressed="${flags.has(idx)}">${flags.has(idx) ? '見直しの印あり' : '後で見直す'}</button>
           </div>
           <p class="q-text">${Wrap.keep(esc(q.q))}</p>
@@ -718,7 +727,7 @@ const Quiz = (() => {
                 <span class="choice-key">${KEYS[i]}</span><span>${esc(c)}</span>
               </button>`).join('')}
           </div>
-          ${q.source ? `<p class="q-source">${esc(q.source)}</p>` : ''}
+          <p class="q-from">${Field.tag(q.partId)}${sourceOf(q)}</p>
         </div>
         <div class="cbt-nav">
           <button class="btn btn-ghost" id="cbt-prev" ${idx === 0 ? 'disabled' : ''}>◀ 前へ</button>

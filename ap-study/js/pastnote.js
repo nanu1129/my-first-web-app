@@ -241,9 +241,8 @@ const PastNote = (() => {
     const v = $view(), id = current;
     bindLessons(v);
     v.querySelector('[data-back]').addEventListener('click', () => {
-      Stats.render();
-      const el = document.getElementById('past-panel');
-      if (el) el.scrollIntoView({ block: 'start' });
+      Stats.render('past');
+      window.scrollTo(0, 0);
     });
     v.querySelector('#pn-exam').addEventListener('change', (e) => {
       current = e.target.value;

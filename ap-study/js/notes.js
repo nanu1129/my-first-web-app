@@ -55,11 +55,11 @@ const Notes = (() => {
       </div>
       <div class="chip-row pt-chips">
         <button class="chip ${formulaPart === 'all' ? 'is-active' : ''}" data-fpart="all">すべて(${FORMULAS.length})</button>
-        ${parts.map((p) => `<button class="chip ${formulaPart === p.id ? 'is-active' : ''}" data-fpart="${p.id}">${esc(p.name)}</button>`).join('')}
+        ${parts.map((p) => `<button class="chip ${formulaPart === p.id ? 'is-active' : ''}" data-fpart="${p.id}">${Field.label(p.id)}</button>`).join('')}
       </div>
       ${shown.map((p) => `
         <section class="formula-group">
-          <h3 class="fg-title">${esc(p.name)}</h3>
+          <h3 class="fg-title" data-f="${p.id}">${esc(p.name)}</h3>
           ${FORMULAS.filter((f) => f.part === p.id).map((f) => `
             <div class="formula-card ${formulaQuiz ? 'is-quiz' : ''}">
               <div class="fc-head">
@@ -185,7 +185,7 @@ const Notes = (() => {
   const norm = (s) => String(s || '').normalize('NFKC').toLowerCase();
   // 分野(パート)と、そのユニット。「新しいテーマ」は、分野の並びの最後に1つのまとまりとして出す
   const groups = () => [...Order.parts(), { id: 'trend', name: '新しいテーマ' }];
-  const unitsOf = (id) => (id === 'trend' ? Order.trendUnits() : Order.unitsOfPart(id));
+  const unitsOf = (id) => (id === 'trend' ? [...Order.trendUnits(), ...Order.freshUnits()] : Order.unitsOfPart(id));
   const allUnits = () => groups().flatMap((p) => unitsOf(p.id));
   // いまある要点に付いている印の数(文を直した要点の古い印は、数えない)
   const markCount = () => allUnits().reduce((n, u) => {
@@ -217,7 +217,7 @@ const Notes = (() => {
             ${list}
           </div>`;
       }).join('');
-      return units ? `<section class="pt-part"><h3 class="fg-title">${esc(p.name)}</h3>${units}</section>` : '';
+      return units ? `<section class="pt-part"><h3 class="fg-title" data-f="${p.id}">${esc(p.name)}</h3>${units}</section>` : '';
     }).join('');
     return `
       <p class="view-lead">${pointQuiz
@@ -233,7 +233,7 @@ const Notes = (() => {
         <button class="chip ${pointPart === 'all' ? 'is-active' : ''}" data-ppart="all">すべて</button>
         <button class="chip ${rank ? 'is-active' : ''}" data-ppart="rank">よく出る順</button>
         <button class="chip pt-marked ${pointPart === 'marked' ? 'is-active' : ''}" data-ppart="marked"${stars ? '' : ' hidden'}>★ 見直す(<b>${stars}</b>)</button>
-        ${parts.map((p) => `<button class="chip ${pointPart === p.id ? 'is-active' : ''}" data-ppart="${p.id}">${esc(p.name)}</button>`).join('')}
+        ${parts.map((p) => `<button class="chip ${pointPart === p.id ? 'is-active' : ''}" data-ppart="${p.id}">${Field.label(p.id)}</button>`).join('')}
       </div>
       ${rank ? '' : `<p class="pt-count">${total}個の要点</p>`}
       <div class="pt-body">${blocks || '<p class="chart-empty">見つかりませんでした。別の言葉で絞り込んでみよう。</p>'}</div>`;

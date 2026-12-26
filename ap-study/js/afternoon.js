@@ -413,12 +413,12 @@ const Afternoon = (() => {
       <div class="crumb case-crumb"><button data-back>午後演習</button> › ${esc(cs.title)}</div>
       <div class="case-paper">
         <span class="lesson-part-tag">${esc(cs.field)}</span>
-        <h2 class="lesson-title" style="font-size:19px">${esc(cs.title)}</h2>
+        <h2 class="lesson-title is-case">${esc(cs.title)}</h2>
         <p class="case-intro">${esc(cs.intro)}</p>
         ${cs.text.map(paragraph).join('')}
       </div>
       <div class="q-card case-q">
-        <p class="q-source">設問 ${qIdx + 1} / ${cs.questions.length}${isWrite ? ' ・ <span class="pill pill-accent">記述式</span>' : ''}<span class="case-timer" id="case-timer" title="この演習にかかっている時間(アプリを離れている間は止まります)">経過 ${Clock.fmt(clock.ms())}</span></p>
+        <div class="q-line"><p class="q-source">設問 ${qIdx + 1} / ${cs.questions.length}${isWrite ? ' ・ <span class="pill pill-accent">記述式</span>' : ''}<span class="case-timer" id="case-timer" title="この演習にかかっている時間(アプリを離れている間は止まります)">経過 ${Clock.fmt(clock.ms())}</span></p>${Tools.buttons(['calc'])}</div>
         ${resumed ? `<p class="quiz-resumed" role="status">前回の続き(設問${qIdx + 1})から始めています。<button class="btn-text" id="case-restart">はじめから解く</button></p>` : ''}
         <p class="q-text">${esc(q.q)}</p>
         ${isWrite ? writeBody(q, done) : choiceBody(q, done)}

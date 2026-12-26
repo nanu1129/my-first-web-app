@@ -1,7 +1,21 @@
 // 検索: 教材・用語・公式・午後演習・問題を、1つの欄からまとめて探す
 const Search = (() => {
   const $view = () => document.getElementById('view-search');
-  const FIRST = { lesson: 6, term: 4, formula: 3, case: 3 }; // はじめに出す件数。残りは「ほか○件」で開く
+  const FIRST = { page: 3, lesson: 6, term: 4, formula: 3, case: 3 }; // はじめに出す件数。残りは「ほか○件」で開く
+  // 画面(機能)も、言葉で探せるようにする。words: 画面の名前や説明にはない、探すときに使いそうな言葉
+  const memo = (sec, sub) => () => { Cards.open(sec, sub); App.show('cards'); };
+  const PAGES = [
+    { title: '本番ガイド', d: '申込みから結果までの流れ・持ち物・当日の流れ・画面の操作・時間の使い方', words: '本人確認 受験票 会場 当日 前日 申し込み 予約 時間配分 電卓 メモ CBT', go: () => Guide.open() },
+    { title: '条件を選んで解く', d: '分野・計算問題・間違えた問題・よく出る論点でしぼって、科目Aの問題を解く', words: '苦手 絞り込み フィルタ', go: () => { App.navigate('practice'); Pick.render(); } },
+    { title: 'くらべる', d: '取り違えやすい用語の違いを並べて、確かめ問題「どっち?」で見分ける', words: '似ている 紛らわしい 混同', go: memo('pairs') },
+    { title: '公式集', d: '計算に使う公式と例。そのままドリルで練習できる', words: '計算式', go: memo('formulas') },
+    { title: 'よく出る順の見直し', d: '直近8回の試験に出た回数の多い順に、教材の節を見直す', words: '頻出', go: memo('points', 'rank') },
+    { title: '計算ドリル', d: '出すたびに数値が変わる計算問題', words: '電卓 練習', go: () => { App.navigate('practice'); Drill.render(); } },
+    { title: '成績: 定着マップ', d: 'ユニットごとの定着度と、合格の予想', words: '実力 弱点 苦手 進み具合', go: () => App.navigate('stats', 'power') },
+    { title: '成績: 過去問の記録', d: 'IPAの過去問の得点と、間違い直しノート', words: '過去問題 得点', go: () => App.navigate('stats', 'past') },
+    { title: '成績: 記録とバックアップ', d: '解いた記録の一覧と、データの書き出し・読み込み', words: '履歴 カレンダー 引っ越し', go: () => App.navigate('stats', 'log') },
+    { title: '表示の設定', d: '画面の明るさ(自動・ライト・ダーク)と、文字の大きさ', words: 'ダークモード 文字サイズ フォント 小さい 大きい', go: () => { window.scrollTo(0, 0); document.getElementById('theme-toggle').click(); } },
+  ];
   const QUIZ_MAX = 10;
   const EXAMPLES = ['正規化', '稼働率', 'クリティカルパス', 'デッドロック', 'サブネットマスク', '損益分岐点', 'EVM', 'SQLインジェクション'];
   let query = '';
@@ -67,6 +81,7 @@ const Search = (() => {
     };
     const item = (head, lines, more) => Object.assign({ head: norm(head), lines: lines.filter(Boolean), text: norm(lines.filter(Boolean).join('\n')) }, more);
     idx = {
+      page: PAGES.map((p) => item(p.title, [p.d, p.words], { p })),
       lesson: AP.lessons.flatMap((l) => l.units.flatMap((unit) => unit.sections.map((sec, i) => {
         const ex = sec.example ? [sec.example.q, ...(sec.example.steps || []), sec.example.a] : [];
         return item(sec.h, [...(sec.points || []), ...sec.body.split('\n'), ...rows(sec), ...ex, sec.code], { unit, i, partId: l.partId, sec });
@@ -180,29 +195,39 @@ const Search = (() => {
       box.querySelectorAll('[data-try]').forEach((b) => b.addEventListener('click', () => { document.getElementById('search-input').value = b.dataset.try; change(b.dataset.try); }));
       return;
     }
-    const lessons = find('lesson', ws), formulas = find('formula', ws), cases = find('case', ws), quiz = find('quiz', ws);
+    const pages = find('page', ws), lessons = find('lesson', ws), formulas = find('formula', ws), cases = find('case', ws), quiz = find('quiz', ws);
     const allTerms = find('term', ws), exact = allTerms.filter((x) => isExact(x.t, query)), terms = allTerms.filter((x) => !exact.includes(x));
-    const total = lessons.length + allTerms.length + formulas.length + cases.length + quiz.length;
+    const total = pages.length + lessons.length + allTerms.length + formulas.length + cases.length + quiz.length;
     if (!total) {
       box.innerHTML = `<p class="search-empty" role="status">「${esc(query)}」は見つかりませんでした。短い言葉や、別の言い方で試してみてください。</p>`;
       return;
     }
     const termRow = ({ t }) => `<div class="search-term"><b>${mark(t.term, ws)}</b><span>${mark(t.def, ws)}</span></div>`;
+    // 名前がぴったり合った用語には、取り違えやすい用語と並べた表への道も出す
+    const exactRow = ({ t }) => { const g = Pairs.of(t.term); return termRow({ t }) + (g ? `<p class="sr-pair"><button class="btn-mini" data-pair="${g.id}">似た用語とくらべる →</button></p>` : ''); };
     const wrong = new Set(Store.wrongIds());
     const nWrong = quiz.filter((x) => wrong.has(x.q.qid)).length, nNew = quiz.filter((x) => !Store.lastSeen(x.q.qid)).length;
     const notes = [nWrong ? `間違えたまま ${nWrong}問` : '', nNew ? `まだ解いていない ${nNew}問` : ''].filter(Boolean).join(' ・ ');
+    // 画面の名前で探しているときは先頭に、説明の言葉が当てはまっただけのときは最後に出す
+    const byName = pages.some((x) => ws.every((w) => has(x.head, w))) || !lessons.length;
+    const pageRows = group('page', '画面', '件', pages, ({ p }) => `
+        <button class="search-hit" data-page="${PAGES.indexOf(p)}">
+          <span class="sh-head">${mark(p.title, ws)}</span>
+          <span class="sh-text">${mark(p.d, ws)}</span>
+        </button>`);
     box.innerHTML = `
-      <p class="sr-count" role="status">「${esc(query)}」 ${[['教材', lessons, '件'], ['用語', allTerms, '件'], ['公式', formulas, '件'], ['午後演習', cases, '題'], ['問題', quiz, '問']]
+      <p class="sr-count" role="status">「${esc(query)}」 ${[['教材', lessons, '件'], ['用語', allTerms, '件'], ['公式', formulas, '件'], ['午後演習', cases, '題'], ['問題', quiz, '問'], ['画面', pages, '件']]
         .filter((x) => x[1].length).map((x) => `${x[0]} ${x[1].length}${x[2]}`).join(' ・ ')}</p>
-      ${exact.length ? `<section class="sr-group is-exact" data-group="exact">${exact.map(termRow).join('')}</section>` : ''}
+      ${exact.length ? `<section class="sr-group is-exact" data-group="exact">${exact.map(exactRow).join('')}</section>` : ''}
       ${quiz.length ? `
       <section class="sr-group sr-quiz" data-group="quiz">
         <span class="sr-quiz-main"><b>この言葉が出てくる問題 ${quiz.length}問</b>${notes ? `<small>${notes}</small>` : ''}</span>
         <button class="btn-mini" id="sr-quiz-go">${Math.min(QUIZ_MAX, quiz.length)}問解く →</button>
       </section>` : ''}
+      ${byName ? pageRows : ''}
       ${group('lesson', '教材', '件', lessons, (x) => `
         <button class="search-hit" data-unit="${x.unit.id}" data-sec="${x.i}">
-          <span class="sh-where">${esc(partName(x.partId))} › ${esc(x.unit.title)}</span>
+          <span class="sh-where">${Field.label(x.partId)} › ${esc(x.unit.title)}</span>
           <span class="sh-head">${mark(x.sec.h, ws)}</span>
           <span class="sh-text">${excerpt(x.lines, ws)}</span>
         </button>`)}
@@ -215,8 +240,11 @@ const Search = (() => {
           <span class="sh-where">${mark(x.where, ws)}</span>
           <span class="sh-head">${mark(x.title, ws)}</span>
           <span class="sh-text">${excerpt(x.lines, ws)}</span>
-        </button>`)}`;
+        </button>`)}
+      ${byName ? '' : pageRows}`;
     box.querySelectorAll('[data-more]').forEach((b) => b.addEventListener('click', () => { opened.add(b.dataset.more); paint(); }));
+    box.querySelectorAll('[data-page]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); PAGES[b.dataset.page].go(); }));
+    box.querySelectorAll('[data-pair]').forEach((b) => b.addEventListener('click', memo('pairs', b.dataset.pair)));
     box.querySelectorAll('[data-unit]').forEach((b) => b.addEventListener('click', () => Course.openLesson(b.dataset.unit, Number(b.dataset.sec))));
     box.querySelectorAll('[data-case]').forEach((b) => b.addEventListener('click', () => { App.navigate('practice'); Afternoon.start(b.dataset.case); }));
     box.querySelectorAll('[data-paper]').forEach((b) => b.addEventListener('click', () => { App.navigate('practice'); Paper.start(b.dataset.paper); }));

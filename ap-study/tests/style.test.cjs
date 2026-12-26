@@ -84,11 +84,44 @@ test('配色: 白・黒を直接書かず、明暗で変わる色を使う', () 
 });
 
 test('字の大きさ: 本文は16px以上、補足でも11px以上(図の中と、記号だけの小さな印を除く)', () => {
-  const size = (sel) => { const m = css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{[^}]*?font-size: ([\\d.]+)px`)); assert.ok(m, `${sel} の大きさが見つからない`); return Number(m[1]); };
+  const size = (sel) => { const m = css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{[^}]*?font-size: (?:calc\\()?([\\d.]+)px`)); assert.ok(m, `${sel} の大きさが見つからない`); return Number(m[1]); };
   ['.lesson-section p, .hands p', '.feedback-exp', '.choice', '.q-text', '.case-text'].forEach((s) => assert.ok(size(s) >= 16, `${s} が小さい(${size(s)}px)`));
   const small = [...css.matchAll(/([^{}\n][^{}]*)\{([^{}]*)\}/g)].flatMap(([, sel, body]) => {
-    const m = body.match(/font-size: ([\d.]+)px/);
+    const m = body.match(/font-size: (?:calc\()?([\d.]+)px/);
     return m && Number(m[1]) < 11 ? [sel.trim()] : [];
   });
   assert.ok(small.length <= 4, `11px より小さい字が増えている: ${small.join(' / ')}`);
+});
+
+test('字の大きさ: どの文字も、表示の設定で選んだ倍率(--fs)が掛かる', () => {
+  const body = css.slice(css.indexOf('* { margin: 0;'));
+  const fixed = [...body.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(([, , b]) => /font-size: [\d.]+px/.test(b)).map(([, sel]) => sel.trim());
+  assert.deepEqual(fixed.filter((s) => !/^\.dp-opt/.test(s)), [], '倍率の掛からない文字がある(calc(16px * var(--fs)) のように書く)');
+  ['s', 'l', 'xl'].forEach((z) => assert.match(css, new RegExp(`:root\\[data-size="${z}"\\] \\{ --fs: [\\d.]+; \\}`)));
+  assert.match(css, /\.site-header, svg \{ --fs: 1; \}/); // 高さの決まったヘッダと、枠に合わせて文字を置いた図は変えない
+  for (const f of fs.readdirSync(path.join(ROOT, 'js'))) assert.doesNotMatch(read(`js/${f}`), /style="[^"]*font-size:/, `js/${f} に、倍率の掛からない文字がある`);
+  const html = read('index.html');
+  assert.ok(html.indexOf("localStorage.getItem('ap-size')") > 0 && html.indexOf("localStorage.getItem('ap-size')") < html.indexOf('rel="stylesheet"'), '文字の大きさは、最初の表示の前に付ける');
+});
+
+test('分野の色: 8つの分野すべてに、読める濃さの色があり、隣どうしが見分けられる', () => {
+  const ids = [...read('data/parts.js').matchAll(/id: '([a-z]+)'/g)].map((m) => m[1]);
+  assert.equal(ids.length, 8);
+  // OKLab での色の差(×100)
+  const lab = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    const [l, m, s] = [0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b, 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b, 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b].map(Math.cbrt);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  };
+  const far = (a, b) => 100 * Math.hypot(...lab(a).map((v, i) => v - lab(b)[i]));
+  for (const [name, t] of Object.entries(THEMES)) {
+    ids.forEach((id, i) => {
+      const c = t[`--f-${id}`], soft = t[`--f-${id}-soft`];
+      [soft, t['--surface'], t['--bg'], t['--surface-2']].forEach((f) => assert.ok(contrast(c, f) >= 4.5, `${name}: ${id} の色が ${f} の上で読みにくい(${contrast(c, f).toFixed(2)})`));
+      if (i) assert.ok(far(c, t[`--f-${ids[i - 1]}`]) >= 15, `${name}: ${ids[i - 1]} と ${id} の色が似ている`);
+      // 正解の緑・間違いの赤と紛れない
+      ['--ok', '--ng'].forEach((s) => assert.ok(far(c, t[s]) >= 6, `${name}: ${id} の色が ${s} に似ている(${far(c, t[s]).toFixed(1)})`));
+    });
+  }
+  [...ids, 'trend'].forEach((id) => assert.match(css, new RegExp(`\\[data-f="${id}"\\] \\{ --f: `), `${id} の指定がない`));
 });

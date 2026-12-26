@@ -40,15 +40,44 @@ test('今日の記録(logAct)は種類ごとに数え、全端末分を合計す
 });
 
 test('自信がなかった問題は、正解でも明日もう一度出る(正誤の記録は変えない)', () => {
-  const { Store } = freshStore();
-  Store.srsReview('q1', true);
+  const { Store } = freshStore({ v: 2, deviceId: 'd1', counters: { d1: { answers: {}, reasons: {}, days: {} } }, srs: { q1: { reps: 1, interval: 1, due: Date.now() - 1000 } } });
   Store.srsReview('q1', true); // reps 2(次は3日後)
+  assert.equal(Store.srsState('q1').reps, 2);
   Store.markWrong('q1', false);
   Store.srsUnsure('q1');
   const s = Store.srsState('q1');
   assert.equal(s.reps, 0);
   assert.ok(Math.abs(s.due - (Date.now() + DAY)) < 5000);
   assert.deepEqual(plain(Store.wrongIds()), []);
+});
+
+test('間隔反復: 解いてすぐにもう一度正解しても、間隔は伸びない。間隔の半分がたっていれば伸びる', () => {
+  const now = Date.now();
+  const { Store } = freshStore({ v: 2, deviceId: 'd1', counters: { d1: { answers: {}, reasons: {}, days: {} } },
+    srs: { half: { reps: 2, interval: 3, due: now + 1.4 * DAY }, soon: { reps: 2, interval: 3, due: now + 2.9 * DAY } } });
+  ['new', 'new', 'half', 'soon'].forEach((q) => Store.srsReview(q, true));
+  assert.equal(Store.srsState('new').reps, 1);
+  assert.equal(Store.srsState('half').reps, 3);
+  assert.equal(Store.srsState('soon').reps, 2);
+  Store.srsReview('soon', false);
+  assert.equal(Store.srsState('soon').reps, 0);
+});
+
+test('用語カードの「1枚戻す」: 答える前の状態に戻り、同期しても取り消した答えに戻らない', () => {
+  const { Store } = freshStore();
+  const old = Store.cardReview('basics:スタック', true);
+  const prev = { box: old.box, due: old.due };
+  Store.cardReview('basics:スタック', false);
+  const cloud = Store.snapshot(); // 取り消す前の状態が、もうクラウドにある
+  Store.cardRestore('basics:スタック', prev);
+  assert.equal(Store.cardState('basics:スタック').box, 1);
+  assert.equal(Store.cardState('basics:スタック').due, prev.due);
+  cloud.cardSrs['basics:スタック'].at -= 1;
+  Store.applyState(Store.mergeStates(cloud, Store.snapshot()));
+  assert.equal(Store.cardState('basics:スタック').box, 1);
+  Store.cardReview('basics:キュー', true);
+  Store.cardRestore('basics:キュー', null); // 新しいカードだったとき
+  assert.equal(Store.isCardKnown('basics:キュー'), false);
 });
 
 test('今日の復習キューは、間隔に対して長くたった(忘れかけている)順。1日後の予定が遅れた問題を、長い間隔の問題より先に出す', () => {

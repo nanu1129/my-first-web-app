@@ -12,6 +12,7 @@ const App = (() => {
     if (view !== 'quiz') Quiz.leave();
     if (view !== 'practice') Afternoon.leave();
     Paper.leave();
+    Tools.leave();
     if (view !== 'lesson') Course.leaveLesson();
     currentView = view;
     VIEWS.forEach((v) => {
@@ -32,12 +33,13 @@ const App = (() => {
     show('home');
   }
 
-  function navigate(nav) {
+  // tab: 成績の中のタブ(実力 / 過去問 / 復習 / 記録)
+  function navigate(nav, tab) {
     if (nav === 'home') { goHome(); return; }
     if (nav === 'practice') { Practice.renderMenu(); show('practice'); return; }
     if (nav === 'exam') { Exam.render(); show('exam'); return; }
     if (nav === 'cards') { Cards.render(); show('cards'); return; }
-    if (nav === 'stats') { Stats.render(); show('stats'); return; }
+    if (nav === 'stats') { Stats.render(tab || 'power'); show('stats'); return; }
   }
 
   // 場所(URLの # のあと)から画面を開く。戻る・進む・再読み込みのときに Nav が呼ぶ。開けない場所ならホームを出す
@@ -46,7 +48,8 @@ const App = (() => {
     if (top === 'lesson' && Course.has(a)) { Course.openLesson(a); return; }
     if (top === 'practice') {
       navigate('practice');
-      if (a === 'drill') Drill.reopen(b);
+      if (a === 'pick') Pick.render();
+      else if (a === 'drill') Drill.reopen(b);
       else if (a === 'trace') { if (!b || !Trace.reopen(b)) Trace.renderMenu(); }
       else if (a === 'case' && AP.cases.some((c) => c.id === b)) Afternoon.start(b);
       else if (a === 'case' || a === 'cases') Afternoon.renderMenu();
@@ -54,42 +57,17 @@ const App = (() => {
       return;
     }
     if (top === 'cards') { Cards.open(a, b); show('cards'); return; }
-    if (top === 'stats' && a === 'note') { navigate('stats'); PastNote.open(b); return; }
+    if (top === 'stats' && a === 'note') { navigate('stats', 'past'); PastNote.open(b); return; }
     if (top === 'exam' && a === 'b') { navigate('exam'); Paper.openMock(); return; }
+    if (top === 'exam' && a === 'guide') { Guide.open(); return; }
     if (top === 'exam' && a && MockLog.open(Number(a))) return;
-    if (top === 'exam' || top === 'stats') { navigate(top); return; }
+    if (top === 'exam' || top === 'stats') { navigate(top, a); return; }
     if (top === 'search') { Search.open(place.slice('search/'.length)); return; }
     if (top === 'quiz') {
       if (Quiz.reopen(data)) return;
       if (/^mock/.test(data || '')) { navigate('exam'); return; } // 中断した模試は、模試の画面から再開する
     }
     goHome();
-  }
-
-  // テーマ切替(マナビットDS: data-theme。無指定はOS設定に追従)
-  function initTheme() {
-    const btn = document.getElementById('theme-toggle');
-    const SUN = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
-    const MOON = '<svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
-    const isDark = () => {
-      const t = document.documentElement.dataset.theme;
-      return t ? t === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
-    };
-    const paint = () => {
-      btn.innerHTML = isDark() ? SUN : MOON;
-      // スマホの画面の上端(時刻が出る帯)の色も、画面の色に合わせる
-      document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
-    };
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint);
-    const saved = localStorage.getItem('ap-theme');
-    if (saved) document.documentElement.dataset.theme = saved;
-    btn.addEventListener('click', () => {
-      const next = isDark() ? 'light' : 'dark';
-      document.documentElement.dataset.theme = next;
-      localStorage.setItem('ap-theme', next);
-      paint();
-    });
-    paint();
   }
 
   function init() {
@@ -110,7 +88,8 @@ const App = (() => {
     AP.allQuestions = AP.questions.concat(checks);
     // 令和8年度から午前は「科目A」。出典の表記をそろえる
     AP.questions.forEach((q) => { if (q.source) q.source = q.source.replace(/^午前 /, '科目A '); });
-    initTheme();
+    Display.init();
+    Phrase.start();
 
     document.querySelectorAll('#main-nav .tab').forEach((t) => {
       t.addEventListener('click', () => navigate(t.dataset.nav));
