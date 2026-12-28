@@ -156,7 +156,8 @@ const Paper = (() => {
   function rich(raw, marks, fill) {
     let t = raw;
     (marks || []).forEach((m) => { const i = t.indexOf(m); if (i >= 0) t = t.slice(0, i) + ON + m + OFF + t.slice(i + m.length); });
-    return esc(t).replace(/\[\[(.+?)\]\]/g, (_, k) => `<button type="button" class="pq-blank" data-at="${k}" data-blank="${k}">${k}${fill && fill[k] ? `<i>${esc(fill[k])}</i>` : ''}</button>`)
+    return esc(t).replace(/[表図]\d+|\d+月\d+日/g, '<span class="nb">$&</span>') // 「表1」「12月3日」の途中では改行しない
+      .replace(/\[\[(.+?)\]\]/g, (_, k) => `<button type="button" class="pq-blank" data-at="${k}" data-blank="${k}">${k}${fill && fill[k] ? `<i>${esc(fill[k])}</i>` : ''}</button>`)
       .replace(/__([\s\S]+?)__/g, (_, x) => { const n = /^\u0001?([①-⑨])/.exec(x); return `<u${n ? ` data-at="${n[1]}"` : ''}>${x}</u>`; })
       .replace(new RegExp(ON, 'g'), '<mark class="pq-ev">').replace(new RegExp(OFF, 'g'), '</mark>');
   }
@@ -178,7 +179,7 @@ const Paper = (() => {
           <p class="pq-cap">${rt(t.cap)}</p>
           <div class="lesson-table-wrap"><table class="lesson-table pq-table${many ? ' is-many' : ''}">
             <thead><tr>${t.head.map((h, j) => `<th${cls(h, j, t.head.length > 5 ? 4 : 6)}>${rt(h).replace(/(\w)\[/g, '$1<wbr>[')}</th>`).join('')}</tr></thead>
-            <tbody>${t.rows.map((r) => `<tr>${r.map((c, j) => `<td${cls(c, j, 5)}>${rt(c).replace(/\d+月\d+日/g, '<span class="nw">$&</span>')}</td>`).join('')}</tr>`).join('')}</tbody>
+            <tbody>${t.rows.map((r) => `<tr>${r.map((c, j) => `<td${cls(c, j, 5)}>${rt(c)}</td>`).join('')}</tr>`).join('')}</tbody>
           </table></div>
           ${t.note ? `<p class="pq-note">${rt(t.note)}</p>` : ''}
         </div>`;
@@ -519,12 +520,12 @@ const Paper = (() => {
     if (x) open(x);
     return !!x;
   }
-  // 模試: 問1と、選んだ4分野から1問ずつ。まだ解いていない問題を先に選ぶ
+  // 模試: 問1と、選んだ4分野から1問ずつ。まだ解いていない問題を先に選ぶ(なければ、解いた日の古いもの)
+  const seenAt = (p) => (Store.caseState(p.id) || {}).at || 0;
+  const mockPapers = (fieldIds) => ['sec', ...fieldIds].map((f) => all().filter((p) => p.fieldId === f).sort((a, b) => seenAt(a) - seenAt(b))[0]).filter(Boolean);
   function startMock(fieldIds) {
-    const seen = (p) => (Store.caseState(p.id) || {}).at || 0;
-    const pick = (f) => all().filter((p) => p.fieldId === f).sort((a, b) => seen(a) - seen(b))[0];
     drop(MOCK);
-    open(fresh(MOCK, ['sec', ...fieldIds].map(pick).filter(Boolean).sort((a, b) => fieldOf(a).no - fieldOf(b).no).map((p) => p.id)));
+    open(fresh(MOCK, mockPapers(fieldIds).sort((a, b) => fieldOf(a).no - fieldOf(b).no).map((p) => p.id)));
   }
   function back() {
     leave();
@@ -547,14 +548,15 @@ const Paper = (() => {
   let othersOpen = false;
   function panel() {
     const mine = Plan.pmChosen().length ? Plan.pmTargets().map((f) => f.id) : null;
-    const main = all().filter((p) => !mine || mine.includes(p.fieldId)), rest = all().filter((p) => !main.includes(p));
+    const list = all().slice().sort((a, b) => fieldOf(a).no - fieldOf(b).no); // 同じ分野の問題を、隣に並べる
+    const main = list.filter((p) => !mine || mine.includes(p.fieldId)), rest = list.filter((p) => !main.includes(p));
     return `
       <section class="pm-panel" id="pm-papers">
         <div class="pm-head"><h3>科目Bの長文(本番サイズ・${all().length}問)</h3><span class="pm-count">クリア ${all().filter(cleared).length}</span></div>
         <p class="pm-note">本番に近い長さの文章と図表を読んで、<span class="nb">10か所</span>あまりの設問に答えます。1問30分が目安です。採点のあとは、<b>答えの根拠が本文のどこにあるか</b>を1つずつ確かめられます。</p>
         <div class="pick-list">${main.map(row).join('')}</div>
         ${rest.length ? `<details class="case-others pq-others"${othersOpen ? ' open' : ''}><summary>選んでいない分野の長文(${rest.length}問)</summary><div class="pick-list">${rest.map(row).join('')}</div></details>` : ''}
-        <p class="pm-foot">問1と4問を150分で続けて解く「科目Bの模試」は、<button class="btn-text" id="pq-to-mock">模試タブ</button>にあります。</p>
+        <p class="pm-foot">問1と4問を150分で続けて解く「科目Bの模試」は、<button class="btn-text" id="pq-to-mock">模試タブ</button>にあります。${Plan.paperKept() ? `「${esc(Plan.paperKept().title)}」を模試まで残しておくと、必須の問1を、初めて見る問題で練習できます。` : ''}</p>
       </section>`;
   }
   function bindPanel(root) {
@@ -582,7 +584,7 @@ const Paper = (() => {
     const left = 4 - pick.length;
     const half = x && x.stage !== 'done', n = half ? partials().find((y) => y.id === MOCK) : null;
     const last = Store.pref('pmMock', null), md = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
-    const tried = all().filter((p) => (p.fieldId === 'sec' || pick.includes(p.fieldId)) && Store.caseState(p.id)).length;
+    const tried = mockPapers(pick).filter(seenAt).length;
     return `
       ${half ? `
         <div class="exam-resume">

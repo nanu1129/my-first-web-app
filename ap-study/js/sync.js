@@ -166,6 +166,7 @@ const Sync = (() => {
     problem = 'version';
     message = 'ほかの端末で、新しいバージョンのマナビットが使われています。この画面を再読み込みしてください(この端末の記録は消えません)';
     render();
+    Fresh.update(); // 一覧の画面にいれば、自動で読み込み直す
   }
 
   // クラウドの最新の記録とこの端末の記録をまとめてから書き込む(トランザクション)。
@@ -221,6 +222,9 @@ const Sync = (() => {
         }
       });
       if (newer) { markNewer(); return; }
+      // 送っているあいだに、同じ端末の別のタブで「すべてリセット」が行われた: 消した記録を戻さないように、いまの記録でやり直す
+      const seen = loadMeta();
+      if ((seen.pendingReset || 0) !== (meta.pendingReset || 0) || (seen.resetSeen || 0) !== (meta.resetSeen || 0)) { again = true; return; }
       // 送っているあいだにこの端末で増えた記録は、消さずに残して、もう一度送る(中身が同じなら送らない)
       const cur = Store.snapshot();
       Store.applyState(next);

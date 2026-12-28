@@ -70,6 +70,12 @@ const Plan = (() => {
   // 教材を読む時間(図解・例題・ハンズオンを試すので読了目安の1.5倍)+ 一問一答(1問1分)+ 解説の見直し5分
   const siteTime = (u) => Math.round(u.minutes * 1.5 + u.checks.length + 5);
   const unitTime = (u) => (Order.active() ? AP.udemy.minsPerUnit : siteTime(u)); // 新しいテーマは講座にないので、いつも siteTime
+  // 確認テストを1度受けて、解けなかった問題だけが残ったユニットの、残りの時間(その節を読む + 解き直す)。それまでは元の長さ(full)のまま。
+  // 何ユニット進めるかは元の長さで決める(テストを受けた途端に、今日の数が増えないように)
+  function restTime(u, full) {
+    const st = Stumble.unit(u);
+    return st.rest ? Math.min(full, Math.round(st.mins * 1.5 + st.left.length + 2)) : full;
+  }
   function unitMinutes(list) {
     const us = list && list.length ? list : Order.units();
     return Math.round(us.reduce((n, u) => n + unitTime(u), 0) / us.length);
@@ -286,11 +292,12 @@ const Plan = (() => {
       }
       n = Math.min(n, before);
       const done = unitsClearedToday >= n;
-      const leftMins = unitTime(nextUnit) * Math.max(1, n - unitsClearedToday), spent = timeOf(doneUnits, unitTime);
+      const full = unitTime(nextUnit), rest = restTime(nextUnit, full);
+      const leftMins = rest + full * (Math.max(1, n - unitsClearedToday) - 1), spent = timeOf(doneUnits, unitTime) + full - rest;
       const sec = udemy ? Order.sectionOf(nextUnit.id) : null;
       const progress = unitsClearedToday ? `(今日 ${unitsClearedToday}/${n})` : '';
-      const at = Store.readPos(nextUnit.id);
-      const next = at === null ? `次: ${nextUnit.title}`
+      const at = Store.readPos(nextUnit.id), test = Stumble.unit(nextUnit);
+      const next = test.rest ? `続き: ${nextUnit.title}(残り${test.left.length}問)` : at === null ? `次: ${nextUnit.title}`
         : `続き: ${nextUnit.title}(${at < nextUnit.sections.length ? `${at + 1}節目` : '確認テスト'}から)`;
       add(sec
         ? {
@@ -307,16 +314,17 @@ const Plan = (() => {
         });
     }
     if (trend.now && (trend.left || trend.today)) {
-      const mins = trend.next ? siteTime(trend.next) : 0, spent = timeOf(doneTrends, siteTime);
+      const full = trend.next ? siteTime(trend.next) : 0, rest = trend.next ? restTime(trend.next, full) : 0;
+      const spent = timeOf(doneTrends, siteTime) + full - rest, left = rest < full ? `(残り${Stumble.unit(trend.next).left.length}問)` : '';
       // 期間内に終わる数。使える時間を設定しているときは、その半分までに収める(今日の数は、今日最初のユニットの長さで決める)
       const cap = budget == null ? 2 : Math.max(1, Math.floor((budget - OVERHEAD) / 2 / Math.max(1, siteTime(doneTrends[0] || trend.next))));
       const n = Math.min(cap, Math.max(1, Math.ceil((trend.left + trend.today) / trend.days)));
       if (trend.today >= n || !trend.left) add({ act: 'trend', id: (trend.next || trends[0]).id, label: '新しいテーマ', sub: `今日 ${trend.today}ユニット 完了${trend.left ? `(残り${trend.left})` : '。すべて終えました'}`, done: true, spent });
       else {
         add({
-          act: 'trend', id: trend.next.id, mins: mins * (n - trend.today), spent,
-          label: n > 1 ? `新しいテーマ ${n}ユニット` : `新しいテーマ: ${trend.next.title}`,
-          sub: `${n > 1 ? `次: ${trend.next.title}。` : ''}直近8回の試験で${Order.seenOf(trend.next)}問 出た論点(残り${trend.left}ユニット)`,
+          act: 'trend', id: trend.next.id, mins: rest + full * (n - trend.today - 1), spent,
+          label: n > 1 ? `新しいテーマ ${n}ユニット` : `新しいテーマ: ${trend.next.title}${left}`,
+          sub: `${n > 1 ? `${left ? '続き' : '次'}: ${trend.next.title}${left}。` : ''}直近8回の試験で${Order.seenOf(trend.next)}問 出た論点(残り${trend.left}ユニット)`,
         });
       }
     }
@@ -597,7 +605,7 @@ const Plan = (() => {
           });
           add2('input', `教材と一問一答 ${w.units.length}ユニット`, groups.map((g) => `${partName(g.pid)}: ${g.us.map((u) => u.title).join('・')}`));
         }
-        if (w.trends.length) add2('drill', `新しいテーマ ${w.trends.length}ユニット(1日1つを目安に)`, [w.trends.map((u) => u.title).join('・')]);
+        if (w.trends.length) add2('drill', `新しいテーマ ${w.trends.length}ユニット(1日${Math.ceil(w.trends.length / 7)}つを目安に)`, [w.trends.map((u) => u.title).join('・')]);
         if (w.phases.has(1)) {
           if (udemy) add2('drill', 'IPAの過去問を週2回(150分)→ 間違えた問題をUdemyの解説と間違い直しノートで見直す');
           else {
@@ -678,10 +686,16 @@ const Plan = (() => {
     const best = (c) => (Store.caseState(c.id) || {}).best || 0;
     return AP.cases.slice().sort((x, y) => best(x) - best(y))[0] || null;
   }
-  // 科目Bの長文(1分野に1問)のうち、本番で解く分野(問1 + 選んだ分野)の、まだ解いていないもの。問題番号の順
+  // 科目Bの長文(1分野に1問。問1だけ2問)のうち、本番で解く分野(問1 + 選んだ分野)の、まだ解いていないもの。問題番号の順
   function papersLeft() {
-    const mine = pmChosen().length ? pmTargets().map((f) => f.id) : null;
-    return (AP.papers || []).filter((x) => (!mine || mine.includes(x.fieldId)) && !Store.caseState(x.id));
+    const mine = pmChosen().length ? pmTargets().map((f) => f.id) : null, kept = paperKept();
+    return (AP.papers || []).filter((x) => (!mine || mine.includes(x.fieldId)) && x !== kept && !Store.caseState(x.id));
+  }
+  // 科目Bの模試のために残しておく問1。必ず解く問1を、模試では「初めて見る問題」で練習できるようにする(模試のあとは、ふつうに出す)
+  function paperKept() {
+    if (pmChosen().length < 4 || Store.pref('pmMock', null)) return null;
+    const sec = (AP.papers || []).filter((x) => x.fieldId === 'sec'), left = sec.filter((x) => !Store.caseState(x.id));
+    return sec.length > 1 && left.length ? left[left.length - 1] : null;
   }
   // 科目Bの模試(問1+4問・150分): 科目Aのあと、試験の10日前から2日前までの、時間の取れる日に1回。途中のものがあれば、その続き
   function mockBTask(daysLeft, longDay, taken) {
@@ -702,6 +716,6 @@ const Plan = (() => {
     return null;
   }
 
-  return { compute, focusParts, reviewPool, replan, unitMinutes, examDate, examBDate, setExamDate, setExamBDate, markApplied, DEFAULT_A, IPA_URL, PAST_URL, SCHEDULES,
+  return { compute, focusParts, reviewPool, paperKept, replan, unitMinutes, examDate, examBDate, setExamDate, setExamBDate, markApplied, DEFAULT_A, IPA_URL, PAST_URL, SCHEDULES,
     PM_MAX, pmChosen, setPmChosen, pmTargets, pmNext, pmKey, nextCase, lowestCase, scheduleOf, budgets, setBudget };
 })();

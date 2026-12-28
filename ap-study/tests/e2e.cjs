@@ -870,11 +870,12 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     });
     await page.waitForSelector('#pace-box');
     const paceText = (await page.locator('#pace-box').innerText()).replace(/\s+/g, ' ');
-    ok(paceText.includes('予定より 11ユニット 遅れ') && paceText.includes('19 / 35ユニット') && paceText.includes('§9「データベース」まで'),
+    ok(paceText.includes('予定より 11ユニット 遅れ') && paceText.includes('今日の目安 19 ') && paceText.includes('教材 8 / 35ユニット') && paceText.includes('今日の目安: Udemy §9「データベース」まで'),
       'ペースの目安: 今日までの目安(19ユニット・Udemy §9まで)と遅れを表示', paceText.slice(0, 160));
-    ok(paceText.includes('週 7 ユニット') && paceText.includes('12/4 までに一周') && paceText.includes('今週(11/8 日曜まで)の目標: あと 5ユニット'),
-      'ペースの目安: これからのペース(週7ユニット)と今週の目標', paceText.slice(160, 360));
-    ok(paceText.includes('一周は 12/22ごろ') && paceText.includes('1日の量を少し増やしましょう'), 'ペースの目安: 最近のペースのままだと間に合わないことを知らせる');
+    ok(paceText.includes('今週の目標 あと 5 ユニット 11/8(日)まで') && /1日の目安 約 0\.9 ユニット 約\d+分/.test(paceText) && paceText.includes('12/4までに一周'),
+      'ペースの目安: 今週の目標と、1日に進める量', paceText.slice(100, 360));
+    ok(paceText.includes('一周の見込み 12/22 ごろ いまのペースで') && await page.locator('#pace-box .pace-item.is-late').count() === 1 && paceText.includes('間違えた節だけを読みます'),
+      'ペースの目安: 最近のペースのままだと間に合わないことと、早く進める方法を知らせる', paceText.slice(160, 420));
     await page.clock.setFixedTime(new Date('2027-01-05T09:00:00'));
     await page.evaluate(() => {
       const st = Store.snapshot();
@@ -885,7 +886,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     });
     await page.waitForSelector('#pace-box');
     const drillText = (await page.locator('#pace-box').innerText()).replace(/\s+/g, ' ');
-    ok(drillText.includes('過去問が 8回 遅れ') && drillText.includes('2 / 10回') && drillText.includes('3日に 1回'),
+    ok(drillText.includes('過去問が 8回 遅れ') && drillText.includes('過去問 2 / 10回') && drillText.includes('3日に 1 回 残り8回を、試験の3日前までに'),
       'ペースの目安(演習期): 過去問の目安の回数と、残りを解く間隔', drillText.slice(0, 200));
     await ctx.close();
   }
@@ -914,7 +915,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok((await page.locator('.tm-budget').innerText()).includes('平日は 60分'), '今日の設定(平日60分)をメニューの下に表示');
     await page.selectOption('[data-budget="holiday"]', '180');
     const bl = (await page.locator('.pace-budget').innerText()).replace(/\s+/g, ' ');
-    ok(bl.includes('平日60分・土日180分') && /教材の一周は \d+\/\d+ごろ/.test(bl), 'ペースの目安: 設定した時間で一周がいつになるかを表示', bl);
+    ok(bl.includes('平日60分・土日180分') && /一周は \d+\/\d+ごろです/.test(bl), 'ペースの目安: 設定した時間で一周がいつになるかを表示', bl);
     await page.selectOption('[data-budget="weekday"]', '90');
     const a2 = await acts();
     ok(a2.core === 'unit,part,weak,cards' && a2.extra === '', '平日90分にすると、演習とドリルも今日やることに入る', a2);
@@ -1177,15 +1178,16 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const dup = m2.ids.filter((id) => m1.ids.includes(id));
     ok(new Set(m1.ids).size === 20 && dup.length === 0, '模試: 2回目は、1回目に解いた問題と重ならない(最近解いていない問題から)', dup);
     ok(m1.srcs.some((t) => t.startsWith('一問一答')) && m1.srcs.some((t) => t.startsWith('科目A')), '模試: 本番レベルの問題に、教材の一問一答も混ざる', m1.srcs.slice(0, 6));
-    // 成績: 間違えたままの問題が多いユニット → そのユニットだけ解き直す
+    // 成績: 読み直すとよい論点 → その論点の問題だけを解く
     await page.click('#main-nav [data-nav="stats"]');
     await page.click('[data-tab="review"]');
-    const wu = await page.locator('.wu-row').count();
-    ok(wu > 0, '成績: 間違えたままの問題が多いユニットを表示', wu);
+    const wu = await page.locator('#weak-panel .wu-row').count();
+    ok(wu > 0, '成績: 読み直すとよい論点を表示', wu);
     if (wu) {
-      await page.locator('[data-wu-retry]').first().click();
+      const name = await page.locator('#weak-panel .wu-name').first().evaluate((e) => e.firstChild.textContent.trim());
+      await page.locator('#weak-panel [data-st-quiz]').first().click();
       await page.waitForSelector('#view-quiz .choice');
-      ok((await page.locator('#view-quiz').innerText()).includes('解き直し'), '成績: ユニットごとに、間違えた問題だけを解き直せる');
+      ok((await page.locator('#view-quiz').innerText()).includes(`論点: ${name}`), '成績: 論点ごとに、その問題だけを解ける', name);
     }
 
     // スマホ: タブは画面の下に固定(フッタまで隠れずに読める)
@@ -1353,7 +1355,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const pmText2 = (await page.locator('#pm-panel').innerText()).replace(/\s+/g, ' ');
     ok(await overflow(page) <= 0, '成績(科目Bの欄あり)で横はみ出しなし');
     await page.click('[data-tab="power"]');
-    ok(/問1 情報セキュリティ 80% 2問/.test(pmText2) && pmText2.includes('長文と過去問') && await page.locator('.stat-tile').nth(3).innerText().then((t) => t.includes('科目Bの長文 1/11')),
+    ok(/問1 情報セキュリティ 80% 2問/.test(pmText2) && pmText2.includes('長文と過去問') && await page.locator('.stat-tile').nth(3).innerText().then((t) => t.includes('科目Bの長文 1/12')),
       '成績: 科目Bの長文の点数も、過去問と合わせて分野ごとに平均する', pmText2.slice(0, 200));
     await page.click('[data-tab="past"]');
     await page.click('#pm-open');
@@ -2356,7 +2358,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const box = async () => (await page.locator('.read-box').allInnerTexts()).join('|');
     const heads = await page.evaluate(() => AP.lessons.flatMap((l) => l.units).find((u) => u.id === 'database-1').sections.map((s) => s.h));
     await open('database-1');
-    ok(await box() === '' && await page.locator('#read-bar').isVisible(), '読みかけ: はじめて開いた教材では案内なし。上に進み具合の帯が出る', await box());
+    ok((await box()).startsWith('先に解くこともできます') && !(await box()).includes('前回') && await page.locator('#read-bar').isVisible(), '読みかけ: はじめて開いた教材では「先に解く」の案内だけ。上に進み具合の帯が出る', await box());
     await toSec(1);
     const w = () => page.evaluate(() => document.querySelector('#read-bar i').getBoundingClientRect().width);
     ok(await w() > 20 && await w() < 390, '読みかけ: 帯が、読んだところまで伸びる', await w());
@@ -3223,7 +3225,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
         rest: document.querySelectorAll('#pm-papers .pq-others [data-paper]').length, open: document.querySelector('#pm-papers .pq-others').open,
         top: document.getElementById('pm-papers').getBoundingClientRect().top,
       }));
-      ok(menu.head.includes('11問') && menu.main === 'paper-sec1,paper-nw1,paper-db1,paper-pm1,paper-sm1' && menu.rest === 6 && !menu.open && menu.top >= 0 && menu.top < 200,
+      ok(menu.head.includes('12問') && menu.main === 'paper-sec1,paper-sec2,paper-nw1,paper-db1,paper-pm1,paper-sm1' && menu.rest === 6 && !menu.open && menu.top >= 0 && menu.top < 200,
         '長文の一覧: 必須と選んだ分野を問題番号の順に並べ、そのほかの分野はたたんでおく', menu);
       await page.clock.pauseAt(new Date('2027-01-16T09:10:00')); // ここから先は run で進めた分だけ時間がたつ
       await page.click('[data-paper="paper-nw1"]');
@@ -3368,7 +3370,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
           if (a > 0 || b > 0) over.push([w, id, a, b]);
         }
       }
-      ok(over.length === 0, '長文(スマホ 360・320px): 11問とも、問題文も設問も横にはみ出さない', over);
+      ok(over.length === 0, '長文(スマホ 360・320px): 12問とも、問題文も設問も横にはみ出さない', over);
       await ctx.close();
     }
 
@@ -3414,7 +3416,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
         }
         return out;
       });
-      ok(pts.length === 11 && pts.every((x) => x.endsWith(' 20 0')), '長文(PC): 11問とも、正解と解答例を入れると20点満点で、答案の形の注意も出ない', pts);
+      ok(pts.length === 12 && pts.every((x) => x.endsWith(' 20 0')), '長文(PC): 12問とも、正解と解答例を入れると20点満点で、答案の形の注意も出ない', pts);
       await ctx.close();
     }
 
@@ -3500,15 +3502,18 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       ok((await sum()).includes('37 / 100点') && await hashOf(page) === '#exam/b', '科目Bの模試: 読み込み直しても、採点した答案のまま');
       await page.click('#paper-menu');
       const lastText = await page.locator('#exam-b-mock .exam-b-next').innerText();
-      ok(lastText.includes('前回の模試: 37点 / 100点(2/27)') && lastText.includes('答案と解説を見る') && (await page.locator('.pq-pick-note').innerText()).includes('5問は、解いたことのある問題'), '科目Bの模試: 模試タブに、前回の点数と答案へのリンクを出す', lastText);
+      ok(lastText.includes('前回の模試: 37点 / 100点(2/27)') && lastText.includes('答案と解説を見る') && (await page.locator('.pq-pick-note').innerText()).includes('4問は、解いたことのある問題'), '科目Bの模試: 模試タブに、前回の点数と答案へのリンクを出す(次の模試の問1は、まだ解いていない問題)', [lastText, await page.locator('.pq-pick-note').innerText()]);
       await page.click('#pq-mock-resume');
       ok((await sum()).includes('37 / 100点'), '科目Bの模試: 前回の答案と解説を、あとから見られる');
       await page.click('#main-nav [data-nav="home"]');
       ok(await page.locator('.task-row[data-act="mockb"].is-done').count() === 1 && await page.locator('#resume-box').count() === 0, '計画: 模試を終えた日は、完了の印が付く', await rows());
       await page.clock.setFixedTime(new Date('2027-02-28T09:00:00'));
       await page.evaluate(() => App.goHome());
-      const r2 = await rows();
-      ok(!r2.includes('mockb') && r2.includes('pmpast') && r2.includes('case'), '計画: 模試は1回だけすすめて、次の日からは過去問と午後演習に戻る', r2);
+      const r2 = await rows(), kept2 = await page.locator('.task-row[data-act="paper"] .tr-label').innerText();
+      ok(!r2.includes('mockb') && r2.includes('paper') && r2.includes('case') && kept2.includes('ランサムウェアの被害'), '計画: 模試は1回だけすすめて、次の日は、模試のために残しておいた問1の2問目と午後演習', [r2, kept2]);
+      await page.evaluate(() => { Store.setCaseResult('paper-sec2', 70, true); App.goHome(); });
+      const r3 = await rows();
+      ok(!r3.includes('mockb') && r3.includes('pmpast') && r3.includes('case'), '計画: 長文を解き終えたら、過去問と午後演習に戻る', r3);
       // ほかの端末(答案がない)では、点数だけを出す
       await page.evaluate(() => { localStorage.removeItem('ap-paper-progress'); App.navigate('exam'); });
       ok((await page.locator('#exam-b-mock .exam-b-next').innerText()).includes('37点') && await page.locator('#pq-mock-resume').count() === 0, '科目Bの模試: 答案のない端末では、前回の点数だけを出す');
@@ -4297,6 +4302,305 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       ok(r.quiz.length > 1 && r.quiz.every((x) => r.focus.includes(x)) && r.cards.length && r.cards.every((x) => r.focus.includes(x)) && r.chip === '科目Bで解く分野', '科目Bの期間: 復習と用語カードは、その分野のものだけになる', r);
       await page.evaluate(() => Store.setPref('pmFields', []));
       ok(await page.evaluate(() => Plan.focusParts()) === null, '科目Bの期間: 分野をまだ選んでいなければ、すべての分野から出す');
+      await ctx.close();
+    }
+  });
+
+  // ---- 2. つまずいた所だけを読む: 先に解く → 残った節 → 解き直し → 完了 / 読み直すとよい論点 / 模試で間違えた論点 / 今日のメニューの数 ----
+  await section('2', async () => {
+    const NOW = '2026-12-28T09:00:00';
+    const start = async (vp, prefs) => {
+      const st = seeded(new Date(NOW).getTime());
+      Object.assign(st.prefs, { courseOrder: 'site' }, prefs || {});
+      const { ctx, page } = await newPage(browser, vp, st, errors, 'stumble');
+      await page.clock.setFixedTime(new Date(NOW));
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      return { ctx, page };
+    };
+    const txt = async (page, sel) => (await page.locator(sel).first().innerText()).replace(/\s+/g, ' ');
+    const hash = (page) => page.evaluate(() => location.hash);
+    const secs = (page) => page.evaluate(() => [...document.querySelectorAll('#view-lesson .lesson-section')].map((e) => Number(e.id.slice(4))));
+    {
+      const { ctx, page } = await start({ width: 390, height: 844 });
+      const row = () => page.locator('.unit-row[data-unit="database-2"]').textContent().then((t) => t.replace(/\s+/g, ' '));
+      const total = await page.evaluate(() => AP.lessons.flatMap((l) => l.units).find((u) => u.id === 'database-2').sections.length);
+      await page.evaluate(() => Course.openLesson('database-2'));
+      ok((await txt(page, '.read-box')).startsWith('先に解くこともできます。一問一答(15問)から始めて'), '先に解く: まだ読んでいない教材の先頭で、問題から始める方法を案内する', await txt(page, '.read-box'));
+      await page.click('.read-box [data-check]');
+      await page.waitForSelector('#view-quiz .choice');
+      await finishQuiz(page, (n) => n > 3); // はじめの4問を間違える
+      const res = await txt(page, '#view-quiz .quiz-result'), want = await page.evaluate(() => Stumble.unit(AP.lessons.flatMap((l) => l.units).find((u) => u.id === 'database-2')));
+      ok(res.includes('あと 4問') && res.includes('間違えた節だけを読んで、その問題を解き直しましょう') && !res.includes('ユニット完了です。ここで'), '先に解く: 80%に届かないと、残りの問題数と次にすることを出す', res.slice(0, 260));
+      ok(res.includes(`間違えた節だけ読む(${want.secs.length}節・約${want.mins}分)`) && want.secs.length < total, '先に解く: 読む節の数と時間を出す', [want.secs, want.mins]);
+      await page.evaluate(() => App.goHome());
+      ok((await row()).includes('残り4問 →'), '学習マップ: 残りの問題数が分かる', await row());
+      // 残った節だけを読む
+      await page.evaluate(() => Course.openLesson('database-2'));
+      const box = await txt(page, '.read-box');
+      ok(box.includes('まだ解けていない問題が4問あります') && box.includes(`${want.secs.length}節(約${want.mins}分)だけ読んで`), '残った節: 教材を開き直すと、読む量と解き直しを案内する', box);
+      await page.click('.read-box [data-only]');
+      ok(await hash(page) === '#lesson/database-2/left' && JSON.stringify(await secs(page)) === JSON.stringify(want.secs), '残った節: 間違えた問題の節だけが出る', [await hash(page), await secs(page), want.secs]);
+      const aims = await page.locator('.sec-aim').count(), asked = await page.evaluate(() => document.querySelectorAll('.sec-aim li').length);
+      ok(aims === want.secs.length && asked === 4, '残った節: 節ごとに、答えられるようにする問題を先に見せる', [aims, asked]);
+      const nums = await page.evaluate(() => [...document.querySelectorAll('.lesson-toc li')].map((e) => { const s = getComputedStyle(e, '::before').content; return s; }).length);
+      ok(nums === want.secs.length && await overflow(page) <= 0, '残った節: 目次もその節だけで、横にはみ出さない', nums);
+      await page.reload();
+      await page.waitForSelector('#view-lesson .lesson-section');
+      ok(JSON.stringify(await secs(page)) === JSON.stringify(want.secs), '残った節: 読み込み直しても、同じ節だけが出る', await secs(page));
+      await page.click('.read-box [data-whole]');
+      ok((await secs(page)).length === total && await hash(page) === '#lesson/database-2', '残った節: 「すべての節を出す」で、いつもの教材に戻る', await hash(page));
+      await page.evaluate(() => Course.openLesson('database-2', 'left'));
+      // 残りの4問を解き直す: 1問だけ間違える → もう一度 → 完了
+      await page.click('#lesson-to-check');
+      await page.waitForSelector('#view-quiz .choice');
+      ok((await txt(page, '#view-quiz')).includes('解き直し: SQL') && (await txt(page, '#view-quiz')).includes('/ 4'), '解き直し: 残った4問だけを出す', (await txt(page, '#view-quiz')).slice(0, 80));
+      await finishQuiz(page, (n) => n !== 1);
+      const r1 = await txt(page, '#view-quiz .quiz-result');
+      ok(r1.includes('あと 1問') && await page.evaluate(() => !Store.isUnitCleared('database-2')), '解き直し: 残りがあるうちは、完了にしない', r1.slice(0, 160));
+      await page.evaluate(() => Quiz.open('left', 'database-2'));
+      await finishQuiz(page, () => true);
+      const r2 = await txt(page, '#view-quiz .quiz-result');
+      ok(r2.includes('CLEAR!') && r2.includes('ユニット完了です') && await page.evaluate(() => Store.isUnitCleared('database-2')), '解き直し: 残りをすべて正解すると、ユニット完了になる', r2.slice(0, 160));
+      await page.evaluate(() => App.goHome());
+      ok(await page.locator('.unit-row[data-unit="database-2"].is-done').count() === 1 && !(await row()).includes('残り'), '学習マップ: 完了の印が付く', await row());
+      // 今日の復習で最後の1問を正解しても、完了になる
+      await page.evaluate(() => {
+        const u = AP.lessons.flatMap((l) => l.units).find((x) => x.id === 'database-3');
+        u.checks.forEach((c, i) => { Store.markWrong(c.qid, i === 0); Store.srsReview(c.qid, i !== 0); });
+        const st = Store.snapshot(), keep = u.checks[0].qid;
+        Object.keys(st.srs).forEach((q) => { st.srs[q].due = q === keep ? Date.now() - 1000 : Date.now() + 9 * 86400000; });
+        localStorage.setItem('ap-study-v1', JSON.stringify(st));
+      });
+      await page.reload();
+      await page.waitForSelector('.today-card');
+      await page.click('.task-row[data-act="review"]');
+      await page.waitForSelector('#view-quiz .choice');
+      await finishQuiz(page, () => true);
+      ok((await txt(page, '.result-done')).includes('の確認テストを、全問正解できました。ユニット完了です。') && await page.evaluate(() => Store.isUnitCleared('database-3')), '復習で最後の1問を正解したときも、ユニット完了を知らせる');
+      await ctx.close();
+    }
+    {
+      // 今日のメニュー: 確認テストを受けたあと・解き直す途中で、教材のユニット数と「今日やること」が増えない
+      const { ctx, page } = await start({ width: 1000, height: 900 }, { minsWeekday: 90, minsHoliday: 180 });
+      const lines = await page.evaluate(() => {
+        const ans = (c, right) => { Store.markWrong(c.qid, !right); Store.srsReview(c.qid, right); };
+        const see = () => { const p = Plan.compute(), t = p.tasks.find((x) => x.act === 'unit'); return { n: t.label, mins: t.mins, sub: t.sub, core: p.tasks.filter((x) => !x.optional).map((x) => x.act).join() }; };
+        const out = [see()], u = Plan.compute().nextUnit;
+        u.checks.forEach((c, i) => ans(c, i > 4));
+        Store.setUnitResult(u.id, u.checks.length - 5, u.checks.length, false);
+        out.push(see());
+        u.checks.slice(0, 4).forEach((c) => ans(c, true));
+        out.push(see());
+        ans(u.checks[4], true);
+        Stumble.settle([u]);
+        out.push(see());
+        return out;
+      });
+      ok(lines[1].sub.includes('(残り5問)') && lines[2].sub.includes('(残り1問)') && lines[1].mins < lines[0].mins && lines[2].mins < lines[1].mins, '今日のメニュー: 残りの問題数を出し、残り時間が減っていく', lines);
+      const count = (x) => Number(/(\d+)ユニット/.exec(x.n)[1]);
+      ok(count(lines[1]) === count(lines[0]) && count(lines[2]) === count(lines[0]) && lines.every((x) => x.core.split(',').length <= lines[0].core.split(',').length), '今日のメニュー: 確認テストの途中や解き直しの途中で、やることが増えない', lines);
+      await ctx.close();
+    }
+    {
+      // 成績 › 復習「読み直すとよい論点」 → 節を読む・問題を解く・要点まとめ(つまずいた順)
+      const { ctx, page } = await start({ width: 390, height: 844 });
+      const order = await page.evaluate(() => {
+        // よく出る順に6つおきの節で、1問ずつ間違える
+        const of = (x) => AP.allQuestions.filter((q) => Order.sectionOfQ(q.qid) === x);
+        Order.sections().filter((x) => of(x).length > 2).sort((a, b) => b.tags.length - a.tags.length).filter((x, i) => i % 6 === 0).slice(0, 9)
+          .forEach((x) => { const q = of(x)[0]; Store.recordAnswer(q.partId, false); Store.markWrong(q.qid, true); Store.srsReview(q.qid, false); });
+        App.navigate('stats', 'review');
+        return Stumble.list().map((r) => r.x.sec.h);
+      });
+      const names = () => page.evaluate(() => [...document.querySelectorAll('#weak-panel .wu-name')].map((e) => e.firstChild.textContent.trim()));
+      ok(JSON.stringify(await names()) === JSON.stringify(order) && order.length >= 9, '読み直すとよい論点: 本番で落としそうな順に並ぶ', [await names(), order]);
+      ok(await page.locator('#weak-panel .weak-units > .wu-row').count() === 6 && (await txt(page, '#weak-panel .wu-more summary')).includes(`ほかの論点も見る(${order.length - 6})`), '読み直すとよい論点: はじめは6つだけ見せて、残りはたたむ');
+      ok(/まだ解けていない 1問/.test(await txt(page, '#weak-panel .wu-row')) && /直近8回で \d+問/.test(await txt(page, '#weak-panel .wu-row')) && /約\d+分/.test(await txt(page, '#weak-panel [data-st-read]')) && await overflow(page) <= 0, '読み直すとよい論点: つまずいた数・出た数・読む時間が分かる', await txt(page, '#weak-panel .wu-row'));
+      await page.locator('#weak-panel [data-st-read]').first().click();
+      await settled(page);
+      const at0 = await page.evaluate((h) => { const e = [...document.querySelectorAll('#view-lesson .lesson-section')].find((x) => x.querySelector('h3').textContent === h); return e && Math.round(e.getBoundingClientRect().top); }, order[0]);
+      ok(at0 !== null && at0 >= 0 && at0 < 160, '読み直すとよい論点: 「読む」で、その節が開く', at0);
+      await page.evaluate(() => App.navigate('stats', 'review'));
+      await page.locator('#weak-panel [data-st-quiz]').first().click();
+      await page.waitForSelector('#view-quiz .choice');
+      const first = await page.evaluate(() => ({ wrong: Store.isWrong(Quiz.current().qid), sec: Order.sectionOfQ(Quiz.current().qid).sec.h }));
+      ok(first.wrong && first.sec === order[0], '読み直すとよい論点: 「解く」は、その論点のまだ解けていない問題から始まる', first);
+      await finishQuiz(page, () => true);
+      ok((await txt(page, '#view-quiz .quiz-result')).includes('この論点は、つかめてきました'), '読み直すとよい論点: 解き終えたときに、次にすることを出す');
+      await page.evaluate(() => App.navigate('stats', 'review'));
+      const later = await names();
+      ok(later[0] !== order[0] && later.includes(order[0]), '読み直すとよい論点: 解き直すと、順番が下がる(すぐには消さない)', [order[0], later.indexOf(order[0])]);
+      await page.click('#weak-points');
+      await page.waitForSelector('.rk-grid.is-weak');
+      const heads = await page.evaluate(() => [...document.querySelectorAll('.rk-grid.is-weak .pt-unit-title > span')].map((e) => e.firstChild.textContent.trim()));
+      ok(await hash(page) === '#cards/points/weak' && JSON.stringify(heads) === JSON.stringify(later), '要点まとめ: 「つまずいた順」で、同じ論点の要点だけを見直せる', [await hash(page), heads.slice(0, 3), later.slice(0, 3)]);
+      ok(await overflow(page) <= 0, '要点まとめ(つまずいた順): 横にはみ出さない');
+      await page.reload();
+      await page.waitForSelector('.rk-grid.is-weak');
+      ok(await hash(page) === '#cards/points/weak', '要点まとめ: 読み込み直しても、つまずいた順のまま');
+      await ctx.close();
+    }
+    {
+      // 模試の結果: 間違えた論点を、本番によく出る順にまとめる
+      const { ctx, page } = await start({ width: 390, height: 844 });
+      const wrong = await page.evaluate(() => {
+        Quiz.start(Exam.config({ count: 40, minutes: 75 }, AP.questions.filter((q, i) => i % 10 === 3).slice(0, 40)));
+        const miss = [];
+        for (let n = 0; n < 40; n++) {
+          const c = Quiz.current(), bad = n % 3 === 1;
+          if (bad) miss.push(c.qid);
+          document.querySelectorAll('#view-quiz .choice')[bad ? (c.answer + 1) % c.choices.length : c.answer].click();
+          (document.getElementById('cbt-next') || document.getElementById('cbt-end')).click();
+        }
+        document.getElementById('cbt-submit').click();
+        return Stumble.from(miss.map((id) => AP.allQuestions.find((q) => q.qid === id))).map((r) => r.x.sec.h);
+      });
+      await page.waitForSelector('.result-weak');
+      const shown = await page.evaluate(() => [...document.querySelectorAll('.result-weak .wu-name')].map((e) => e.firstChild.textContent.trim()));
+      ok(JSON.stringify(shown) === JSON.stringify(wrong) && await page.locator('.result-weak .weak-units > .wu-row').count() === 5 && await page.locator('.result-weak [data-st-quiz]').count() === 0, '模試の結果: 間違えた論点を、よく出る順に5つ見せる', [shown.length, wrong.length]);
+      const y = await page.evaluate(() => ({ weak: document.querySelector('.result-weak').getBoundingClientRect().top, review: document.getElementById('review-list').getBoundingClientRect().top }));
+      ok(y.weak < y.review && await overflow(page) <= 0, '模試の結果: 問題ごとの見直しより先に出す', y);
+      await page.locator('.result-weak [data-st-read]').first().click();
+      ok((await hash(page)).startsWith('#lesson/'), '模試の結果: 「読む」で、その節の教材が開く', await hash(page));
+      await ctx.close();
+    }
+  });
+
+  // ---- 3. 開きっぱなしの画面: 日付をまたぐ / 同じ端末で2つ開く / 2つ開いてリセットする / 新しい版を取り込む ----
+  await section('3', async () => {
+    const seed = (iso) => { const st = seeded(new Date(iso).getTime()); st.prefs.courseOrder = 'site'; st.prefs.examDate = '2027-02-13'; return st; };
+    // 片方のタブの書き込みは、もう片方に数ミリ秒おくれて届く(ブラウザの動き)。人が切り替えるより速く進めないように、届くまで待つ
+    const same = async (a, b) => {
+      for (let i = 0; i < 100; i++) {
+        const [x, y] = await Promise.all([a, b].map((pg) => pg.evaluate(() => localStorage.getItem('ap-study-v1'))));
+        if (x === y) return;
+        await a.waitForTimeout(20);
+      }
+    };
+    // 今日の復習を、すべて正解で終えたことにする
+    const review = (pg) => pg.evaluate(() => { Store.srsDue(AP.allQuestions.map((q) => q.qid)).forEach((q) => { Store.markWrong(q, false); Store.srsReview(q, true); }); Store.logAct('review', 6); });
+    {
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seed('2026-12-28T23:40:00'), errors, 'overnight');
+      await page.clock.install({ time: new Date('2026-12-28T23:40:00') });
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      const left = () => page.evaluate(() => document.querySelector('.today-card').innerText.replace(/\s+/g, ' ').match(/科目Aまで ?(\d+) ?日/)[1]);
+      const done = () => page.locator('.task-row.is-done').count();
+      await review(page);
+      await page.evaluate(() => App.goHome());
+      ok(await left() === '47' && await done() === 1, '日付をまたぐ: 夜の画面(前日の分)', [await left(), await done()]);
+      await page.clock.setSystemTime(new Date('2026-12-29T07:30:00'));
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      ok(await left() === '46' && await done() === 0, '日付をまたぐ: 朝に画面へ戻ると、何も押さなくても今日の分に変わる', [await left(), await done()]);
+      // 開いたまま眺めているとき(画面の切り替えがない)も、1分以内に変わる
+      await page.clock.setSystemTime(new Date('2026-12-30T00:00:10'));
+      await page.clock.runFor(61000);
+      ok(await left() === '45', '日付をまたぐ: 開いたままでも、日付が変われば描き直す', await left());
+      await ctx.close();
+    }
+    {
+      // 同じ端末で2つ開く: 交互に解いても、どちらの記録も残る
+      const { ctx, page: a } = await newPage(browser, { width: 1000, height: 900 }, seed('2026-12-28T09:00:00'), errors, 'tabs');
+      await a.goto(BASE);
+      await a.waitForSelector('.today-card');
+      const b = await ctx.newPage();
+      b.on('pageerror', (e) => errors.push(`tabs-b: ${e}`));
+      await b.goto(BASE);
+      await b.waitForSelector('.today-card');
+      const one = (pg, id) => pg.evaluate((q) => { Store.recordAnswer('security', false); Store.markWrong(q, true); Store.srsReview(q, false); }, id);
+      const has = (pg) => pg.evaluate(() => ({ n: Object.values(Store.answerStats()).reduce((m, x) => m + x.total, 0), wrong: Store.wrongIds().filter((x) => x.startsWith('security-t')).length }));
+      const n0 = (await has(a)).n;
+      for (let i = 0; i < 5; i++) await one(a, `security-t${i}`);
+      await same(a, b);
+      for (let i = 5; i < 8; i++) await one(b, `security-t${i}`);
+      await same(a, b);
+      await one(a, 'security-t8');
+      await same(a, b);
+      const [ra, rb] = [await has(a), await has(b)];
+      ok(ra.n - n0 === 9 && ra.wrong === 9 && rb.n - n0 === 9 && rb.wrong === 9, '2つ開く: 交互に解いた9問が、どちらにもすべて残る', [n0, ra, rb]);
+      // 片方で進めると、もう片方のホームも描き直す
+      const goal = () => a.evaluate(() => document.querySelector('.task-row.is-done') !== null);
+      const before = await goal();
+      await review(b);
+      await a.waitForFunction(() => document.querySelector('.task-row.is-done') !== null, null, { timeout: 5000 }).catch(() => {});
+      ok(!before && await goal(), '2つ開く: 片方で復習を終えると、もう片方のホームにも済みの印が付く', [before, await goal()]);
+      // 片方で「すべてリセット」したあと、もう片方で解いても、消した記録は戻らない
+      await a.evaluate(() => Store.resetAll());
+      await same(a, b);
+      await one(b, 'security-t9');
+      const after = await b.evaluate(() => ({ units: Object.keys(Store.snapshot().units).length, wrong: Store.wrongIds() }));
+      ok(after.units === 0 && after.wrong.join() === 'security-t9', '2つ開く: 片方でリセットすると、もう片方で続けても前の記録は戻らない', after);
+      await ctx.close();
+    }
+    {
+      // 2つ開いて同期しているとき: 片方で「すべてリセット」すると、クラウドからも消えて、もう片方からも戻らない
+      const cloud = fakeCloud(), ctx = await browser.newContext({ viewport: { width: 1000, height: 900 }, serviceWorkers: 'block' });
+      await cloud.attach(ctx);
+      const tab = async () => {
+        const page = await ctx.newPage();
+        page.on('pageerror', (e) => errors.push(`tabs-sync: ${e}`));
+        await page.addInitScript((x) => { if (!localStorage.getItem('ap-study-v1')) localStorage.setItem('ap-study-v1', JSON.stringify(x)); }, seed('2026-12-28T09:00:00'));
+        await page.goto(BASE);
+        await page.waitForSelector('.today-card');
+        await page.click('#sync-btn');
+        await page.click('#sync-in');
+        await page.waitForSelector('#sync-btn.is-on');
+        return page;
+      };
+      const a = await tab(), b = await tab();
+      const units = () => Object.keys(((cloud.docs.get('users/u1') || { data: {} }).data.state || {}).units || {}).length;
+      for (let i = 0; i < 40 && units() !== 10; i++) await a.waitForTimeout(100);
+      ok(units() === 10, '2つ開いて同期: 記録がクラウドに入る', units());
+      await b.evaluate(() => Store.setPastExam('r05a', 44));
+      await same(a, b);
+      await a.evaluate(() => Sync.resetEverywhere());
+      await same(a, b);
+      await b.evaluate(() => Store.setPastExam('r06a', 50));
+      await a.waitForTimeout(3500);
+      const got = [units(), await a.evaluate(() => Object.keys(Store.snapshot().units).length), await b.evaluate(() => Object.keys(Store.snapshot().units).length)];
+      ok(got.join() === '0,0,0' && !cloud.problems.length, '2つ開いて同期: リセットのあと、しばらくたっても前の記録は戻らない', [got, cloud.problems]);
+      await ctx.close();
+    }
+    {
+      // 新しい版: 一覧の画面にいるときだけ、自動で読み込み直す
+      const html = fs.readFileSync(path.join(REPO, 'ap-study/index.html'), 'utf8');
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seed('2026-12-28T09:00:00'), errors, 'fresh');
+      let served = html, loads = 0, age = 3600e3;
+      await ctx.route((u) => u.pathname === '/ap-study/', (r) => {
+        if (r.request().isNavigationRequest()) loads += 1;
+        r.fulfill({ contentType: 'text/html; charset=utf-8', headers: { date: new Date().toUTCString(), 'last-modified': new Date(Date.now() - age).toUTCString() }, body: served });
+      });
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      const release = (n) => { served = html.replace(/js\/app\.js\?v=\d+/, `js/app.js?v=${n}`); };
+      // 画面から min 分離れて、戻ってきたことにする
+      const back = async (min) => {
+        await page.evaluate((m) => {
+          if (!window.__skew) { const real = Date.now.bind(Date); window.__skew = 0; Date.now = () => real() + window.__skew; }
+          window.__skew += m * 60000;
+          window.dispatchEvent(new Event('focus'));
+        }, min).catch(() => {});
+        await page.waitForTimeout(500);
+        await page.waitForSelector('#main-nav');
+      };
+      await back(11);
+      const same = loads;
+      release(9001);
+      await page.evaluate(() => Course.openLesson('basics-3'));
+      await back(11);
+      ok(same === 1 && loads === 1 && await page.evaluate(() => location.hash) === '#lesson/basics-3', '新しい版: 変わっていないとき・教材を読んでいるときは、読み込み直さない', [same, loads]);
+      await page.evaluate(() => App.goHome());
+      await page.waitForSelector('.fresh-note', { timeout: 5000 }).catch(() => {});
+      ok(loads === 2 && (await page.locator('.fresh-note').allInnerTexts()).join() === 'マナビットを新しい版に更新しました', '新しい版: ホームに戻ると、自動で取り込んで知らせる', loads);
+      // 反映された直後は待つ。同じ版が届き続けても、くり返し読み込まない
+      release(9002);
+      age = 20e3;
+      await back(11);
+      const fresh = loads;
+      age = 300e3;
+      await back(3);
+      ok(fresh === 2 && loads === 3, '新しい版: 反映された直後(ファイルが混ざるおそれのある間)は待ってから取り込む', [fresh, loads]);
       await ctx.close();
     }
   });

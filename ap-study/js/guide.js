@@ -121,11 +121,13 @@ const Guide = (() => {
           <p class="gd-note">マナビットの模試でも、電卓・メモ・見直しの印・問題の一覧を使えます。見た目やボタンの場所は、本番と少し違います。本番の画面は、<a href="${CBT_URL}" target="_blank" rel="noopener">試験を行う会社のページ</a>の説明で確かめておきましょう。</p>
           <p class="gd-act"><button class="btn-mini" data-go-exam>模試で練習する →</button></p></section>
         <section class="gd-card is-wide"><h3>時間の使い方</h3><div class="gd-times">${TIME.map(timeHtml).join('')}</div></section>
-        <section class="gd-card is-wide"><h3>点を落とさないコツ</h3><dl class="gd-tips">${TIPS.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join('')}</dl></section>
+        <section class="gd-card is-wide"><h3>点を落とさないコツ</h3><dl class="gd-tips">${TIPS.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join('')}</dl>
+          <p class="gd-act"><button class="btn-mini" data-go-weak>つまずいた論点の要点を見る →</button></p></section>
       </div>
       <p class="gd-src">2026年12月に確かめた内容です。変わることがあるので、申込みの前と受験の前の日に、公式の案内(<a href="${INFO_URL}" target="_blank" rel="noopener">IPA</a>・<a href="${CBT_URL}" target="_blank" rel="noopener">CBT-Solutions</a>)を必ず確かめてください。</p>`;
     $view().querySelector('[data-back]').addEventListener('click', () => App.navigate('exam'));
     $view().querySelector('[data-go-exam]').addEventListener('click', () => App.navigate('exam'));
+    $view().querySelector('[data-go-weak]').addEventListener('click', () => { Cards.open('points', 'weak'); App.show('cards'); });
     document.getElementById('gd-pack').addEventListener('change', (e) => {
       const on = packed();
       Store.setPref('pack', Object.assign({}, on, { [e.target.dataset.pack]: e.target.checked }));

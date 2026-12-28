@@ -10,6 +10,7 @@ const Search = (() => {
     { title: 'くらべる', d: '取り違えやすい用語の違いを並べて、確かめ問題「どっち?」で見分ける', words: '似ている 紛らわしい 混同', go: memo('pairs') },
     { title: '公式集', d: '計算に使う公式と例。そのままドリルで練習できる', words: '計算式', go: memo('formulas') },
     { title: 'よく出る順の見直し', d: '直近8回の試験に出た回数の多い順に、教材の節を見直す', words: '頻出', go: memo('points', 'rank') },
+    { title: '読み直すとよい論点', d: '間違えた問題から、読み直す教材の節を選ぶ。1つ数分で読める', words: '弱点 苦手 復習 つまずいた', go: () => App.navigate('stats', 'review') },
     { title: '計算ドリル', d: '出すたびに数値が変わる計算問題', words: '電卓 練習', go: () => { App.navigate('practice'); Drill.render(); } },
     { title: '成績: 定着マップ', d: 'ユニットごとの定着度と、合格の予想', words: '実力 弱点 苦手 進み具合', go: () => App.navigate('stats', 'power') },
     { title: '成績: 過去問の記録', d: 'IPAの過去問の得点と、間違い直しノート', words: '過去問題 得点', go: () => App.navigate('stats', 'past') },

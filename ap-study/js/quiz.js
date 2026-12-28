@@ -471,6 +471,7 @@ const Quiz = (() => {
       const detail = cfg.mode === 'mock' ? { questions: cfg.questions, answers: state.answers, times: state.times, flags: [...state.flags] } : null;
       state.saved = cfg.onFinish(result, detail); // 模試は、記録の番号(終えた時刻)を返す
     }
+    state.settled = Stumble.settleBy(cfg.questions); // これで全問を正解できたユニットは、完了にする
     renderResult(result);
     window.scrollTo(0, 0); // 結果は、点数のある先頭から見せる
   }
@@ -531,17 +532,24 @@ const Quiz = (() => {
          <div class="chip-row rv-filter" role="group" aria-label="見直す問題">${chip('wrong', '間違い')}${chip('marked', '見直しの印')}${chip('every', 'すべて')}</div>
          ${lists[state.list].map(item).join('')}`
       : `<h3>見直し(${wrong.length}問)</h3>${wrong.map(item).join('')}`);
+    // 模試: 間違えた論点を、本番によく出る順にまとめる(どこから読み直せばよいか、すぐ分かるように)
+    const weak = isMock ? Stumble.from(wrong.map((x) => x.q)) : [];
+    const weakHtml = weak.length ? `
+          <section class="review-list result-weak"><h3>この模試で間違えた論点</h3>
+            <p class="rv-kept">本番によく出る論点から並べました。上から読み直すと、点が伸びやすくなります。</p>${Stumble.rows(weak, { top: 5, quiz: false })}</section>` : '';
     const review = isMock || wrong.length ? `<div class="review-list" id="review-list">${reviewHtml()}</div>` : '';
     const actions = typeof cfg.nextActions === 'function' ? cfg.nextActions(r) : (cfg.nextActions || []);
     const hasPrimary = actions.some((x) => x.primary);
 
-    const passLabel = cfg.passLabel || (r.pass ? 'CLEAR!' : 'NOT CLEAR');
+    const passLabel = (typeof cfg.passLabel === 'function' ? cfg.passLabel(r) : cfg.passLabel) || (r.pass ? 'CLEAR!' : 'NOT CLEAR');
+    const settled = cfg.unitId ? [] : (state.settled || []); // ユニットの確認テストでは、説明の文(resultNote)で伝える
     $view().innerHTML = `
       <div class="quiz-shell">
         <div class="quiz-result">
           <p class="result-verdict ${r.pass ? 'pass' : 'fail'}">${esc(passLabel)}</p>
           <p class="score-big">${r.score}<small> / ${r.total} 問正解(${r.percent}%)</small></p>
           <p class="result-sub">${esc(cfg.resultNote ? cfg.resultNote(r) : '')}${r.timeUp ? '(時間切れで終了しました)' : ''}</p>
+          ${settled.length ? `<p class="result-done">${settled.map((u) => `「${esc(u.title)}」`).join('')}の確認テストを、全問正解できました。ユニット完了です。</p>` : ''}
           ${breakdown}
           ${timeBox}
           <div class="btn-row" style="justify-content:center">
@@ -551,6 +559,7 @@ const Quiz = (() => {
             ${cfg.record ? '' : `<button class="btn btn-ghost" id="result-retry">${cfg.retryLabel || 'もう一度挑戦'}</button>`}
           </div>
           ${cfg.record ? '' : NextUp.html(wrong.length ? '見直したら、' : '')}
+          ${weakHtml}
           ${review}
           ${!isMock && wrong.length > 2 ? NextUp.html() : ''}
           ${cfg.record ? '<p class="rv-remove"><button class="btn-text" id="result-remove">この回の記録を消す</button></p>' : ''}
@@ -576,6 +585,7 @@ const Quiz = (() => {
     const retryWrong = document.getElementById('result-retry-wrong');
     if (retryWrong) retryWrong.addEventListener('click', () => {
       const base = state.cfg;
+      if (base.retryWrong) { base.retryWrong(); return; }
       start({
         title: `解き直し: ${base.title.replace(/^解き直し: /, '')}`,
         questions: shuffle(wrong.map((x) => x.q)),

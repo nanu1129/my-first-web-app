@@ -135,8 +135,16 @@ test('科目Bの長文: 数値の答えは、本文の数字から計算した�
     return { total, slack: (k) => lf[k] - ef[k] };
   };
   const pm = cpm([['A', 1, []], ['B', 1, ['A']], ['C', 2, ['B']], ['D', 2, ['A']], ['E', 1, ['C', 'D']], ['F', 2, ['A']], ['G', 1, ['E', 'F']], ['H', 1, ['G']]]);
+  // 問1(2問目)の日付: 曜日は2027年の暦のとおり。失われる更新は、12月3日のテープのあと、12月12日に暗号化されるまでの平日の数
+  const sec2 = byId('paper-sec2'), log = sec2.body.find((b) => b.table && b.table.cap.startsWith('表1')).table.rows;
+  const dayOf = (m, d) => new Date(Date.UTC(2027, m - 1, d)).getUTCDay();
+  const dates = [...pieces(sec2).join('\n').matchAll(/(\d+)月(\d+)日\((.)\)/g)];
+  assert.ok(dates.length >= 10);
+  dates.forEach(([t, m, d, w]) => assert.equal('日月火水木金土'[dayOf(m, d)], w, t));
+  const lost = [4, 5, 6, 7, 8, 9, 10, 11, 12].filter((d) => ![0, 6].includes(dayOf(12, d))).length;
   const want = {
     'paper-sec1': { sub: 3 },
+    'paper-sec2': { sub: Number(log.filter((r) => r[3].includes('Kさん'))[1][0]), e: lost },
     'paper-st1': { a: (180 / 6000) * 100, b: 1440 / (4320 / 360), e: 6 * 8, f: 4 + 2, g: 1440 - 75 * (4320 / 360), h: 48e6 / (45000 - 22000 - 6000 - 5000), i: (48e6 + 18e6) / (45000 - 33000) },
     'paper-arch1': { a: 2 * 800, b: (1000 * 0.8) / 2, c: 1600 * 0.05, d: 0.9 * 2 + 0.1 * 62, f: 100 / (600 / 30), h: 1 - 0.02 ** 2 },
     'paper-nw1': { d: 2 ** (32 - 25) - 2, e: 200 - 100, i: 90 - (90 * 2) / 3 },

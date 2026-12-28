@@ -47,6 +47,9 @@ const Store = (() => {
   });
 
   let cache = null;
+  let raw = null;      // この画面が最後に読み書きした記録の文字列。保存されているものと違えば、別のタブが書いている
+  let looked = false;  // 今回の処理の中で、もう確かめた
+  let outside = 0;     // 別のタブの書き込みを取り込んだ回数
   const listeners = [];
 
   function newId() {
@@ -80,34 +83,50 @@ const Store = (() => {
     return d;
   }
 
-  function load() {
-    if (cache) return cache;
+  const stored = () => { try { return localStorage.getItem(KEY); } catch (e) { return null; } };
+
+  // 記録に、この端末のバケットと、あとから増えた項目の器を用意する
+  function fill(d) {
+    if (!d.deviceId) d.deviceId = newId();
+    if (!d.counters[d.deviceId]) d.counters[d.deviceId] = { answers: {}, reasons: {}, days: {}, acts: {} };
+    if (!d.counters[d.deviceId].acts) d.counters[d.deviceId].acts = {};
+    ['cardSrs', 'pastExams', 'pmExams', 'pastNotes', 'drills', 'mocks', 'prefsTs'].forEach((k) => { if (!d[k]) d[k] = {}; });
+    return d;
+  }
+
+  // 保存されている文字列を、記録の形に直す。読めなければ null
+  function parse(text) {
     try {
-      const parsed = JSON.parse(localStorage.getItem(KEY) || '{}');
-      cache = Object.assign(defaults(), parsed);
+      const parsed = JSON.parse(text || '{}');
+      const d = Object.assign(defaults(), parsed);
       // 保存済みデータにバージョンが無ければ旧スキーマ(v1)とみなす
-      if (Object.keys(parsed).length && parsed.v === undefined) cache.v = 1;
+      if (Object.keys(parsed).length && parsed.v === undefined) d.v = 1;
+      return fill(migrate(d));
     } catch (e) {
-      cache = defaults();
+      return null;
     }
-    cache = migrate(cache);
-    if (!cache.deviceId) cache.deviceId = newId();
-    if (!cache.counters[cache.deviceId]) cache.counters[cache.deviceId] = { answers: {}, reasons: {}, days: {}, acts: {} };
-    if (!cache.counters[cache.deviceId].acts) cache.counters[cache.deviceId].acts = {};
-    if (!cache.cardSrs) cache.cardSrs = {};
-    if (!cache.pastExams) cache.pastExams = {};
-    if (!cache.pmExams) cache.pmExams = {};
-    if (!cache.pastNotes) cache.pastNotes = {};
-    if (!cache.drills) cache.drills = {};
-    if (!cache.mocks) cache.mocks = {};
-    if (!cache.prefsTs) cache.prefsTs = {};
+  }
+
+  // 1回の処理(ボタンを押したときなど)のはじめに1度だけ、保存されている記録を確かめる。
+  // 同じ端末で2つ開いていて、もう一方が書いていたら読み直す(古い記録をもとに保存して、もう一方の記録を消さないように)。
+  // 保存されていた記録がなくなっていたとき・読めないときは、手元の記録を使い続ける(次の保存で書き戻す)
+  function load() {
+    if (cache && looked) return cache;
+    if (!looked) { looked = true; Promise.resolve().then(() => { looked = false; }); }
+    const now = stored();
+    if (cache && (now === raw || now === null)) return cache;
+    const next = parse(now);
+    if (cache && !next) return cache;
+    if (cache) outside += 1;
+    cache = next || fill(defaults());
+    raw = now;
     return cache;
   }
 
   function save(silent) {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(cache));
-    } catch (e) { /* プライベートモード等では保存されない */ }
+    const text = JSON.stringify(cache);
+    // プライベートモード等では保存されない。そのときも、この画面を開いている間は、手元の記録を使い続ける
+    try { localStorage.setItem(KEY, text); raw = text; } catch (e) { raw = stored(); }
     if (!silent) listeners.forEach((fn) => { try { fn(); } catch (e) { /* noop */ } });
   }
 
@@ -348,20 +367,13 @@ const Store = (() => {
     snapshot() { return JSON.parse(JSON.stringify(load())); },
     applyState(state) {
       const own = load().deviceId;
-      cache = Object.assign(defaults(), state);
-      cache.deviceId = own; // 端末IDは常に自分のものを保つ
-      if (!cache.counters[own]) cache.counters[own] = { answers: {}, reasons: {}, days: {}, acts: {} };
-      if (!cache.counters[own].acts) cache.counters[own].acts = {};
-      if (!cache.cardSrs) cache.cardSrs = {};
-      if (!cache.pastExams) cache.pastExams = {};
-      if (!cache.pmExams) cache.pmExams = {};
-      if (!cache.pastNotes) cache.pastNotes = {};
-      if (!cache.drills) cache.drills = {};
-      if (!cache.mocks) cache.mocks = {};
-      if (!cache.prefsTs) cache.prefsTs = {};
+      cache = Object.assign(defaults(), state, { deviceId: own }); // 端末IDは常に自分のものを保つ
+      fill(cache);
       save(true);
     },
     mergeStates,
+    // 同じ端末の別のタブが書いた記録を取り込んだ回数。増えていたら、画面を描き直す(fresh.js)
+    outside() { load(); return outside; },
     onChange(fn) { listeners.push(fn); },
     // バックアップファイルの読み込み: 現在のデータに統合する(上書きしない)
     importState(obj) {
@@ -381,7 +393,8 @@ const Store = (() => {
       const s = this.unitState(unitId);
       return !!(s && s.cleared);
     },
-    setUnitResult(unitId, score, total, cleared) {
+    // at: 完了した時刻(省けば、いま)
+    setUnitResult(unitId, score, total, cleared, at) {
       const d = load();
       const prev = d.units[unitId] || { cleared: false, best: 0, total };
       d.units[unitId] = {
@@ -391,7 +404,7 @@ const Store = (() => {
         at: Date.now(),
       };
       if (prev.clearedAt) d.units[unitId].clearedAt = prev.clearedAt;
-      else if (cleared) d.units[unitId].clearedAt = Date.now();
+      else if (cleared) d.units[unitId].clearedAt = at || Date.now();
       save();
     },
 
@@ -574,9 +587,10 @@ const Store = (() => {
 
     // --- 復習リスト(最終正誤時刻から導出) ---
     wrongIds() {
-      const d = load();
-      return Object.keys(d.lastWrong).filter((q) => (d.lastWrong[q] || 0) > (d.lastRight[q] || 0));
+      return Object.keys(load().lastWrong).filter((q) => this.isWrong(q));
     },
+    isWrong(qid) { const d = load(); return (d.lastWrong[qid] || 0) > (d.lastRight[qid] || 0); },
+    wasWrong(qid) { return !!load().lastWrong[qid]; }, // 前に一度でも間違えた
     // 最後に解いた時刻(正解・不正解のどちらか新しい方。未回答は0)
     lastSeen(qid) {
       const d = load();
@@ -791,10 +805,7 @@ const Store = (() => {
 
     // --- 全消去(端末IDは維持) ---
     resetAll() {
-      const id = load().deviceId;
-      cache = defaults();
-      cache.deviceId = id;
-      cache.counters[id] = { answers: {}, reasons: {}, days: {}, acts: {} };
+      cache = fill(Object.assign(defaults(), { deviceId: load().deviceId }));
       save();
     },
   };
