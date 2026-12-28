@@ -146,12 +146,12 @@ test('最近の正答率: 週ごとの数から、今週と前の週だけを全
   assert.deepEqual(plain(Store.recentAnswers(1)), { basics: { correct: 2, total: 3 } });
 });
 
-// 2台の端末を持ち替えながら学習して、そのつど同期する。どの記録も、1台で全部やった場合と同じになるか
-test('同期の無作為テスト: 2台で交互に学習しても、1台で全部やった場合と同じ記録になる', () => {
+// 無作為テストの道具: 操作を1つ決める op()・記録の見え方をそろえる view(S)・時計を進める pass(ミリ秒)
+function world() {
   let T = new Date(2026, 11, 28, 9).getTime(), seed = 1;
   class Clock extends Date { constructor(...a) { if (a.length) super(...a); else super(T); } static now() { return T; } }
-  const make = (id) => {
-    const mem = new Map([['ap-study-v1', JSON.stringify({ v: 2, deviceId: id, counters: { [id]: { answers: {}, reasons: {}, days: {}, acts: {} } } })]]);
+  const memory = (id) => new Map([['ap-study-v1', JSON.stringify({ v: 2, deviceId: id, counters: { [id]: { answers: {}, reasons: {}, days: {}, acts: {} } } })]]);
+  const make = (id, mem = memory(id)) => {
     const ctx = vm.createContext({ localStorage: { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, v) }, Date: Clock, Math, JSON, Object, Array, Set, String, Number, console });
     vm.runInContext(`${SRC}\nthis.Store = Store;`, ctx);
     return ctx.Store;
@@ -184,16 +184,21 @@ test('同期の無作為テスト: 2台で交互に学習しても、1台で全�
       past: S.pastExams().map((x) => [x.id, x.score]), pm: S.pmExams().map((x) => [x.id, x.score]), notes: ['r07a', 'r07s'].map((x) => S.pastNote(x)), answers: S.answerStats(), recent: S.recentAnswers(2),
       acts: S.actsToday(), reasons: S.reasonCounts(), days: S.dayCounts(), read: ['u1', 'u2'].map((x) => S.readPos(x)), points: ['u1', 'u2'].map((x) => [...S.pointMarks(x)].sort()), secs: ['s1', 's2'].map((x) => S.secReviewed(x)), goal: S.pref('goal', 0) });
   };
+  return { make, memory, view, yes, n, op: () => OPS[n(OPS.length)](), pass: (ms) => { T += ms; }, start: (round) => { seed = round; T = new Date(2026, 11, 28, 9).getTime(); } };
+}
+
+// 2台の端末を持ち替えながら学習して、そのつど同期する。どの記録も、1台で全部やった場合と同じになるか
+test('同期の無作為テスト: 2台で交互に学習しても、1台で全部やった場合と同じ記録になる', () => {
+  const { make, view, yes, n, op, pass, start } = world();
   for (let round = 1; round <= 60; round++) {
-    seed = round;
-    T = new Date(2026, 11, 28, 9).getTime();
+    start(round);
     const devs = [['A', make('A')], ['B', make('B')]], one = make('A');
     let cloud = null, cur = 0;
     const sync = ([id, S]) => { cloud = Object.assign(plain(S.mergeStates(cloud, S.snapshot())), { deviceId: id }); S.applyState(plain(cloud)); };
     for (let i = 0; i < 40; i++) {
-      T += 60000 + n(20) * 3600000;
+      pass(60000 + n(20) * 3600000);
       if (yes(0.25)) { sync(devs[cur]); cur = 1 - cur; sync(devs[cur]); } // 端末を持ち替える
-      const run = OPS[n(OPS.length)]();
+      const run = op();
       run(devs[cur][1]);
       run(one);
       if (yes(0.5)) sync(devs[cur]);
@@ -202,6 +207,60 @@ test('同期の無作為テスト: 2台で交互に学習しても、1台で全�
     assert.deepEqual(plain(view(devs[0][1])), plain(view(one)), `1台のときと違う(${round}回目)`);
     assert.deepEqual(plain(view(devs[1][1])), plain(view(devs[0][1])), `端末どうしで違う(${round}回目)`);
   }
+});
+
+test('同じ端末で2つ開いて交互に使っても、1つで全部やった場合と同じ記録になる(あとから書いた方が、もう一方の記録を消さない)', async () => {
+  const { make, memory, view, n, op, pass, start } = world();
+  for (let round = 1; round <= 40; round++) {
+    start(round);
+    const mem = memory('A'), tabs = [make('A', mem), make('A', mem)], one = make('A');
+    for (let i = 0; i < 40; i++) {
+      pass(1000 + n(4000) * 1000);
+      const run = op();
+      run(tabs[n(2)]);
+      run(one);
+      await null; // 次の操作までに、ブラウザの処理が一区切りする
+    }
+    [...tabs, make('A', mem)].forEach((S, i) => assert.deepEqual(plain(view(S)), plain(view(one)), `1つのときと違う(${round}回目、${['タブ1', 'タブ2', '開き直したとき'][i]})`));
+  }
+});
+
+test('同じ端末で2つ開いているとき: 片方で「すべてリセット」したら、もう片方で解いても、消した記録は戻らない。取り込んだ回数が分かる', async () => {
+  const { make, memory } = world(), mem = memory('A'), a = make('A', mem), b = make('A', mem);
+  a.markWrong('q1', true);
+  await null;
+  const seen = b.outside(); // 開いてから、まだ一度も読んでいなければ 0
+  assert.deepEqual(plain(b.wrongIds()), ['q1']);
+  a.resetAll();
+  await null;
+  assert.equal(b.outside(), seen + 1);
+  assert.deepEqual(plain(b.wrongIds()), []);
+  b.markWrong('q2', true);
+  await null;
+  assert.deepEqual(plain(a.wrongIds()), ['q2']);
+  assert.equal(b.outside(), seen + 1, '自分で書いた記録は数えない');
+  assert.equal(a.snapshot().deviceId, 'A');
+});
+
+test('保存できない環境や、保存した記録が外から消されたときも、開いている間は手元の記録を使い続ける', async () => {
+  const { make, memory } = world();
+  const full = memory('A'), S = make('A', { has: (k) => full.has(k), get: (k) => full.get(k), set: () => { throw new Error('QuotaExceededError'); } });
+  S.markWrong('q1', true);
+  await null;
+  S.markWrong('q2', true);
+  await null;
+  assert.deepEqual(plain(S.wrongIds()), ['q1', 'q2']);
+  const mem = memory('A'), T = make('A', mem);
+  T.markWrong('q1', true);
+  await null;
+  mem.clear(); // ブラウザが保存を消した
+  assert.deepEqual(plain(T.wrongIds()), ['q1']);
+  await null;
+  T.markWrong('q2', true); // 次の保存で、もとの記録も書き戻す
+  assert.deepEqual(Object.keys(JSON.parse(mem.get('ap-study-v1')).lastWrong), ['q1', 'q2']);
+  mem.set('ap-study-v1', '{こわれた'); // 読めない文字列になっても、手元の記録を捨てない
+  await null;
+  assert.deepEqual(plain(T.wrongIds()), ['q1', 'q2']);
 });
 
 test('今日の復習キュー: 間隔が同じなら、期限切れが古い順に上限まで', () => {

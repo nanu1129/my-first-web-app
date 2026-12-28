@@ -42,15 +42,16 @@ const Rank = (() => {
     const at = Store.secReviewed(keyOf(x)), d = new Date(at);
     const miss = x.tags.filter((t) => o.wrong.has(t)).length;
     const part = x.trend ? '新しいテーマ' : AP.parts.find((p) => p.id === x.partId).name;
+    const note = o.why ? o.why.get(x) : miss ? `過去問で ${miss}問 間違えた論点` : '';
     return `
       <div class="pt-unit rk-card ${at ? 'is-done' : ''}" data-key="${keyOf(x)}">
         <div class="pt-unit-head">
-          <span class="pt-unit-title"><b class="rk-n">${x.tags.length}問</b><span>${esc(x.sec.h)}<small>${esc(part)} › ${esc(x.unit.title)}</small></span></span>
+          <span class="pt-unit-title">${x.tags.length ? `<b class="rk-n">${x.tags.length}問</b>` : ''}<span>${esc(x.sec.h)}<small>${esc(part)} › ${esc(x.unit.title)}</small></span></span>
           <button class="btn-mini pt-open" data-unit="${x.unit.id}" data-sec="${x.i}">教材 →</button>
         </div>
         ${points}
         <div class="rk-foot">
-          ${miss ? `<span class="rk-miss">過去問で ${miss}問 間違えた論点</span>` : ''}
+          ${note ? `<span class="rk-miss">${note}</span>` : ''}
           ${at ? `<span class="rk-at">${d.getMonth() + 1}/${d.getDate()} に見直し</span>` : ''}
           <button class="rk-check" type="button" aria-pressed="${!!at}">見直した</button>
         </div>
@@ -85,6 +86,16 @@ const Rank = (() => {
       ${old.length ? `<details class="rk-old"><summary>見直した節(${old.length})</summary><div class="rk-grid">${cards(old)}</div></details>` : ''}`;
   }
 
+  // つまずいた順: 間違えた論点の要点を、本番で点につながりやすい順に並べる(js/stumble.js)。多すぎると見直しきれないので、上から WEAK_MAX 節
+  const WEAK_MAX = 30;
+  function weakHtml(o) {
+    const list = Stumble.list().slice(0, WEAK_MAX);
+    const opt = Object.assign({ wrong: new Set(), why: new Map(list.map((r) => [r.x, Stumble.missText(r)])) }, o);
+    const cards = list.map((r) => card(r.x, opt)).join('');
+    if (cards) return `<div class="rk-grid is-weak">${cards}</div>`;
+    return list.length ? '' : '<p class="chart-empty">つまずいた論点は、まだありません。一問一答や模試で間違えた問題があると、その論点がここに並びます。</p>';
+  }
+
   // 進み具合の数字と帯、段を終えたときの案内だけを描き直す(読んでいる場所が動かないように、並びは変えない)
   function paint(root) {
     const all = stages(), s = all[stage], left = leftOf(s);
@@ -98,8 +109,8 @@ const Rank = (() => {
   }
 
   function bind(root, rerender) {
-    if (!root.querySelector('.rk-stages')) return;
-    paint(root);
+    if (!root.querySelector('.rk-stages, .is-weak')) return;
+    if (root.querySelector('.rk-stages')) paint(root);
     const go = (i) => { stage = i; rerender(); const top = document.querySelector('.rk-stages'); if (top && top.getBoundingClientRect().top < 0) window.scrollTo(0, top.getBoundingClientRect().top + window.scrollY - 76); };
     root.querySelectorAll('[data-stage]').forEach((b) => b.addEventListener('click', () => go(Number(b.dataset.stage))));
     root.querySelectorAll('.rk-check').forEach((b) => b.addEventListener('click', () => {
@@ -108,7 +119,7 @@ const Rank = (() => {
       if (added) Store.logAct('points', added);
       b.setAttribute('aria-pressed', String(on));
       el.classList.toggle('is-done', on);
-      paint(root);
+      if (root.querySelector('.rk-stages')) paint(root);
       // 今日の分を見直し終えたら、その場に「次の課題」を出す
       if (added && Store.actsToday().points >= PER_DAY && !root.querySelector('.menu-next')) el.insertAdjacentHTML('afterend', NextUp.html());
     }));
@@ -119,5 +130,5 @@ const Rank = (() => {
   // 開き直すときは、見直していない節が残っている最初の段から
   const reset = () => { stage = null; };
 
-  return { PER_DAY, stages, status, html, bind, reset };
+  return { PER_DAY, stages, status, html, weakHtml, bind, reset };
 })();

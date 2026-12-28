@@ -70,7 +70,7 @@ const Cards = (() => {
   }
 
   // 場所の名前。公式集・要点まとめを見ていたら、読み込み直してもそこへ戻る
-  const place = () => (section === 'cards' ? 'cards' : `cards/${section}${section === 'points' && Notes.isRank() ? '/rank' : ''}`);
+  const place = () => (section === 'cards' ? 'cards' : `cards/${section}${section === 'points' && Notes.orderBy() ? `/${Notes.orderBy()}` : ''}`);
   function render() {
     Nav.at(place(), '暗記');
     if (!hold || !deck.length) buildDeck();
@@ -78,11 +78,11 @@ const Cards = (() => {
     leaving = false;
     paint();
   }
-  // sub: 要点まとめの 'rank'(よく出る順)、くらべるの組のID / quiz: 要点を隠して思い出す
+  // sub: 要点まとめの 'rank'(よく出る順)・'weak'(つまずいた順)、くらべるの組のID / quiz: 要点を隠して思い出す
   function open(sec, sub, quiz) {
     section = ['pairs', 'formulas', 'points'].includes(sec) ? sec : 'cards';
     if (section === 'pairs' && sub) { Pairs.show(sub); render(); Pairs.scrollToOpened(); return; }
-    if (section === 'points') Notes.openRank(sub === 'rank', quiz);
+    if (section === 'points') Notes.openBy(sub, quiz);
     render();
   }
 

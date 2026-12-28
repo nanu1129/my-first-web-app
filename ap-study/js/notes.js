@@ -180,7 +180,7 @@ const Notes = (() => {
 
   // 要点まとめ: 全ユニットのPOINTを、学習の順に分野ごとに並べる
   let pointQuery = '';
-  let pointPart = 'all'; // 'all' | 'rank'(よく出る順)| 'marked'(見直しの印を付けたものだけ)| 分野
+  let pointPart = 'all'; // 'all' | 'rank'(よく出る順)| 'weak'(つまずいた順)| 'marked'(見直しの印を付けたものだけ)| 分野
   let pointQuiz = false;
   const norm = (s) => String(s || '').normalize('NFKC').toLowerCase();
   // 分野(パート)と、そのユニット。「新しいテーマ」は、分野の並びの最後に1つのまとまりとして出す
@@ -194,7 +194,7 @@ const Notes = (() => {
   }, 0);
 
   function pointsHtml() {
-    const parts = groups(), rank = pointPart === 'rank';
+    const parts = groups(), rank = pointPart === 'rank', weak = pointPart === 'weak';
     const q = norm(pointQuery).trim();
     const stars = markCount();
     if (pointPart === 'marked' && !stars) pointPart = 'all';
@@ -204,7 +204,7 @@ const Notes = (() => {
       if (ok) total++;
       return ok;
     };
-    const blocks = rank ? Rank.html({ quiz: pointQuiz, keep, searching: !!q }) : parts.filter((p) => pointPart === 'all' || pointPart === 'marked' || p.id === pointPart).map((p) => {
+    const blocks = rank ? Rank.html({ quiz: pointQuiz, keep, searching: !!q }) : weak ? Rank.weakHtml({ quiz: pointQuiz, keep }) : parts.filter((p) => pointPart === 'all' || pointPart === 'marked' || p.id === pointPart).map((p) => {
       const units = unitsOf(p.id).map((u) => {
         const list = unitPoints(u, pointQuiz, keep);
         if (!list) return '';
@@ -223,7 +223,8 @@ const Notes = (() => {
       <p class="view-lead">${pointQuiz
         ? '色の付いたところを思い出してから押すと、答えが見えます。思い出せなかったものは ☆ を押しておくと、あとでそれだけを見直せます。'
         : rank ? '令和4〜7年の8回(640問)の出題を、教材の節に1問ずつ対応付けて、多く出た順に並べました。時間が限られているときは、上の段から見直しましょう。'
-          : '全ユニットの「POINT」を1か所にまとめました。読むだけより、「隠して思い出す」で確かめるほうが記憶に残ります。印刷して持ち歩くこともできます。'}</p>
+          : weak ? '間違えた問題の論点を、本番で点につながりやすい順に並べました(多くて30節)。解き直して正解が続くと、ここから消えます。'
+            : '全ユニットの「POINT」を1か所にまとめました。読むだけより、「隠して思い出す」で確かめるほうが記憶に残ります。印刷して持ち歩くこともできます。'}</p>
       <div class="pt-tools">
         <button class="btn ${pointQuiz ? 'btn-primary' : 'btn-ghost'} fc-quiz-btn" id="pt-quiz" aria-pressed="${pointQuiz}">${pointQuiz ? '答えをすべて表示' : '隠して思い出す'}</button>
         <button class="btn btn-ghost" id="pt-print">印刷する</button>
@@ -232,10 +233,11 @@ const Notes = (() => {
       <div class="chip-row pt-chips">
         <button class="chip ${pointPart === 'all' ? 'is-active' : ''}" data-ppart="all">すべて</button>
         <button class="chip ${rank ? 'is-active' : ''}" data-ppart="rank">よく出る順</button>
+        <button class="chip ${weak ? 'is-active' : ''}" data-ppart="weak">つまずいた順</button>
         <button class="chip pt-marked ${pointPart === 'marked' ? 'is-active' : ''}" data-ppart="marked"${stars ? '' : ' hidden'}>★ 見直す(<b>${stars}</b>)</button>
         ${parts.map((p) => `<button class="chip ${pointPart === p.id ? 'is-active' : ''}" data-ppart="${p.id}">${Field.label(p.id)}</button>`).join('')}
       </div>
-      ${rank ? '' : `<p class="pt-count">${total}個の要点</p>`}
+      ${rank || (weak && !total) ? '' : `<p class="pt-count">${total}個の要点</p>`}
       <div class="pt-body">${blocks || '<p class="chart-empty">見つかりませんでした。別の言葉で絞り込んでみよう。</p>'}</div>`;
   }
 
@@ -275,15 +277,17 @@ const Notes = (() => {
     if (pr) pr.addEventListener('click', () => { root.querySelectorAll('.rk-old').forEach((d) => { d.open = true; }); window.print(); });
   }
 
-  // よく出る順の表示を、場所(URL)や今日のメニューから開く。quiz: 隠して思い出す(今日のメニューから)。
+  // 並べ方を指定して開く(場所(URL)や、今日のメニュー・成績から)。by: 'rank'(よく出る順)/ 'weak'(つまずいた順)/ なし。
+  // quiz: 隠して思い出す(今日のメニューから)。
   // 教材を見てから戻ったときは、見ていた段のまま。今日のメニューからは、まだ見直していない段から始める
-  const isRank = () => pointPart === 'rank';
-  function openRank(on, quiz) {
-    if (!on) { if (isRank()) pointPart = 'all'; return; }
-    if (quiz || !isRank()) { pointQuery = ''; Rank.reset(); }
+  const ORDERS = ['rank', 'weak'];
+  const orderBy = () => (ORDERS.includes(pointPart) ? pointPart : '');
+  function openBy(by, quiz) {
+    if (!ORDERS.includes(by)) { if (orderBy()) pointPart = 'all'; return; }
+    if (quiz || orderBy() !== by) { pointQuery = ''; Rank.reset(); }
     if (quiz) pointQuiz = true;
-    pointPart = 'rank';
+    pointPart = by;
   }
 
-  return { FORMULAS, formulasHtml, pointsHtml, bind, cut, pointId, sectionPoints, unitPoints, bindPoints, isRank, openRank };
+  return { FORMULAS, formulasHtml, pointsHtml, bind, cut, pointId, sectionPoints, unitPoints, bindPoints, orderBy, openBy };
 })();

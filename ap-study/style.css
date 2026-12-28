@@ -535,6 +535,15 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 }
 .read-box .btn-mini { margin-left: auto; background: var(--surface); }
 .read-box .btn-mini:hover { background: var(--accent); }
+.read-box.is-plan > span:first-child { flex: 1 1 260px; }
+.read-box .rb-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.read-box .rb-btns .btn-mini { margin-left: 0; }
+/* 一部の節だけを読むとき: 読んだあとに答えられるようにする問題を、節のはじめに見せる */
+.sec-aim { margin: 0 0 18px; padding: 11px 16px; border-left: 3px solid var(--gold); border-radius: 0 10px 10px 0; background: var(--gold-soft); }
+.lesson-section .sec-aim p { margin: 0 0 4px; font-size: calc(13px * var(--fs)); font-weight: 700; line-height: 1.6; color: var(--gold); }
+.sec-aim ul { margin: 0; padding-left: 1.2em; }
+.sec-aim li { font-size: calc(15px * var(--fs)); line-height: 1.75; }
+.sec-aim li + li { margin-top: 6px; }
 .read-tag { display: inline-block; font-size: calc(11.5px * var(--fs)); font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 8px; margin-left: 4px; }
 /* 前後のユニットへ */
 .lesson-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 22px; }
@@ -2562,6 +2571,7 @@ button.pf-chip:hover { border-color: var(--accent); }
 .case-group-head .cg-count.ok { color: var(--ok); }
 .case-group .pick-list { padding: 2px 0 16px; }
 .case-others { border-top: 1px solid var(--line); padding-top: 14px; }
+.pq-others { margin-top: 14px; }
 .case-others > summary { font-weight: 700; font-size: calc(14.5px * var(--fs)); cursor: pointer; color: var(--accent); margin: 0 2px 6px; }
 .case-others[open] > summary { margin-bottom: 14px; }
 @media (max-width: 560px) {
@@ -2572,13 +2582,20 @@ button.pf-chip:hover { border-color: var(--accent); }
   .pm-form select { flex: 1 1 100%; }
 }
 
-/* 成績: 間違えたままの問題が多いユニット */
+/* 読み直すとよい論点(成績の「復習」・模試の結果) */
 .weak-units { margin-top: 14px; }
-.wu-title { font-size: calc(13.5px * var(--fs)); font-weight: 900; color: var(--ink-2); margin-bottom: 6px; }
 .wu-row { display: flex; align-items: center; gap: 8px; padding: 8px 2px; border-top: 1px solid var(--line); }
 .wu-name { flex: 1; min-width: 0; font-size: calc(14px * var(--fs)); font-weight: 700; line-height: 1.5; }
 .wu-name small { display: block; font-size: calc(12px * var(--fs)); font-weight: 500; color: var(--ink-3); }
 .wu-row .btn-mini { margin-left: 0; flex: none; }
+.wu-row .btn-mini small { margin-left: 6px; font-size: calc(11.5px * var(--fs)); font-weight: 500; }
+@media (max-width: 560px) { /* 論点の名前を広く取るため、「読む」の下に時間を書く */
+  .wu-row [data-st-read] { border-radius: 12px; padding: 5px 10px; line-height: 1.4; }
+  .wu-row [data-st-read] small { display: block; margin-left: 0; }
+}
+.result-done { margin: 0 0 20px; padding: 10px 14px; border-radius: 10px; background: var(--ok-soft); color: var(--ok); font-size: calc(14.5px * var(--fs)); font-weight: 700; line-height: 1.7; }
+.weak-units .wu-name small { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin-top: 3px; }
+.wu-more summary { cursor: pointer; padding: 10px 2px; border-top: 1px solid var(--line); font-size: calc(13.5px * var(--fs)); font-weight: 700; color: var(--accent); }
 
 /* ===== スマホ: タブを画面の下に固定(親指で届く位置に) ===== */
 .tab-ic { display: none; }
@@ -2603,6 +2620,14 @@ button.pf-chip:hover { border-color: var(--accent); }
   .pk-go { bottom: calc(66px + env(safe-area-inset-bottom)); box-shadow: 0 10px 0 var(--bg); } /* 下のタブとの間に、後ろの文字を見せない */
   .crumb-here { display: none; } /* 狭い画面では、すぐ下に同じ題名が出る */
 }
+
+/* 新しい版に更新したことの知らせ(数秒で消える) */
+.fresh-note {
+  position: fixed; left: 50%; bottom: 24px; z-index: 25; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px);
+  padding: 10px 18px; border-radius: 999px; background: var(--ink); color: var(--bg); box-shadow: var(--shadow-raised);
+  font-size: calc(14px * var(--fs)); font-weight: 700; line-height: 1.5; pointer-events: none;
+}
+@media (max-width: 560px) { .fresh-note { bottom: calc(78px + env(safe-area-inset-bottom)); } }
 
 /* 学習計画: カレンダーに登録 */
 .plan-cal { margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--line); }
@@ -2633,12 +2658,16 @@ button.pf-chip:hover { border-color: var(--accent); }
 }
 .pace-mark.at-end i { left: auto; right: -1px; transform: none; }
 .pace-mark.at-start i { left: -1px; transform: none; }
+.pace-now { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin: -6px 0 12px; font-size: calc(13.5px * var(--fs)); color: var(--ink-2); }
+.pace-now b { font-size: calc(16px * var(--fs)); color: var(--ink); }
+.pace-now + .pace-note { margin: -4px 0 12px; }
 .pace-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .pace-item { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; }
-.pi-label { font-size: calc(12.5px * var(--fs)); font-weight: 700; color: var(--ink-2); }
+.pi-label { font-size: calc(12.5px * var(--fs)); font-weight: 700; color: var(--ink-2); word-break: keep-all; }
 .pi-val { font-size: calc(17.5px * var(--fs)); font-weight: 900; font-family: var(--font-display); line-height: 1.5; margin-top: 2px; }
 .pi-val small { font-size: calc(12.5px * var(--fs)); font-weight: 700; color: var(--ink-3); }
-.pi-sub { font-size: calc(12.5px * var(--fs)); color: var(--ink-2); line-height: 1.6; margin-top: 2px; }
+.pi-sub { display: block; font-size: calc(12.5px * var(--fs)); font-family: var(--font-body); font-weight: 500; color: var(--ink-2); line-height: 1.6; margin-top: 2px; }
+.pace-item.is-late .pi-val { color: var(--gold); }
 .pace-note { font-size: calc(13.5px * var(--fs)); color: var(--ink-2); line-height: 1.8; margin-top: 10px; }
 .pace-note b { color: var(--ink); }
 .pace-plan { margin-top: 8px; }
@@ -2650,9 +2679,14 @@ button.pf-chip:hover { border-color: var(--accent); }
 .pace-steps li.is-now { border-color: var(--accent); background: var(--accent-soft); }
 .pace-steps li.is-done { opacity: .6; }
 @media (max-width: 560px) {
-  .pace-grid { grid-template-columns: 1fr; }
-  .pace-item { display: grid; grid-template-columns: 7.5em 1fr; align-items: baseline; column-gap: 10px; }
-  .pace-item .pi-sub { grid-column: 2; margin-top: 0; }
+  .pace-bar { margin-top: calc(35px * var(--fs)); }
+  .pace-grid { grid-template-columns: minmax(0, 1fr); }
+  .pace-item { display: grid; grid-template-columns: calc(101px * var(--fs)) minmax(0, 1fr); align-items: baseline; column-gap: 8px; padding: 8px 12px; }
+  .pace-item .pi-val { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 9px; margin-top: 0; }
+  .pace-item .pi-sub { margin-top: 0; }
+}
+@media (max-width: 360px) {
+  .pace-item { grid-template-columns: calc(84px * var(--fs)) minmax(0, 1fr); padding: 8px 10px; }
 }
 
 /* 今日のメニュー: 使える時間に収まらなかった課題(時間があれば) */

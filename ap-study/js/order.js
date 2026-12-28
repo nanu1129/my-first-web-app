@@ -31,12 +31,17 @@ const Order = (() => {
   const tagsOf = (sec) => (sec.seen ? sec.seen.split(' ') : []);
   // そのユニットの論点が出た問題の数
   const seenOf = (u) => new Set(u.sections.flatMap(tagsOf)).size;
-  // 過去問に出た節の一覧(学習の順): { unit, sec, i(節の番号), partId, trend, tags }
+  // すべての節(教材の並び順): { unit, sec, i(ユニットの中での番号), partId, trend, tags }
+  let secList = null;
+  function sections() {
+    if (!secList) secList = AP.lessons.flatMap((l) => l.units.flatMap((unit) => unit.sections.map((sec, i) => ({ unit, sec, i, partId: l.partId, trend: !!l.trend, tags: tagsOf(sec) }))));
+    return secList;
+  }
+  // 過去問に出た節の一覧(教材の並び順)
   let seenList = null, seenMap = null;
   function seenSections() {
     if (!seenList) {
-      seenList = AP.lessons.flatMap((l) => l.units.flatMap((unit) => unit.sections.map((sec, i) => ({ unit, sec, i, partId: l.partId, trend: !!l.trend, tags: tagsOf(sec) }))))
-        .filter((x) => x.tags.length);
+      seenList = sections().filter((x) => x.tags.length);
       seenMap = new Map(seenList.flatMap((x) => x.tags.map((t) => [t, x])));
     }
     return seenList;
@@ -54,17 +59,19 @@ const Order = (() => {
   const baseShare = (partId) => share(partId, (x) => !x.trend);
   const trendShare = (partId) => share(partId, (x) => x.trend && Store.isUnitCleared(x.unit.id));
 
-  // ---- 問題ごとの「本番での出やすさ」(data/weights.js。tests/weights.cjs が、教材の節との対応から前もって計算したもの) ----
-  // 問題の番号は、本番レベルの問題が「分野-通し番号」、一問一答が「chk-ユニット-番号」
-  function weight(qid, k) {
+  // ---- 問題ごとの「本番での出やすさ」と、論点を教えている節(data/weights.js。tests/weights.cjs が前もって計算したもの) ----
+  // 問題の番号は、本番レベルの問題が「分野-通し番号」、一問一答が「chk-ユニット-番号」。len: 1問あたりの文字数
+  function weight(qid, k, len = 1) {
     const cut = qid.lastIndexOf('-'), list = (AP.qWeight || {})[qid.startsWith('chk-') ? qid.slice(4, cut) : 'bank'];
-    const c = list && list[k][Number(qid.slice(cut + 1))];
-    return c ? parseInt(c, 36) : 0;
+    const at = Number(qid.slice(cut + 1)) * len;
+    return parseInt(list ? list[k].slice(at, at + len) : '', 36);
   }
   // その問題の論点が、直近8回に出た数
-  const askedOf = (qid) => weight(qid, 0);
+  const askedOf = (qid) => weight(qid, 0) || 0;
   // それを、同じ論点の問題の数で割った値。1問解くことが、本番の点にどれだけつながるかの目安
-  const valueOf = (qid) => weight(qid, 1) / 10;
+  const valueOf = (qid) => (weight(qid, 1) || 0) / 10;
+  // その問題の論点を教えている節。対応する節がなければ null
+  const sectionOfQ = (qid) => sections()[weight(qid, 2, 2)] || null;
 
   // 基礎の全ユニットを学習順に並べる
   function units() {
@@ -116,5 +123,5 @@ const Order = (() => {
     };
   }
 
-  return { MODES, EXAMS, mode, setMode, active, units, trendUnits, freshUnits, isTrend, tagsOf, seenOf, askedOf, valueOf, seenSections, sectionAt, baseShare, trendShare, unitsOfPart, parts, partIdOf, sectionOf, watched, setWatched, pastStatus, sameDay };
+  return { MODES, EXAMS, mode, setMode, active, units, trendUnits, freshUnits, isTrend, tagsOf, seenOf, askedOf, valueOf, sectionOfQ, sections, seenSections, sectionAt, baseShare, trendShare, unitsOfPart, parts, partIdOf, sectionOf, watched, setWatched, pastStatus, sameDay };
 })();

@@ -25,6 +25,7 @@ const App = (() => {
       if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
     });
     window.scrollTo(0, 0);
+    Fresh.arrive();
   }
 
   function goHome() {
@@ -45,7 +46,7 @@ const App = (() => {
   // 場所(URLの # のあと)から画面を開く。戻る・進む・再読み込みのときに Nav が呼ぶ。開けない場所ならホームを出す
   function open(place, data) {
     const [top, a, b] = place.split('/');
-    if (top === 'lesson' && Course.has(a)) { Course.openLesson(a); return; }
+    if (top === 'lesson' && Course.has(a)) { Course.openLesson(a, b); return; }
     if (top === 'practice') {
       navigate('practice');
       if (a === 'pick') Pick.render();
@@ -88,6 +89,7 @@ const App = (() => {
     AP.allQuestions = AP.questions.concat(checks);
     // 令和8年度から午前は「科目A」。出典の表記をそろえる
     AP.questions.forEach((q) => { if (q.source) q.source = q.source.replace(/^午前 /, '科目A '); });
+    Stumble.settle();
     Display.init();
     Phrase.start();
 
@@ -124,6 +126,7 @@ const App = (() => {
     }
 
     Nav.start(open);
+    Fresh.start();
   }
 
   // キーボード操作: 1〜4キーで選択肢を選ぶ / Enterキーで「次へ」「選択肢を見る」
@@ -149,7 +152,7 @@ const App = (() => {
     });
   }
 
-  // 同期でデータが更新されたとき、表示中の画面を描き直す
+  // 同期や別のタブで記録が変わったとき・日付が変わったとき、表示中の画面を描き直す
   function refresh() {
     if (currentView === 'home') Course.renderHome();
     else if (currentView === 'stats') { if (PastNote.isOpen()) PastNote.refresh(); else Stats.render(); }

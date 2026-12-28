@@ -137,23 +137,21 @@ const Stats = (() => {
     return div.innerHTML;
   }
 
-  // 間違えたままの問題を解き直す。unitId を渡すと、そのユニットの一問一答だけ
-  Quiz.register('wrong', (unitId, questions) => {
+  // 間違えたままの問題を、すべて解き直す
+  Quiz.register('wrong', (arg, questions) => {
     const wrong = new Set(Store.wrongIds());
-    const unit = unitId && AP.lessons.flatMap((l) => l.units).find((u) => u.id === unitId);
-    const pool = unit ? unit.checks : (AP.allQuestions || AP.questions);
     return {
-      title: unit ? `解き直し: ${unit.title}` : '復習: 間違えた問題',
-      questions: questions || Quiz.shuffle(pool.filter((q) => wrong.has(q.qid))),
-      resume: { kind: 'wrong', arg: unitId },
+      title: '復習: 間違えた問題',
+      questions: questions || Quiz.shuffle(AP.allQuestions.filter((q) => wrong.has(q.qid))),
+      resume: { kind: 'wrong' },
       mode: 'practice',
       passRate: 0.6,
       backLabel: '成績へ戻る',
       onBack: () => App.navigate('stats', 'review'),
       resultNote: (r) => (r.pass
         ? '正解できた問題は復習リストから消えました。'
-        : unit ? '教材の該当する節を読み直してから、もう一度解いてみましょう。' : 'まだ苦手が残っています。解説を読んでもう一周しましょう。'),
-      onFinish: (r) => Store.addHistory({ kind: '復習', label: unit ? `${unit.title} ${r.total}問` : `間違えた問題 ${r.total}問`, score: r.score, total: r.total, pass: r.pass }),
+        : 'まだ苦手が残っています。解説を読んでもう一周しましょう。'),
+      onFinish: (r) => Store.addHistory({ kind: '復習', label: `間違えた問題 ${r.total}問`, score: r.score, total: r.total, pass: r.pass }),
     };
   });
 
@@ -287,19 +285,19 @@ const Stats = (() => {
   // 復習: 期限の来た問題・間違えたままの問題・間違え方の傾向
   function review() {
     const wrongQs = wrongQuestions();
-    const wrongSet = new Set(wrongQs.map((q) => q.qid));
-    // 間違えたままの一問一答が多いユニット(教材に戻って見直す目安)
-    const weakUnits = AP.lessons.flatMap((l) => l.units)
-      .map((u) => ({ u, w: u.checks.filter((c) => wrongSet.has(c.qid)) }))
-      .filter((x) => x.w.length)
-      .sort((a, b) => b.w.length - a.w.length || b.w.length / b.u.checks.length - a.w.length / a.u.checks.length)
-      .slice(0, 5);
+    const weak = Stumble.list();
     const { due, left, limit } = Plan.compute().review;
     const reasons = reasonPanel();
     return [`
       ${due ? `<div class="panel is-wide st-due">
         <p><b>今日の復習</b>${left ? `今日の分は、あと <b class="st-num">${Math.min(due, left)}問</b> です。` : `今日の分は終わりました。続けるなら、次の <b class="st-num">${Math.min(due, limit)}問</b> を出します。`}本番によく出る論点と、忘れかけている問題から選びます。</p>
         <button class="btn btn-primary" id="due-start">${left ? '今日の復習を始める' : '続けて復習する'}</button>
+      </div>` : ''}
+      ${weak.length ? `<div class="panel is-wide" id="weak-panel">
+        <h3>読み直すとよい論点</h3>
+        <p class="panel-note">間違えた問題と、過去問ノートの間違いの印から選びました。<b>本番で点につながりやすい順</b>です。1つ数分で読めます。</p>
+        ${Stumble.rows(weak)}
+        <div class="btn-row"><button class="btn btn-ghost" id="weak-points">要点だけをまとめて見直す →</button></div>
       </div>` : ''}
       <div class="panel ${reasons ? '' : 'is-wide'}">
         <h3>間違えた問題の復習</h3>
@@ -308,26 +306,15 @@ const Stats = (() => {
           <div class="weak-callout" style="background:var(--accent-soft)">
             <span><span class="pill pill-accent">復習</span> 復習待ちの問題が <b style="color:var(--accent)">${wrongQs.length}問</b> あります。</span>
             <button class="btn btn-primary" id="review-start">復習を始める</button>
-          </div>
-          ${weakUnits.length ? `
-          <div class="weak-units">
-            <p class="wu-title">間違えたままの問題が多いユニット</p>
-            ${weakUnits.map(({ u, w }) => `
-              <div class="wu-row">
-                <span class="wu-name">${esc(u.title)}<small>一問一答 ${w.length} / ${u.checks.length}問</small></span>
-                <button class="btn-mini ghost" data-wu-lesson="${u.id}">教材</button>
-                <button class="btn-mini" data-wu-retry="${u.id}">解き直す</button>
-              </div>`).join('')}
-          </div>` : ''}` : '<p class="chart-empty">復習待ちの問題はありません。間違えた問題があるとここに表示されます。</p>'}
+          </div>` : '<p class="chart-empty">復習待ちの問題はありません。間違えた問題があるとここに表示されます。</p>'}
       </div>
       ${reasons}`, () => {
       const dueBtn = document.getElementById('due-start');
       if (dueBtn) dueBtn.addEventListener('click', () => Coach.startReview(() => App.navigate('stats', 'review')));
     const reviewBtn = document.getElementById('review-start');
     if (reviewBtn) reviewBtn.addEventListener('click', () => Quiz.open('wrong'));
-    // ユニットごとの見直し: 教材へ / そのユニットの間違えた問題だけを解き直す
-    $view().querySelectorAll('[data-wu-lesson]').forEach((b) => b.addEventListener('click', () => Course.openLesson(b.dataset.wuLesson)));
-    $view().querySelectorAll('[data-wu-retry]').forEach((b) => b.addEventListener('click', () => Quiz.open('wrong', b.dataset.wuRetry)));
+    const points = document.getElementById('weak-points');
+    if (points) points.addEventListener('click', () => { Cards.open('points', 'weak'); App.show('cards'); });
     }];
   }
   function reasonPanel() {
