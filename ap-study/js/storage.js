@@ -40,6 +40,7 @@ const Store = (() => {
     drills: {},     // 計算ドリルの種類 -> { r: 直近5問の結果('1' 正解 / '0' 不正解。右が新しい), n: 解いた数, at }
     mocks: {},      // 模擬試験の記録 終えた時刻(ms) -> { at, n, s, … }(中身は mocklog.js。削除は { at, deleted: true, mt })
     history: [],    // { kind, label, score, total, pass, at }
+    study: {},      // 学習時間(秒) deviceId -> { 'YYYY-MM-DD|種類': 秒, 'u:ユニット': 終えるまでの秒 }(数え方は study.js)
     counters: {},   // deviceId -> { answers: {partId:{c,t}}, reasons: {}, days: {'YYYY-MM-DD': n}, acts: {'YYYY-MM-DD|種類': n} }
     prefs: {},      // { recall, goal, examDate, planStart, ... }
     prefsAt: 0,     // prefs のいずれかを最後に変更した時刻
@@ -90,7 +91,7 @@ const Store = (() => {
     if (!d.deviceId) d.deviceId = newId();
     if (!d.counters[d.deviceId]) d.counters[d.deviceId] = { answers: {}, reasons: {}, days: {}, acts: {} };
     if (!d.counters[d.deviceId].acts) d.counters[d.deviceId].acts = {};
-    ['cardSrs', 'pastExams', 'pmExams', 'pastNotes', 'drills', 'mocks', 'prefsTs'].forEach((k) => { if (!d[k]) d[k] = {}; });
+    ['cardSrs', 'pastExams', 'pmExams', 'pastNotes', 'drills', 'mocks', 'study', 'prefsTs'].forEach((k) => { if (!d[k]) d[k] = {}; });
     return d;
   }
 
@@ -117,7 +118,8 @@ const Store = (() => {
     if (cache && (now === raw || now === null)) return cache;
     const next = parse(now);
     if (cache && !next) return cache;
-    if (cache) outside += 1;
+    // 学習時間だけの書き込みは数えない(もう一方の画面を、読んでいる間ずっと描き直さないように)
+    if (cache && !sameValue(Object.assign({}, cache, { study: 0 }), Object.assign({}, next, { study: 0 }))) outside += 1;
     cache = next || fill(defaults());
     raw = now;
     return cache;
@@ -277,6 +279,12 @@ const Store = (() => {
       out.counters[id] = bucket;
     });
 
+    // 学習時間: 端末ごとに大きい方(各端末は自分の分しか増やさない)
+    new Set([...Object.keys(a.study || {}), ...Object.keys(b.study || {})]).forEach((id) => {
+      const x = (a.study || {})[id] || {}, y = (b.study || {})[id] || {}, m = out.study[id] = {};
+      new Set([...Object.keys(x), ...Object.keys(y)]).forEach((k) => { m[k] = Math.max(x[k] || 0, y[k] || 0); });
+    });
+
     // 履歴: 時刻で重複排除して新しい順に50件
     const seen = new Set();
     out.history = [...(a.history || []), ...(b.history || [])]
@@ -315,6 +323,28 @@ const Store = (() => {
 
     // この版が知らない項目(新しい版で増えた項目)は、消さずにそのまま残す。両方にあればクラウド側(a)を採用する
     [a, b].forEach((s) => Object.keys(s).forEach((k) => { if (!(k in out) && s[k] !== undefined) out[k] = s[k]; }));
+    return out;
+  }
+
+  // 2つの記録の違いを、項目ごとの [道すじ, 新しい値] で返す(なくなった項目の値は undefined)。a に当てはめると b と同じになる。
+  // 同期で、記録全体ではなく、変わったところだけを送るために使う。端末IDは、端末ごとに違うので数えない
+  const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  function sameValue(x, y) { // キーの順番の違いは無視する
+    if (x === y) return true;
+    if (!x || !y || typeof x !== 'object' || typeof y !== 'object' || Array.isArray(x) !== Array.isArray(y)) return false;
+    const k = Object.keys(x);
+    return k.length === Object.keys(y).length && k.every((i) => i in y && sameValue(x[i], y[i]));
+  }
+  function diffStates(a, b) {
+    const out = [];
+    const walk = (x, y, at) => new Set([...Object.keys(x), ...Object.keys(y)]).forEach((k) => {
+      if (!at.length && k === 'deviceId') return;
+      const p = at.concat(k);
+      if (!(k in y)) out.push([p, undefined]);
+      else if (isMap(x[k]) && isMap(y[k])) walk(x[k], y[k], p);
+      else if (!(k in x) || !sameValue(x[k], y[k])) out.push([p, y[k]]);
+    });
+    walk(a, b, []);
     return out;
   }
 
@@ -372,6 +402,7 @@ const Store = (() => {
       save(true);
     },
     mergeStates,
+    diffStates,
     // 同じ端末の別のタブが書いた記録を取り込んだ回数。増えていたら、画面を描き直す(fresh.js)
     outside() { load(); return outside; },
     onChange(fn) { listeners.push(fn); },
@@ -660,9 +691,25 @@ const Store = (() => {
       days[today] = (days[today] || 0) + 1;
       save();
     },
+    // 学習時間(秒)を足す。画面の描き直しや同期のきっかけにはしない(次に何かを記録したときか、画面を離れるときに、一緒に送られる)
+    addStudy(map) {
+      const d = load(), m = d.study[d.deviceId] || (d.study[d.deviceId] = {});
+      Object.entries(map).forEach(([k, s]) => { const n = Math.round(s); if (n > 0) m[k] = (m[k] || 0) + n; });
+      save(true);
+    },
+    // 全端末の学習時間の合計(秒)
+    studyTimes() {
+      const out = {};
+      Object.values(load().study).forEach((m) => Object.entries(m).forEach(([k, s]) => { out[k] = (out[k] || 0) + s; }));
+      return out;
+    },
+    ymd,
+    dayOf: fromYmd, // その日の0時の時刻
     streakInfo() {
-      const days = sumBucket('days');
-      const today = ymd(Date.now());
+      const days = this.dayCounts(), today = ymd(Date.now());
+      // 教材を読んだだけの日も、10分以上なら学習した日に数える
+      Object.entries(this.studyTimes()).reduce((m, [k, s]) => { const [day, kind] = k.split('|'); if (kind) m.set(day, (m.get(day) || 0) + s); return m; }, new Map())
+        .forEach((s, day) => { if (s >= 600 && !days[day]) days[day] = 0.1; });
       const yesterday = ymd(Date.now() - DAY);
       let current = 0;
       let cursor = days[today] ? today : (days[yesterday] ? yesterday : null);
@@ -681,7 +728,7 @@ const Store = (() => {
       return {
         current,
         longest,
-        todayCount: days[today] || 0,
+        todayCount: Math.floor(days[today] || 0),
         goal: load().prefs.goal || 20,
         studiedToday: !!days[today],
       };
@@ -767,6 +814,11 @@ const Store = (() => {
       const v = load().prefs[key];
       return v === undefined ? def : v;
     },
+    // 科目Bの問題(午後演習・長文)で、できなかった設問。数日後の解き直しに使う(js/redo.js)。
+    // k: 設問の番号 → 0(×)か 0.5(△)。全部できたときも、空にして残す(ほかの端末の前の記録に負けないように)
+    missOf(id) { return this.pref(`miss:${id}`, null); },
+    setMiss(id, k, at) { this.setPref(`miss:${id}`, { at: at || Date.now(), k }); },
+    missIds() { return Object.keys(load().prefs).filter((x) => x.startsWith('miss:')).map((x) => x.slice(5)); },
     setPref(key, val) {
       const d = load();
       d.prefs[key] = val;

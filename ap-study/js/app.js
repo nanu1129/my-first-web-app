@@ -52,9 +52,9 @@ const App = (() => {
       if (a === 'pick') Pick.render();
       else if (a === 'drill') Drill.reopen(b);
       else if (a === 'trace') { if (!b || !Trace.reopen(b)) Trace.renderMenu(); }
-      else if (a === 'case' && AP.cases.some((c) => c.id === b)) Afternoon.start(b);
-      else if (a === 'case' || a === 'cases') Afternoon.renderMenu();
-      else if (a === 'paper' && !Paper.start(b)) Afternoon.renderMenu();
+      else if (a === 'case') { if (!b || !Afternoon.start(b)) Afternoon.renderMenu(); }
+      else if (a === 'cases') Afternoon.renderMenu();
+      else if (a === 'paper' && !Paper.start(b || '', false, true)) Afternoon.renderMenu();
       return;
     }
     if (top === 'cards') { Cards.open(a, b); show('cards'); return; }

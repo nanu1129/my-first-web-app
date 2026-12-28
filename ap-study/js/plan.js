@@ -63,12 +63,27 @@ const Plan = (() => {
   }
   function setBudget(kind, mins) { Store.setPref(kind === 'holiday' ? 'minsHoliday' : 'minsWeekday', Number(mins) || 0); }
   const isWeekend = (d) => d.getDay() === 0 || d.getDay() === 6;
+  // 今日だけの時間(休みの日や、忙しい日)。日付が変わると、いつもの設定に戻る
+  function todayOnly() {
+    const x = Store.pref('minsToday', null);
+    return x && x.d === fmt(new Date()) && x.v > 0 ? x.v : null;
+  }
+  function setTodayOnly(mins) { Store.setPref('minsToday', { d: fmt(new Date()), v: Number(mins) || 0 }); }
+  // その日に使える時間の設定(分)。未設定は null。usual: 今日だけの時間を見ない
+  function minsOn(d, usual) {
+    const only = usual ? null : todayOnly(), bud = budgets();
+    return only != null && fmt(d) === fmt(new Date()) ? only : isWeekend(d) ? bud.holiday : bud.weekday;
+  }
   const OVERHEAD = 25; // 復習と用語カードにかかる時間の目安(分)
   // 1日に使える時間を設定していないときに、計画で見込む時間(分)
   const ASSUME_WEEKDAY = 90, ASSUME_HOLIDAY = 180;
   // 1ユニットにかかる時間の見込み(分)。Udemyと一緒なら講義の時間。マナビットだけなら、
-  // 教材を読む時間(図解・例題・ハンズオンを試すので読了目安の1.5倍)+ 一問一答(1問1分)+ 解説の見直し5分
-  const siteTime = (u) => Math.round(u.minutes * 1.5 + u.checks.length + 5);
+  // 教材を読む時間(図解・例題・ハンズオンを試すので読了目安の1.5倍)+ 一問一答(1問1分)+ 解説の見直し5分。
+  // 3ユニット終えたら、実際にかかった時間から、本人の速さに合わせる(study.js)
+  const guess = (u) => u.minutes * 1.5 + u.checks.length + 5;
+  let mySpeed = { rate: 1, n: 0 };
+  const readSpeed = () => { mySpeed = Study.speed(guess); return mySpeed; };
+  const siteTime = (u) => Math.round(guess(u) * mySpeed.rate);
   const unitTime = (u) => (Order.active() ? AP.udemy.minsPerUnit : siteTime(u)); // 新しいテーマは講座にないので、いつも siteTime
   // 確認テストを1度受けて、解けなかった問題だけが残ったユニットの、残りの時間(その節を読む + 解き直す)。それまでは元の長さ(full)のまま。
   // 何ユニット進めるかは元の長さで決める(テストを受けた途端に、今日の数が増えないように)
@@ -81,15 +96,34 @@ const Plan = (() => {
     return Math.round(us.reduce((n, u) => n + unitTime(u), 0) / us.length);
   }
   // その日に教材に使える時間(分)。設定がなければ見込みの時間
-  function inputMinsOn(d) {
-    const bud = budgets();
-    const v = isWeekend(d) ? (bud.holiday || bud.weekday || ASSUME_HOLIDAY) : (bud.weekday || bud.holiday || ASSUME_WEEKDAY);
+  function inputMinsOn(d, usual) {
+    const bud = budgets(), v = minsOn(d, usual) || (isWeekend(d) ? bud.weekday || ASSUME_HOLIDAY : bud.holiday || ASSUME_WEEKDAY);
     return Math.max(0, v - OVERHEAD);
   }
+
+  // ---- 全部は間に合わないとき: 終えられる分だけを、点につながりやすい順に選ぶ ----
+  // 使える時間のうち、教材に充てる割合。演習期からは、3分の1ほどを、過去問・模試・ドリルに回す
+  const INPUT_SHARE = 0.85, LATE_SHARE = 0.65;
+  // 選び方の設定: 'freq' よく出る順 / 'order' 教材の順番のまま / なし(自動: 演習期に入っても終わりそうにないときだけ、よく出る順)
+  const pickMode = () => Store.pref('unitPick', null);
+  function setPickMode(m) { Store.setPref('unitPick', m); }
+  // from から to の前日までに、教材へ充てられる時間(分)
+  function inputMins(from, to, share) {
+    let n = 0;
+    for (let d = new Date(from); d < to; d = new Date(d.getTime() + DAY)) n += inputMinsOn(d) * share;
+    return n;
+  }
+  // 科目B対策の時期に、1日に解く本番の長さの問題の数。1問に45分(30分で解き、採点して見直す)と、午後演習・解き直し・復習に1時間ほど。
+  // 時間の取れる日は2〜3問
+  const bigPerDay = (mins) => Math.max(1, Math.min(3, Math.floor((mins - 60) / 50)));
+  // 残りのユニットを、時間のわりに出題の多い順に並べる。途中のユニットがあれば、先に終える
+  const gain = (u) => Order.seenOf(u) / siteTime(u);
+  const byYield = (left, begun) => left.slice().sort((a, b) => (begun ? begun(b) - begun(a) : 0) || gain(b) - gain(a));
 
   // 今日から計画を立て直す: 残りのユニット数と1日に使える時間から、教材(基礎固め)・演習・仕上げの期間を決める。
   // 教材は長くても残りの期間の55%まで(演習と仕上げの時間を残す)。仕上げは残りの4割(1週間以上)
   function replan() {
+    readSpeed();
     const today = midnight(new Date());
     const exam = parse(examDate());
     const days = Math.round((exam - today) / DAY);
@@ -100,7 +134,7 @@ const Plan = (() => {
     if (left.length) {
       let need = left.reduce((n, u) => n + unitTime(u), 0);
       // 使える時間の85%を教材に充てる見込み(体調や予定で進めない日の余裕を残す)
-      for (let d = new Date(today); need > 0 && input < days; d = new Date(d.getTime() + DAY)) { need -= inputMinsOn(d) * 0.85; input += 1; }
+      for (let d = new Date(today); need > 0 && input < days; d = new Date(d.getTime() + DAY)) { need -= inputMinsOn(d) * INPUT_SHARE; input += 1; }
       input = Math.max(Math.min(5, Math.round(days * 0.3)), Math.min(input, Math.round(days * 0.55)));
     }
     const rest = days - input;
@@ -111,8 +145,7 @@ const Plan = (() => {
   }
   // 1回の復習で出す問題数。使える時間が短い日は、復習だけで終わらないように減らす(出やすい論点と、忘れかけている問題から出る)
   function reviewLimit(phaseIdx) {
-    const bud = budgets(), max = REVIEW_LIMITS[phaseIdx];
-    const b = isWeekend(new Date()) ? bud.holiday : bud.weekday;
+    const max = REVIEW_LIMITS[phaseIdx], b = minsOn(new Date());
     // 使える時間を設定しているときは、その4分の1(仕上げ期は3分の1)ほどを復習に。少なくとも10問
     return b == null ? max : Math.min(max, Math.max(10, Math.floor((b * (phaseIdx === 2 ? 1 / 3 : 1 / 4)) / REVIEW_MIN)));
   }
@@ -134,8 +167,13 @@ const Plan = (() => {
     const other = holiday ? bud.weekday : bud.holiday;
     return mine == null || mine >= LONG || (other != null && other < LONG && mine >= other);
   }
+  const longOn = (d, usual) => {
+    const only = usual ? null : todayOnly();
+    return only != null && fmt(d) === fmt(new Date()) ? only >= LONG : longOk(budgets(), isWeekend(d));
+  };
 
   function compute() {
+    readSpeed();
     const today = midnight(new Date());
     const todayStr = fmt(today);
     const exam = parse(examDate());
@@ -159,7 +197,7 @@ const Plan = (() => {
     const udemy = Order.active();
     const unitsTotal = units.length;
     const unitsDone = units.filter((u) => Store.isUnitCleared(u.id)).length;
-    const nextUnit = units.find((u) => !Store.isUnitCleared(u.id)) || null;
+    let nextUnit = units.find((u) => !Store.isUnitCleared(u.id)) || null;
     const clearedToday = (u) => {
       const st = Store.unitState(u.id);
       return !!(st && st.cleared && fmt(new Date(st.clearedAt || st.at || 0)) === todayStr);
@@ -178,9 +216,7 @@ const Plan = (() => {
     const pmRecs = Store.pmExams();
     const pmLast = pmRecs.length ? Math.max(...pmRecs.map((r) => r.at)) : 0;
     const pmToday = pmRecs.filter((r) => fmt(new Date(r.at)) === todayStr).length;
-    const pmNextQ = pmNext();
     // 科目Bの長文(このサイトの、本番サイズの問題): 次の1問と、最後に解いた日
-    const paperNext = papersLeft()[0] || null;
     const paperLast = Math.max(0, ...(AP.papers || []).map((x) => (Store.caseState(x.id) || {}).at || 0));
     const dueCount = Store.srsDue(reviewPool().map((q) => q.qid)).length;
     const acts = Store.actsToday();
@@ -213,6 +249,11 @@ const Plan = (() => {
       : (unitsPerDay > 0.5
         ? `1日 ${Math.ceil(unitsPerDay)} ユニット`
         : `${Math.floor(1 / unitsPerDay)}日に 1 ユニット`);
+    // 今日使える時間と、長い課題(過去問・模試)に取り組める日かどうか
+    const bud = budgets();
+    const holiday = isWeekend(today);
+    const budget = minsOn(today), longDay = longOn(today);
+    const longLimited = !(longOk(bud, false) && longOk(bud, true)); // 長い課題を入れられる日が限られている
     // 新しいテーマ(直近の試験に出て、基礎の教材にない論点): 基礎を一周したら、遅くとも演習期から始め、
     // 演習期のうちに終える(仕上げの時期まで残っていたら、試験の3日前まで)
     const trends = Order.trendUnits();
@@ -224,6 +265,51 @@ const Plan = (() => {
       now: stage === 'A' && (phaseIdx >= 1 || unitsRemaining === 0),
       days: Math.max(1, Math.round((trendEnd - today) / DAY)),
     };
+    // 使える時間(設定がなければ、見込みの時間)。基礎固めの残りの日数では一周できないとき(over)と、演習期からは、これを超える量は求めない
+    const haveW = bud.weekday || bud.holiday || ASSUME_WEEKDAY, haveH = bud.holiday || bud.weekday || ASSUME_HOLIDAY;
+    const haveMins = Math.round((5 * haveW + 2 * haveH) / 7);
+    const over = stage === 'A' && phaseIdx === 0 && unitsRemaining > 0 && unitsPerDay * unitMinutes() + OVERHEAD > haveMins * 1.3;
+    // 残りの教材(基礎 + 新しいテーマ)が、試験の2日前までに終わりそうにないとき: 終えられる分だけを選んで、そこから進める。
+    // 基礎固めの間は、追いつけるかもしれないので、選ぶまでは順番どおりに進める(全部は終わらない見込みのときに、すすめるだけ)
+    const leftBase = units.filter((u) => !Store.isUnitCleared(u.id)), leftAll = leftBase.concat(trendLeft);
+    const inputTo = new Date(exam.getTime() - DAY); // 試験の前日と当日は、新しい範囲に手を付けない
+    const past = udemy ? Order.pastStatus() : null;
+    // 1日ずつ、何ユニット進めるかを決めていく(今日の課題の数も、これと同じ)。[[日, その日のユニット], …] を返す。
+    // 演習期からは、過去問や模試を解く日には、その残りの時間に入る分だけにする。今日の分からは、もう終えた数(did)を引く。
+    // その日の数は、元の長さで決める(テストを途中まで解いた途端や、1つ終えるたびに、数が変わらないように)
+    const spread = (list, did, time, share, usual) => {
+      const out = [];
+      let pasts = past ? past.total - past.done : 0, long = midnight(new Date(Math.max(lastMock ? lastMock.at : 0, past ? past.last : 0))).getTime(), i = 0;
+      for (let d = new Date(today); d < inputTo && i < list.length; d = new Date(d.getTime() + DAY)) {
+        const now = d.getTime() === today.getTime(), final = d >= bEnd, free = inputMinsOn(d, usual), len = Math.max(1, time((now && did[0]) || list[i]));
+        const gap = pasts > 0 && longLimited ? 1 : pasts > 0 || final ? 3 : 7; // 長い課題の間隔(日)
+        const isLong = d >= aEnd && longOn(d, usual) && (long === d.getTime() || (d.getTime() - long) / DAY >= gap);
+        const room = isLong ? free - (past && (pasts > 0 || past.today) ? 180 : final ? 150 : 90) : free * (d < aEnd ? share : LATE_SHARE);
+        const n = Math.max(0, Math.max(isLong ? 0 : 1, Math.floor(room / len)) - (now ? did.length : 0));
+        if (isLong && !(now && past && past.today)) pasts -= 1; // (今日もう解いた分は、残りの回数から引いてある)
+        if (isLong) long = d.getTime();
+        out.push([d, list.slice(i, i + n)]);
+        i += n;
+      }
+      return out;
+    };
+    const listOf = (days) => days.flatMap((x) => x[1]);
+    const doneAll = doneUnits.concat(doneTrends);
+    const begun = (u) => (Stumble.unit(u).rest || Store.readPos(u.id) !== null ? 1 : 0);
+    const sorted = stage === 'A' && daysLeft > 1 ? byYield(leftAll, begun) : [], days = spread(sorted, doneAll, siteTime, INPUT_SHARE);
+    // 終わりそうかどうかは、今日はじめる前の残りと、いつもの時間で決める(1つ終えたり、今日だけ時間を変えたりした途端に、進め方が切り替わらないように)
+    const morning = sorted.length ? byYield(leftAll.concat(doneAll)) : [];
+    const tooMuch = listOf(spread(morning, [], siteTime, INPUT_SHARE, true)).length < morning.length;
+    const mode = pickMode();
+    let late = null;
+    if (sorted.length && (mode === 'freq' || (!mode && phaseIdx >= 1 && tooMuch))) {
+      const picks = listOf(days), seen = (list) => list.reduce((n, u) => n + Order.seenOf(u), 0);
+      if (!picks.length) picks.push(sorted[0]);
+      late = { picks, days, left: sorted.length, share: Math.round((seen(picks) / Math.max(1, seen(sorted))) * 100) };
+      nextUnit = picks[0];
+    }
+    // 順番どおりに進めるとき、期間のうちに終わらない分の進み方(週ごとの予定と、終わる日の見込みに使う)
+    const baseDays = stage === 'A' && !late && (over || phaseIdx >= 1) ? spread(leftBase, doneUnits, unitTime, 1) : [];
     // まだ試験に出ていない新しい論点: 出たことのある論点をすべて終えたら、「時間があれば」にすすめる
     const freshLeft = Order.freshUnits().filter((u) => !Store.isUnitCleared(u.id));
     // 今日の復習: 上限(limit)から、今日すでに復習した問題数を引いた残り(left)が「今日の分」。終えたら、期限の来た問題が残っていても完了にする
@@ -252,18 +338,23 @@ const Plan = (() => {
       }
     }
 
-    // 今日使える時間と、長い課題(過去問・模試)に取り組める日かどうか
-    const bud = budgets();
-    const holiday = isWeekend(today);
-    const budget = holiday ? bud.holiday : bud.weekday;
-    const longDay = longOk(bud, holiday);
-    const longLimited = !(longOk(bud, false) && longOk(bud, true)); // 長い課題を入れられる日が限られている
-
     // ---- 今日のメニュー(上から順に取り組む) ----
     // mins: これからかかる時間 / spent: 今日その課題に使った時間(分)。使った時間も数えないと、終えるたびに別の課題が繰り上がって、いつまでも終わらない
     const timeOf = (list, one) => list.reduce((n, u) => n + one(u), 0);
     const tasks = [];
     const add = (t) => tasks.push(Object.assign({ done: false }, t));
+    // 科目Bの解き直し: できなかった設問だけを、3日たったら1日1題。科目Bの直前は、新しい問題よりこちらを優先して、1日3題まで
+    const lastDays = stage === 'B' && daysLeft <= 3;
+    const redoTask = () => {
+      const due = Redo.due(), did = acts.redo || 0, n = Math.min(lastDays ? 3 : 1, due.length + did) - did, next = due[0];
+      if (n > 0) {
+        add({
+          act: 'redo', id: next.key, label: n > 1 ? `科目Bの解き直し ${n}題` : `科目Bの解き直し: ${next.src.title}`,
+          sub: `${n > 1 ? `次は「${next.src.title}」。` : ''}前にできなかった${next.n}問だけを、もう一度解く`,
+          mins: due.slice(0, n).reduce((m, x) => m + x.mins, 0), spent: did * 10,
+        });
+      } else if (did) add({ act: 'redo', id: next ? next.key : null, label: '科目Bの解き直し', sub: `今日 ${did}題 解き直しました${due.length ? `(残り${due.length}題)` : ''}`, done: true, spent: did * 10 });
+    };
     if (dueCount > 0 || reviewed) {
       const n = Math.min(dueCount, review.left), spent = Math.round(reviewed * REVIEW_MIN);
       add(n > 0
@@ -274,22 +365,36 @@ const Plan = (() => {
         }
         : { act: 'review', label: '今日の復習', sub: `今日 ${reviewed}問 復習しました${dueCount ? '。押すと、続けて復習できます' : ''}`, done: true, spent });
     }
-    if (stage === 'A' && !unitsRemaining && unitsClearedToday) {
+    if (stage === 'B') redoTask();
+    if (late) {
+      // よく出る順に進めるとき: 基礎と新しいテーマを分けずに、選んだ順に出す
+      const did = doneAll, full = siteTime(nextUnit), rest = restTime(nextUnit, full), spent = timeOf(did, siteTime);
+      const n = Math.max(1, did.length + (days.length ? days[0][1].length : 0)); // 今日の数。少なくとも1つ
+      const test = Stumble.unit(nextUnit);
+      add(did.length >= n
+        ? { act: 'unit', id: nextUnit.id, done: true, label: `よく出る順に ${n}ユニット 進める`, sub: `今日 ${did.length}ユニット 完了`, spent }
+        : {
+          act: 'unit', id: nextUnit.id, label: `よく出る順に ${n - did.length}ユニット 進める`,
+          sub: `${rest < full || Store.readPos(nextUnit.id) !== null ? '続き' : '次'}: ${nextUnit.title}${test.rest ? `(残り${test.left.length}問)` : ''}。直近8回の試験で${Order.seenOf(nextUnit)}問 出た論点`,
+          mins: rest + full * (n - did.length - 1), spent: spent + full - rest,
+        });
+    }
+    if (!late && stage === 'A' && !unitsRemaining && unitsClearedToday) {
       add({ act: 'unit', id: doneUnits[doneUnits.length - 1].id, done: true, label: '教材を進める', sub: `今日 ${unitsClearedToday}ユニット 完了。基礎の教材を、すべて終えました`, spent: timeOf(doneUnits, unitTime) });
     }
-    if (stage === 'A' && unitsRemaining > 0) {
+    if (!late && stage === 'A' && unitsRemaining > 0) {
       // 今日の数は、今日はじめる前の残りと、今日最初のユニットの長さで決める(1つ終えるたびに、数が変わらないように)
       const before = unitsRemaining + unitsClearedToday;
-      const needPerDay = before / (phaseIdx === 0 ? inputDaysLeft : 7); // 基礎固めを過ぎていたら、1週間で終える
+      const needPerDay = before / (phaseIdx === 0 ? inputDaysLeft : Math.max(1, Math.min(7, daysLeft - 1))); // 基礎固めを過ぎていたら、1週間で終える
       const unitMins = unitTime(doneUnits[0] || nextUnit);
       let n = Math.max(1, Math.ceil(needPerDay));
       if (budget != null) {
         // 使える時間を設定しているとき: 1週間に必要な数を、平日と土日の時間の比で割りふる(その日に収まる数まで)
-        const wB = Math.max(0, (bud.weekday || bud.holiday) - OVERHEAD), hB = Math.max(0, (bud.holiday || bud.weekday) - OVERHEAD);
+        const wB = Math.max(0, haveW - OVERHEAD), hB = Math.max(0, haveH - OVERHEAD);
         const weekB = 5 * wB + 2 * hB, dayB = Math.max(0, budget - OVERHEAD);
         const share = weekB > 0 ? Math.ceil((needPerDay * 7 * dayB) / weekB) : 1;
         n = Math.max(1, Math.min(share, Math.max(1, Math.floor(dayB / unitMins))));
-      }
+      } else if (over || phaseIdx >= 1) n = Math.min(n, Math.max(1, Math.floor(inputMinsOn(today) / unitMins)));
       n = Math.min(n, before);
       const done = unitsClearedToday >= n;
       const full = unitTime(nextUnit), rest = restTime(nextUnit, full);
@@ -308,12 +413,12 @@ const Plan = (() => {
         }
         : {
           act: 'unit', id: nextUnit.id, done,
-          label: phaseIdx === 0 ? `教材を ${n}ユニット 進める` : '残りの教材を進める',
+          label: `${phaseIdx === 0 ? '' : '残りの'}教材を ${n}ユニット 進める`,
           sub: done ? `今日 ${unitsClearedToday}ユニット 完了` : `${next}${progress}`,
           mins: leftMins, spent,
         });
     }
-    if (trend.now && (trend.left || trend.today)) {
+    if (!late && trend.now && (trend.left || trend.today)) {
       const full = trend.next ? siteTime(trend.next) : 0, rest = trend.next ? restTime(trend.next, full) : 0;
       const spent = timeOf(doneTrends, siteTime) + full - rest, left = rest < full ? `(残り${Stumble.unit(trend.next).left.length}問)` : '';
       // 期間内に終わる数。使える時間を設定しているときは、その半分までに収める(今日の数は、今日最初のユニットの長さで決める)
@@ -373,7 +478,6 @@ const Plan = (() => {
         });
     }
     // Udemy講座の過去問解説(§14〜23): 演習期からは、本物の過去問を解いてから解説動画で見直す(3日に1回)
-    const past = udemy ? Order.pastStatus() : null;
     // 時間の取れる日が限られている設定(平日は短い、など)では、3日おきではなく、取れる日ごとに1回
     if (past && stage === 'A' && phaseIdx >= 1 && (past.today || (past.next && longDay && (longLimited || !past.recent)))) {
       add(past.today
@@ -400,30 +504,33 @@ const Plan = (() => {
     const lastB = Store.pref('pmMock', null); // 最後に解いた「科目Bの模試」 { at, score, total }
     const mockBToday = !!lastB && fmt(new Date(lastB.at)) === todayStr, mockBDone = !!lastB && lastB.at > exam.getTime();
     const mockB = stage === 'B' && !acts.paper && !pmToday ? mockBTask(daysLeft, longDay, mockBDone) : null;
+    // 今日解く数。科目B期は、時間の取れる日(土日など)に2〜3問。直前の3日間は、解き直しを優先して1問
+    const big = stage === 'B' && !lastDays ? bigPerDay(budget != null ? budget : holiday ? haveH : haveW) : 1, bigDid = (acts.paper || 0) + pmToday;
     if (stage === 'B' || (stage === 'A' && phaseIdx >= 1)) {
-      const often = stage === 'B' ? '' : '週に1問。';
       if (!pmChosen().length) {
         add({ act: 'pmfields', label: '科目Bで解く分野を決める', sub: '問1(情報セキュリティ)は必須。残り10分野から得意な4分野を選ぶ', mins: 5 });
-      } else if (acts.paper || pmToday) {
-        if (mockBToday) add({ act: 'mockb', label: '科目Bの模試', sub: `今日 ${lastB.score}点(${lastB.total}点満点)。×と△のところは、答えの根拠を本文で確かめる`, done: true, spent: 180 });
-        else if (acts.paper) add({ act: 'paper', label: '科目Bの長文', sub: `今日 ${acts.paper}問 解きました`, done: true, spent: acts.paper * 45 });
+      } else if (mockBToday) {
+        add({ act: 'mockb', label: '科目Bの模試', sub: `今日 ${lastB.score}点(${lastB.total}点満点)。×と△のところは、答えの根拠を本文で確かめる`, done: true, spent: 180 });
         if (pmToday) add({ act: 'pmpast', label: '午後の過去問', sub: `今日 ${pmToday}問 解きました`, done: true, spent: pmToday * 40 });
       } else if (mockB) {
         add(mockB);
-      } else if (stage === 'B' || Date.now() - Math.max(pmLast, paperLast) >= 7 * DAY) {
-        if (paperNext) {
-          const f = (AP.pmFields || []).find((x) => x.id === paperNext.fieldId);
-          add({ act: 'paper', id: paperNext.id, label: `科目Bの長文: ${paperNext.title}`, sub: `${often}問${f.no}(${f.name})を30分で解き、答えの根拠を本文で確かめる`, mins: 45 });
-        } else if (pmNextQ) {
+      } else if (stage === 'B' || bigDid || Date.now() - Math.max(pmLast, paperLast) >= 7 * DAY) {
+        const next = bigNext(big - bigDid), n = next.length, q = next[0];
+        const names = { paper: '科目Bの長文', pmpast: '午後の過去問' };
+        const kinds = n ? [...new Set(next.map((x) => x.act))] : ['paper', 'pmpast'].filter((k) => (k === 'paper' ? acts.paper : pmToday));
+        const name = kinds.length > 1 ? '科目Bの問題' : names[kinds[0]], spent = (acts.paper || 0) * 45 + pmToday * 40;
+        if (n) {
           add({
-            act: 'pmpast', id: pmNextQ.key,
-            label: `午後の過去問: ${pmNextQ.exam.name} 問${pmNextQ.field.no}(${pmNextQ.field.name})`,
-            sub: `${often}30分で解き、IPAの解答例で自己採点して記録する`,
-            mins: 40,
+            act: q.act, id: q.id, label: n > 1 ? `${name} ${n}問` : `${name}: ${q.title}`,
+            sub: `${stage === 'B' ? '' : '週に1問。'}${bigDid ? `今日 ${bigDid}問 解きました。` : ''}${n > 1 ? `次は「${q.title}」。1問${q.how}` : `${q.lead}${q.how}`}`,
+            mins: next.reduce((m, x) => m + x.mins, 0), spent,
           });
+        } else if (bigDid) {
+          add({ act: kinds[0], label: name, sub: `今日 ${bigDid}問 解きました${kinds.length > 1 ? `(長文 ${acts.paper}問・過去問 ${pmToday}問)` : ''}`, done: true, spent });
         }
       }
     }
+    if (stage === 'A') redoTask();
     if ((stage === 'B' && !mockB && !mockBToday) || (stage === 'A' && phaseIdx === 2)) {
       if (acts.case) add({ act: 'case', id: caseToday ? caseToday.id : null, label: '午後演習', sub: `今日 ${acts.case}題 解きました${caseToday ? `。次は「${caseToday.title}」` : ''}`, done: true, spent: acts.case * 30 });
       else if (caseToday) add({ act: 'case', id: caseToday.id, label: `午後演習: ${caseToday.title}`, sub: '長文から根拠を拾い、記述は字数内でまとめる', mins: 30 });
@@ -461,8 +568,8 @@ const Plan = (() => {
       const always = new Set(['apply', 'guide', 'review', 'cards', 'pmfields']);
       // 中心になる課題: 教材 → 過去問・模試 → 週1回の科目Bの問題 → 演習・ドリル の順で、今日あるものを1つ
       const mainOrder = stage === 'B'
-        ? ['mockb', 'paper', 'pmpast', 'case', 'udemy', 'trace']
-        : ['unit', 'udemy', 'mock', 'paper', 'pmpast', 'trend', 'part', 'weak', 'drill', 'case'];
+        ? [...(lastDays ? ['redo'] : []), 'mockb', 'paper', 'pmpast', 'case', 'udemy', 'trace']
+        : [...(late ? ['udemy', 'mock'] : []), 'unit', 'udemy', 'mock', 'paper', 'pmpast', 'trend', 'part', 'weak', 'drill', 'case'];
       const main = mainOrder.map((a) => tasks.find((t) => t.act === a)).find(Boolean) || null;
       // その課題の分の時間 = 今日もう使った時間 + これからかかる時間。終えた課題も数える(空いた分に、次の課題を足さない)
       const cost = (t) => (t.done ? (t.spent == null ? t.mins || 0 : t.spent) : (t.spent || 0) + (t.mins || 0));
@@ -487,11 +594,8 @@ const Plan = (() => {
       const nowSec = secOf(nextUnit);
       // 基礎固めの終わりまでに教材を一周するためのペース(過ぎていたら、1週間で)
       const daysToInputEnd = Math.max(1, Math.round((aEnd - today) / DAY));
-      const perDay = unitsRemaining / (phaseIdx === 0 ? daysToInputEnd : 7);
-      // 今週(日曜まで)の目標: これからのペースで、今日を含めて日曜までに進める数
+      const perDay = unitsRemaining / (phaseIdx === 0 ? daysToInputEnd : Math.max(1, Math.min(7, daysLeft - 1)));
       const sunday = new Date(today.getTime() + ((7 - today.getDay()) % 7) * DAY);
-      const daysInWeek = Math.round((sunday - today) / DAY) + 1;
-      const weekNeed = stage === 'A' && phaseIdx === 0 ? Math.min(unitsRemaining, Math.ceil(perDay * Math.min(daysInWeek, daysToInputEnd))) : 0;
       const minsPerUnit = unitMinutes();
       // 最近2週間のペースのまま進めたときに、教材が一周する日
       const since = today.getTime() - 14 * DAY;
@@ -509,10 +613,16 @@ const Plan = (() => {
       // 残りの過去問を、試験の3日前までに終えるための間隔(日)
       const pastEvery = pastLeft > 0 && stage === 'A' ? Math.max(1, Math.floor(Math.max(1, daysToExam - 3) / pastLeft)) : null;
       // 1日の学習時間の目安(分): 教材 + 過去問(解く150分 + 見直し60分)+ 復習・用語カード
-      const inputMins = Math.round(perDay * minsPerUnit);
+      const inputDay = Math.round(perDay * minsPerUnit);
       const pastMins = phaseIdx >= 1 && pastLeft ? Math.round((pastLeft * 210) / daysToExam) : 0;
       const trendMins = trend.now ? Math.round(trendLeft.reduce((n, u) => n + siteTime(u), 0) / trend.days) : 0;
-      const dailyMins = stage === 'B' ? 90 : inputMins + pastMins + trendMins + (phaseIdx === 0 ? OVERHEAD : OVERHEAD + 10);
+      const needMins = inputDay + pastMins + trendMins + (phaseIdx === 0 ? OVERHEAD : OVERHEAD + 10);
+      const capped = stage === 'A' && (!!late || over || (phaseIdx >= 1 && needMins > haveMins)); // 使える時間いっぱいまで
+      const dailyMins = capped ? haveMins : needMins;
+      // 科目B対策の時期: 1日に解く本番の長さの問題の数と、かかる時間(平日・土日)
+      const bigs = [haveW, haveH].map((have) => { const n = lastDays ? 1 : bigPerDay(have); return { n, mins: Math.max(45, Math.min(have, 45 * n + 45)) }; });
+      // 教材の残りが終わる日
+      const inputDone = baseDays.length ? baseDays[baseDays.length - 1][0] : null;
       // 設定した時間(平日・土日)で進めた場合の見通し。片方だけ設定されていれば、もう片方も同じとみなす
       const w = bud.weekday || bud.holiday, h = bud.holiday || bud.weekday;
       let budgetPlan = null;
@@ -523,15 +633,19 @@ const Plan = (() => {
         const finishBy = weekUnits > 0 ? new Date(today.getTime() + Math.ceil(unitsRemaining / (weekUnits / 7)) * DAY) : null;
         budgetPlan = { weekUnits, needWeekMins, haveWeekMins, finishBy, enough: !!finishBy && finishBy <= aEnd };
       }
-      // 過去問に取り組める日(時間の取れる日)が、試験の前日までに何日あるか
+      // 過去問に取り組める日(時間の取れる日)が、試験の2日前までに何日あるか
       let longDays = 0;
       if (stage === 'A') {
-        for (let d = new Date(today); d < exam; d = new Date(d.getTime() + DAY)) if (longOk(bud, isWeekend(d))) longDays += 1;
+        for (let d = new Date(today); d < inputTo; d = new Date(d.getTime() + DAY)) if (longOn(d)) longDays += 1;
       }
       return {
         w, h, budgetPlan, longDays, longLimited,
-        expUnits, expSec, nowSec, weekNeed, sunday, perDay, minsPerUnit, recent, finish,
-        pastTotal, pastDone, pastExp, pastLeft, pastEvery, daysToExam, dailyMins, aEnd, bEnd,
+        expUnits, expSec, nowSec, sunday, perDay, minsPerUnit, recent, finish,
+        pastTotal, pastDone, pastExp, pastLeft, pastEvery, daysToExam, dailyMins, aEnd, bEnd, inputDone,
+        over, capped, haveW, haveH, bigs, lastDays,
+        // 計画を立て直しても、残りの教材を一周できない見込み(よく出る順に進めることを、すすめる)
+        suggest: over && mode !== 'order'
+          && leftBase.reduce((n, u) => n + unitTime(u), 0) > inputMins(today, new Date(today.getTime() + Math.round(daysLeft * 0.55) * DAY), INPUT_SHARE),
       };
     })();
 
@@ -550,28 +664,28 @@ const Plan = (() => {
         const wk = weekOf(d);
         if (wk) wk.phases.add(k);
       }
-      // 教材の残り: 基礎固めの終わりまで(過ぎていたら1週間で)に、その日に使える時間に比例して割りふる
-      const left = units.filter((u) => !Store.isUnitCleared(u.id));
-      if (stage === 'A' && left.length) {
-        const endIn = today < aEnd ? aEnd : new Date(today.getTime() + 7 * DAY);
-        const days = [];
-        for (let d = new Date(today); d < endIn && d < exam; d = new Date(d.getTime() + DAY)) days.push(d);
-        if (!days.length) days.push(today);
-        const cap = days.map((d) => inputMinsOn(d) || 1);
+      // 教材の残り: 基礎固めの終わりまでに、その日に使える時間に比例して割りふる
+      if (late || baseDays.length) {
+        // 期間のうちには終わらないとき: 1日に進められる数ずつ、終わるところまで
+        (late ? late.days : baseDays).forEach(([d, us]) => { const wk = weekOf(d); if (wk) wk.units.push(...us); });
+      } else if (stage === 'A' && leftBase.length) {
+        const span = [];
+        for (let d = new Date(today); d < aEnd && d < inputTo; d = new Date(d.getTime() + DAY)) span.push(d);
+        const cap = span.map((d) => inputMinsOn(d) || 1);
         const total = cap.reduce((a, b) => a + b, 0);
         let acc = 0, di = 0;
-        left.forEach((u, i) => {
-          const target = ((i + 1) / left.length) * total;
-          while (di < days.length - 1 && acc + cap[di] < target - 1e-9) { acc += cap[di]; di += 1; }
-          const wk = weekOf(days[di]);
+        leftBase.forEach((u, i) => {
+          const target = ((i + 1) / leftBase.length) * total;
+          while (di < span.length - 1 && acc + cap[di] < target - 1e-9) { acc += cap[di]; di += 1; }
+          const wk = span[di] && weekOf(span[di]);
           if (wk) wk.units.push(u);
         });
       }
       // 新しいテーマの残り: 演習期に入ったら(基礎が終わっていれば今日から)、1日1ユニット。日数が足りなければ、その分だけ増やす
-      if (stage === 'A' && trendLeft.length) {
+      if (stage === 'A' && trendLeft.length && !late && daysLeft > 1) {
         const from = trend.now ? today : aEnd;
-        const days = Math.max(1, Math.round((trendEnd - from) / DAY));
-        const per = Math.ceil(trendLeft.length / days);
+        const span = Math.max(1, Math.round((trendEnd - from) / DAY));
+        const per = Math.ceil(trendLeft.length / span);
         trendLeft.forEach((u, i) => {
           const wk = weekOf(new Date(from.getTime() + Math.floor(i / per) * DAY));
           if (wk) wk.trends.push(u);
@@ -588,9 +702,10 @@ const Plan = (() => {
       const chosen = pmChosen().length > 0;
       let askedFields = false;
       let longLeft = papersLeft().length; // 科目Bの長文: 演習期と仕上げの時期は、週に1問ずつ
+      const bigW = bigPerDay(haveW), bigH = bigPerDay(haveH);
       const mockWeek = weekOf(new Date(examB.getTime() - 5 * DAY)); // 科目Bの模試は、試験の5日ほど前まで
       // 申込みは、受け付けが始まる週(始まっていれば今週)に1回だけ載せる
-      const applyWeek = apply && !apply.done ? weekOf(today > apply.from ? today : apply.from) : null;
+      const applyWeek = apply && !apply.done && daysLeft >= BOOK_BY ? weekOf(today > apply.from ? today : apply.from) : null;
       return list.map((w) => {
         const it = [];
         const add2 = (kind, text, detail) => it.push(detail ? { kind, text, detail } : { kind, text });
@@ -603,7 +718,7 @@ const Plan = (() => {
             if (!g) groups.push(g = { pid, us: [] });
             g.us.push(u);
           });
-          add2('input', `教材と一問一答 ${w.units.length}ユニット`, groups.map((g) => `${partName(g.pid)}: ${g.us.map((u) => u.title).join('・')}`));
+          add2('input', `教材と一問一答 ${w.units.length}ユニット${late ? '(よく出るものから)' : ''}`, groups.map((g) => `${partName(g.pid)}: ${g.us.map((u) => u.title).join('・')}`));
         }
         if (w.trends.length) add2('drill', `新しいテーマ ${w.trends.length}ユニット(1日${Math.ceil(w.trends.length / 7)}つを目安に)`, [w.trends.map((u) => u.title).join('・')]);
         if (w.phases.has(1)) {
@@ -619,7 +734,7 @@ const Plan = (() => {
         const examWeekB = examB >= w.from && examB <= w.to;
         if (w.phases.has(2)) {
           if (examWeekA) {
-            add2('final', '試験の2〜3日前に、最後の模擬試験(80問)を1回。前日は公式集と、間違えた問題のメモを見直すだけにして早く寝る');
+            if (today < exam) add2('final', `${w.from > today || daysLeft > 1 ? '試験の2〜3日前に、最後の模擬試験(80問)を1回。' : ''}前日は公式集と、間違えた問題のメモを見直すだけにして早く寝る`);
           } else {
             add2('final', udemy ? '残りの過去問と模擬試験(80問・150分)で時間配分を固める' : '模擬試験(80問・150分)を2回。1問あたり2分弱のペースを体で覚える');
             add2('final', `暗記タブの「要点まとめ › よく出る順」で要点を見直す(3問以上出た論点だけで、8回分の問題の${Rank.stages()[1].upTo}%を占める)`);
@@ -630,25 +745,26 @@ const Plan = (() => {
           add2('b', '科目Bの長文を1問(30分)。採点のあと、答えの根拠を本文で確かめる');
           longLeft -= 1;
         }
-        if (examWeekA) add2('exam', `科目A 受験(${jp(exam)})`);
-        if (w.phases.has(3)) {
+        if (examWeekA && exam >= today) add2('exam', `科目A 受験(${jp(exam)})`);
+        if (w.phases.has(3) && today < examB) {
           if (!chosen && !askedFields) { add2('b', '科目Bで解く分野を決める(問1+4分野)'); askedFields = true; }
-          if (!examWeekB) add2('b', `科目B: 問1(情報セキュリティ)と選んだ分野の問題を1日1問(${longLeft > 0 ? '科目Bの長文 → IPAの過去問の順' : 'IPAの過去問'})と、午後演習を1題。記述は解答例の言い回しをまねて書き直す`);
+          if (!examWeekB) add2('b', `科目B: 問1(情報セキュリティ)と選んだ分野の問題を、1日${bigW}問${bigW === bigH ? '' : `(土日は${bigH}問)`}。${longLeft > 0 ? '科目Bの長文を解き終えたら、IPAの過去問へ' : 'IPAの過去問を、新しい回から'}。午後演習も1日1題。記述は解答例の言い回しをまねて書き直す`);
           if (w === mockWeek && !mockBDone) add2('b', '模試タブの「科目Bの模試」(5問・150分)を1回。1問30分の時間配分を、本番の前に確かめる');
-          if (examWeekB) add2('b', '前日は解答例の言い回しを見直すだけにして、早く寝る');
+          add2('b', `できなかった設問だけの解き直し(解いてから3日後に「今日やること」に出る)${examWeekB ? '。前日は解答例の言い回しを見直すだけにして、早く寝る' : ''}`);
         }
         if (examWeekB) add2('exam', `科目B 受験(${jp(examB)})`);
-        return { from: w.from, to: w.to, current: today >= w.from && today <= w.to, phases: [...w.phases].sort(), items: it };
+        return { from: w.from, to: w.to, current: today >= w.from && today <= w.to, units: w.units.length, phases: [...w.phases].sort(), items: it };
       });
     })();
 
+    if (pace) pace.weekNeed = phaseIdx === 0 ? weeks.find((w) => w.current).units : 0; // 今週(日曜まで)の目標は、週ごとの予定と同じ数
     return {
       weeks, custom: !!custom, customFrom: custom ? parse(custom.from) : null,
       exam, examB, examStr: fmt(exam), examBStr: fmt(examB), stage, target, daysLeft, totalDays, elapsed,
       passed: stage === 'done',
       phases, phase, phaseIdx,
       unitsTotal, unitsDone, unitsRemaining, nextUnit, trend,
-      partsDone, dueCount, review, papersLeft: papersLeft().length, mockBDone,
+      speed: mySpeed, late, tooMuch, partsDone, dueCount, review, papersLeft: papersLeft().length, mockBDone,
       paceLabel, recommended, onTrack, diff, expectedUnits,
       tasks, nextTask, apply, jp, udemy, pace, budget, holiday,
     };
@@ -705,17 +821,31 @@ const Plan = (() => {
     return { act: 'mockb', label: '科目Bの模試(5問・150分)', sub: '本番の前に1回。問1と選んだ4問を続けて解き、1問30分の時間配分を体で覚える', mins: 180 };
   }
   // 新しい試験から順に、1回分(問1 + 選んだ分野)を通して解いていく
-  function pmNext() {
-    if (!pmChosen().length) return null;
+  // まだ解いていない午後の過去問を、新しい回の、問の番号の順に n問
+  function pmLeft(n) {
+    const out = [];
+    if (!pmChosen().length) return out;
     const done = new Set(Store.pmExams().map((r) => r.id));
     for (const e of AP.pastExamList || []) {
       for (const f of pmTargets()) {
-        if (!done.has(pmKey(e.id, f.no))) return { exam: e, field: f, key: pmKey(e.id, f.no) };
+        if (out.length >= n) return out;
+        if (!done.has(pmKey(e.id, f.no))) out.push({ exam: e, field: f, key: pmKey(e.id, f.no) });
       }
     }
-    return null;
+    return out;
+  }
+  const pmNext = () => pmLeft(1)[0] || null;
+  // 本番の長さの問題を、解く順に n問。採点と解説の付く「科目Bの長文」を一通り解いたら、IPAの午後の過去問へ
+  function bigNext(n) {
+    if (n <= 0) return [];
+    const own = papersLeft().slice(0, n).map((x) => {
+      const f = (AP.pmFields || []).find((y) => y.id === x.fieldId);
+      return { act: 'paper', id: x.id, title: x.title, lead: `問${f.no}(${f.name})を`, how: '30分で解き、答えの根拠を本文で確かめる', mins: 45 };
+    });
+    return own.concat(pmLeft(n - own.length).map((x) => (
+      { act: 'pmpast', id: x.key, title: `${x.exam.name} 問${x.field.no}(${x.field.name})`, lead: '', how: '30分で解き、IPAの解答例で自己採点して記録する', mins: 40 })));
   }
 
-  return { compute, focusParts, reviewPool, paperKept, replan, unitMinutes, examDate, examBDate, setExamDate, setExamBDate, markApplied, DEFAULT_A, IPA_URL, PAST_URL, SCHEDULES,
-    PM_MAX, pmChosen, setPmChosen, pmTargets, pmNext, pmKey, nextCase, lowestCase, scheduleOf, budgets, setBudget };
+  return { compute, pickMode, setPickMode, focusParts, reviewPool, paperKept, replan, unitMinutes, examDate, examBDate, setExamDate, setExamBDate, markApplied, DEFAULT_A, IPA_URL, PAST_URL, SCHEDULES,
+    PM_MAX, pmChosen, setPmChosen, pmTargets, pmNext, pmKey, nextCase, lowestCase, scheduleOf, budgets, setBudget, todayOnly, setTodayOnly, minsOn };
 })();

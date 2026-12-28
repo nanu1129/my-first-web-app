@@ -118,7 +118,7 @@ const Order = (() => {
     const last = times.length ? Math.max(...times) : 0;
     return {
       next: past.find((s) => !w[s.no]) || null,
-      done: times.length, total: past.length,
+      done: times.length, total: past.length, last,
       today: sameDay(last), recent: last && Date.now() - last < 3 * DAY,
     };
   }

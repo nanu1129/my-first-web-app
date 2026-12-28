@@ -1000,7 +1000,25 @@ main { max-width: var(--page-max); margin: 0 auto; padding: 28px 16px 60px; }
 .daily-goal-bar { height: 8px; border-radius: 999px; background: var(--surface-2); margin: 8px 0 5px; }
 .daily-goal-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width .4s cubic-bezier(.22,1,.36,1); }
 .daily-goal-fill.done { background: var(--ok); }
-.daily-goal-count { font-size: calc(12.5px * var(--fs)); color: var(--ink-3); }
+.daily-goal-count { font-size: calc(12.5px * var(--fs)); color: var(--ink-3); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; }
+.daily-goal-count span { white-space: nowrap; }
+/* 学習時間(成績の「記録」): 日ごとの棒と、設定した時間の線 */
+.sd-sums { display: flex; gap: 8px; margin: 14px 0 18px; }
+.sd-sums p { flex: 1 1 auto; margin: 0; padding: 10px 12px; background: var(--surface-2); border-radius: 12px; }
+.sd-sums span { display: block; font-size: calc(12.5px * var(--fs)); color: var(--ink-2); }
+.sd-sums b { font-size: calc(16px * var(--fs)); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sd-chart { display: grid; grid-template-columns: repeat(14, 1fr); }
+.sd-day { font: inherit; color: var(--ink-2); background: none; border: 0; padding: 0; cursor: pointer; min-width: 0; }
+.sd-plot { position: relative; display: block; height: 108px; border-bottom: 1px solid var(--line); }
+.sd-bar { position: absolute; left: 50%; width: min(68%, 26px); transform: translateX(-50%); bottom: 0; border-radius: 4px 4px 0 0; background: var(--accent); }
+.sd-goal { position: absolute; left: 4%; right: 4%; height: 2px; background: var(--ink-3); }
+.sd-no { display: block; padding: 5px 0 6px; font-size: calc(12px * var(--fs)); font-variant-numeric: tabular-nums; border-radius: 0 0 8px 8px; }
+.sd-day.is-on .sd-plot { background: var(--surface-2); border-radius: 8px 8px 0 0; }
+.sd-day.is-on .sd-no { background: var(--surface-2); color: var(--ink); font-weight: 700; }
+.sd-say { margin: 8px 0 0; font-size: calc(14px * var(--fs)); font-variant-numeric: tabular-nums; }
+.sd-key { margin: 4px 0 0; font-size: calc(12.5px * var(--fs)); color: var(--ink-2); display: flex; align-items: center; gap: 7px; }
+.sd-key i { width: 18px; height: 2px; background: var(--ink-3); }
+.sd-kinds { margin-top: 16px; }
 @media (max-width: 640px) {
   .daily-strip { grid-template-columns: 1fr 1fr; }
   .daily-card.goal { grid-column: 1 / -1; order: -1; }
@@ -1709,6 +1727,7 @@ textarea.pq-input { flex: 1 1 100%; }
 .pq-sum-score span { display: inline-block; margin-left: 8px; font-size: calc(14px * var(--fs)); color: var(--ink-2); }
 .pq-sum-note { font-size: calc(13.5px * var(--fs)); color: var(--ink-2); line-height: 1.75; margin-top: 4px; }
 .pq-sum .btn-row { margin-top: 12px; }
+.pq-only { font-size: calc(13.5px * var(--fs)); color: var(--ink-2); line-height: 1.75; margin: 0 2px 12px; }
 .pq-res { margin-top: 12px; padding: 12px 14px; border-radius: 10px; border-left: 4px solid var(--line); background: var(--surface-2); }
 .pq-res.is-ok { border-color: var(--ok); }
 .pq-res.is-mid, .pq-res.is-todo { border-color: var(--gold); }
@@ -2696,6 +2715,13 @@ button.pf-chip:hover { border-color: var(--accent); }
 .task-row.is-extra .tr-label { color: var(--ink-2); }
 .tm-budget { font-size: calc(13px * var(--fs)); color: var(--ink-2); line-height: 1.8; margin-top: 12px; }
 .tm-budget b { color: var(--ink); }
+.tm-budget p { margin: 6px 0 0; }
+.tm-today { display: flex; align-items: center; gap: 12px; font-weight: 700; }
+.tm-today span { flex: none; }
+.tm-today select {
+  min-width: 0; font: inherit; font-size: calc(14px * var(--fs)); color: var(--ink); background: var(--surface-2);
+  border: 1px solid var(--line); border-radius: var(--radius-input); padding: 7px 10px;
+}
 .pace-budget { background: var(--surface-2); border-radius: 10px; padding: 9px 12px; }
 .pcal-time select {
   min-width: 0; max-width: 100%; font: inherit; font-size: calc(15px * var(--fs)); color: var(--ink); background: var(--surface-2);

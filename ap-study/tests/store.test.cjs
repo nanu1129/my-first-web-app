@@ -12,8 +12,7 @@ const DAY = 86400000;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 // localStorage の代わりにメモリを使い、Store を新しく読み込む
-function freshStore(init) {
-  const mem = new Map(init ? [['ap-study-v1', JSON.stringify(init)]] : []);
+function freshStore(init, mem = new Map(init ? [['ap-study-v1', JSON.stringify(init)]] : [])) {
   const ctx = {
     localStorage: { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) },
     Date, Math, JSON, Object, Array, Set, String, Number, console,
@@ -176,16 +175,39 @@ function world() {
     () => { const id = u(), p = pick('a', 'b'), on = yes(0.5); return (S) => S.setPointMark(id, p, on); },
     () => { const k = pick('s1', 's2'), on = yes(0.6); return (S) => S.setSecReviewed(k, on); },
     () => { const v = n(50); return (S) => S.setPref('goal', v); },
+    () => { const id = u(), k = pick('read', 'solve'), sec = 1 + n(900); return (S) => S.addStudy({ [`${S.today()}|${k}`]: sec, [`u:${id}`]: sec }); },
   ];
   const view = (S) => {
     const s = plain(S.snapshot());
     const sort = (v) => (Array.isArray(v) ? v.map(sort) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort().map(([k, x]) => [k, sort(x)])) : v);
     return sort({ units: s.units, parts: s.partExams, cases: s.cases, srs: s.srs, wrong: s.lastWrong, right: s.lastRight, cards: s.cardSrs, drills: s.drills,
       past: S.pastExams().map((x) => [x.id, x.score]), pm: S.pmExams().map((x) => [x.id, x.score]), notes: ['r07a', 'r07s'].map((x) => S.pastNote(x)), answers: S.answerStats(), recent: S.recentAnswers(2),
-      acts: S.actsToday(), reasons: S.reasonCounts(), days: S.dayCounts(), read: ['u1', 'u2'].map((x) => S.readPos(x)), points: ['u1', 'u2'].map((x) => [...S.pointMarks(x)].sort()), secs: ['s1', 's2'].map((x) => S.secReviewed(x)), goal: S.pref('goal', 0) });
+      study: S.studyTimes(), streak: S.streakInfo(), acts: S.actsToday(), reasons: S.reasonCounts(), days: S.dayCounts(), read: ['u1', 'u2'].map((x) => S.readPos(x)), points: ['u1', 'u2'].map((x) => [...S.pointMarks(x)].sort()), secs: ['s1', 's2'].map((x) => S.secReviewed(x)), goal: S.pref('goal', 0) });
   };
   return { make, memory, view, yes, n, op: () => OPS[n(OPS.length)](), pass: (ms) => { T += ms; }, start: (round) => { seed = round; T = new Date(2026, 11, 28, 9).getTime(); } };
 }
+
+// 変わったところだけの書き込みを、クラウドの記録に当てはめる(Firestore の update と同じ動き)
+function patched(state, diff) {
+  const s = plain(state);
+  diff.forEach(([p, v]) => {
+    const o = p.slice(0, -1).reduce((m, k) => m[k], s), k = p[p.length - 1];
+    if (v === undefined) delete o[k]; else o[k] = plain(v);
+  });
+  return s;
+}
+const noId = (s) => Object.assign({}, s, { deviceId: '' });
+
+test('同期で送る「変わったところ」: 当てはめると、記録全体を送ったときと同じになる', () => {
+  const { Store } = freshStore();
+  const diff = (a, b) => plain(Store.diffStates(a, b).map(([p, v]) => [p, v === undefined ? '(消す)' : v]));
+  assert.deepEqual(diff({ deviceId: 'a', srs: { q: { reps: 1, due: 5 } } }, { srs: { q: { due: 5, reps: 1 } }, deviceId: 'b' }), [], '端末IDとキーの順番の違いだけなら、何も送らない');
+  assert.deepEqual(diff({ srs: { q: { reps: 1, due: 5 }, r: { reps: 1 } } }, { srs: { q: { reps: 2, due: 5 }, r: { reps: 1 } } }), [[['srs', 'q', 'reps'], 2]], '変わった項目だけ');
+  assert.deepEqual(diff({ a: { x: 1, y: 2 } }, { a: { y: 2 }, b: {} }), [[['a', 'x'], '(消す)'], [['b'], {}]], '消えた項目と、増えた項目');
+  assert.deepEqual(diff({ h: [{ at: 1, k: 'z' }], p: [1, 2] }, { h: [{ k: 'z', at: 1 }], p: [1, 3] }), [[['p'], [1, 3]]], '並び(配列)は、中身が変わったときだけ丸ごと送る');
+  assert.deepEqual(diff({ v: { x: 1 }, w: 3, n: null }, { v: 3, w: { x: 1 }, n: null }), [[['v'], 3], [['w'], { x: 1 }]], '形が変わったときは置き換える');
+  assert.deepEqual(diff({ 'pt:a.b`c': 1 }, { 'pt:a.b`c': 2 }), [[['pt:a.b`c'], 2]], '記号の入った名前も、1つの名前として扱う');
+});
 
 // 2台の端末を持ち替えながら学習して、そのつど同期する。どの記録も、1台で全部やった場合と同じになるか
 test('同期の無作為テスト: 2台で交互に学習しても、1台で全部やった場合と同じ記録になる', () => {
@@ -194,7 +216,15 @@ test('同期の無作為テスト: 2台で交互に学習しても、1台で全�
     start(round);
     const devs = [['A', make('A')], ['B', make('B')]], one = make('A');
     let cloud = null, cur = 0;
-    const sync = ([id, S]) => { cloud = Object.assign(plain(S.mergeStates(cloud, S.snapshot())), { deviceId: id }); S.applyState(plain(cloud)); };
+    // 2回目からは、変わったところだけを送る。クラウドに残る記録は、全体を送ったときと同じになる
+    const sync = ([id, S]) => {
+      const next = Object.assign(plain(S.mergeStates(cloud, S.snapshot())), { deviceId: id });
+      const diff = cloud ? S.diffStates(cloud, next) : null;
+      const now = diff ? patched(cloud, diff) : next;
+      assert.deepEqual(noId(now), noId(next), `一部だけ送ると、全体を送ったときと違う(${round}回目)`);
+      cloud = now;
+      S.applyState(plain(cloud));
+    };
     for (let i = 0; i < 40; i++) {
       pass(60000 + n(20) * 3600000);
       if (yes(0.25)) { sync(devs[cur]); cur = 1 - cur; sync(devs[cur]); } // 端末を持ち替える
@@ -611,6 +641,40 @@ test('マージ結果に undefined が入らない: 本番レベル演習・午�
   assert.equal(m.cases['case-algo'].best, 50);
   assert.equal(m.units['basics-1'].total, 6);
   assert.ok(!('total' in m.partExams.basics) && !('total' in m.units['basics-2']));
+});
+
+test('学習時間: 端末ごとに数えて合計する。何度まとめても増えない。もう一方の画面の描き直しのきっかけにはしない', async () => {
+  const mem = new Map(), pc = freshStore(null, mem).Store, sp = freshStore().Store, today = pc.today();
+  let told = 0;
+  pc.onChange(() => { told += 1; });
+  pc.addStudy({ [`${today}|read`]: 90.4, [`${today}|card`]: 0.3, 'u:basics-1': 90.4 });
+  sp.addStudy({ [`${today}|read`]: 30, 'u:basics-1': 30 });
+  assert.equal(told, 0, '時間だけなら、同期のきっかけにしない');
+  assert.deepEqual(plain(pc.studyTimes()), { [`${today}|read`]: 90, 'u:basics-1': 90 });
+  let m = plain(pc.mergeStates(pc.snapshot(), sp.snapshot()));
+  for (let i = 0; i < 3; i++) m = plain(pc.mergeStates(m, sp.snapshot()));
+  pc.applyState(m); sp.applyState(plain(m));
+  assert.deepEqual(plain(pc.studyTimes()), { [`${today}|read`]: 120, 'u:basics-1': 120 });
+  assert.deepEqual(plain(sp.studyTimes()), plain(pc.studyTimes()));
+  // 前の版の記録(study がない)とまとめても消えない
+  const old = plain(sp.snapshot());
+  delete old.study;
+  assert.deepEqual(plain(pc.mergeStates(old, m)).study, m.study);
+  // 10分以上読んだだけの日も、連続学習に数える(問題数には入れない)
+  assert.equal(pc.streakInfo().current, 0);
+  pc.addStudy({ [`${today}|read`]: 480 });
+  assert.deepEqual([pc.streakInfo().current, pc.streakInfo().todayCount], [1, 0]);
+  // 同じ端末でもう1つ開いた画面: 時間だけの書き込みでは描き直さない。問題を解いたら描き直す
+  const tab = freshStore(null, mem).Store, tick = () => new Promise((r) => { setTimeout(r, 0); });
+  const n = tab.outside();
+  await tick();
+  pc.addStudy({ [`${today}|solve`]: 60 });
+  await tick();
+  assert.equal(tab.outside(), n);
+  assert.equal(tab.studyTimes()[`${today}|solve`], 60);
+  pc.recordAnswer('basics', true);
+  await tick();
+  assert.equal(tab.outside(), n + 1);
 });
 
 test('よく出る順で見直した節: 今日はじめて付けた節だけを数え、別々の端末で付けた印も、外したことも伝わる', () => {

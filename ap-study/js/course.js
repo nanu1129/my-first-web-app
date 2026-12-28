@@ -51,7 +51,7 @@ const Course = (() => {
     const answered = Object.values(Store.answerStats()).reduce((n, a) => n + a.total, 0);
     const isNew = doneUnits === 0 && answered === 0;
     const trends = Order.trendUnits(), doneTrends = trends.filter((u) => Store.isUnitCleared(u.id)).length;
-    const activePart = p.nextUnit ? AP.lessons.find((l) => l.units.some((u) => u.id === p.nextUnit.id)).partId : null;
+    const activePart = p.nextUnit && !Order.isTrend(p.nextUnit.id) ? AP.lessons.find((l) => l.units.some((u) => u.id === p.nextUnit.id)).partId : null;
 
     // 広い画面(PC)では、今日のメニュー(左)と学習マップ(右)を並べる。狭い画面では上から順に積む
     $home().innerHTML = `
@@ -153,6 +153,9 @@ const Course = (() => {
     if (planDetail) planDetail.addEventListener('toggle', () => { planOpen = planDetail.open; });
     const weekPlan = document.querySelector('.week-plan');
     if (weekPlan) weekPlan.addEventListener('toggle', () => { weeksOpen = weekPlan.open; });
+    Study.bindSuggest($home(), renderHome);
+    // 教材を、よく出る順に進めるか、教材の順番のまま進めるか
+    $home().querySelectorAll('[data-unit-pick]').forEach((b) => b.addEventListener('click', () => { Plan.setPickMode(b.dataset.unitPick); renderHome(); }));
     const planMode = document.getElementById('plan-mode');
     if (planMode) planMode.addEventListener('change', () => { Order.setMode(planMode.value); planOpen = true; renderHome(); });
     // 計画の立て直し: 各期の日付を決め直し、週ごとの予定を開いて見せる
@@ -171,6 +174,8 @@ const Course = (() => {
       planOpen = true;
       renderHome();
     }));
+    const todayMins = document.getElementById('today-mins');
+    if (todayMins) todayMins.addEventListener('change', () => { Plan.setTodayOnly(todayMins.value); renderHome(); });
     // 「時間を設定する」: 設定欄を開いて、その場所まで移動する
     $home().querySelectorAll('[data-open-plan]').forEach((b) => b.addEventListener('click', () => {
       planOpen = true;
@@ -194,7 +199,7 @@ const Course = (() => {
   function renderResume() {
     const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
     const items = Quiz.partials().map((x) => ({ kind: 'quiz', id: x.id, at: x.at, title: x.title, sub: `${x.total}問中 ${x.answered}問まで解答` }))
-      .concat(Afternoon.partials().map((x) => ({ kind: 'case', id: x.id, at: x.at, title: `午後演習: ${x.c.title}`, sub: `設問${x.qIdx + 1} / ${x.c.questions.length}` })))
+      .concat(Afternoon.partials().map((x) => ({ kind: 'case', id: x.id, at: x.at, title: x.title, sub: x.sub })))
       .concat(Paper.partials().map((x) => ({ kind: 'paper', id: x.id, at: x.at, title: x.title, sub: x.sub })))
       .sort((a, b) => b.at - a.at).slice(0, 3);
     if (!items.length) return '';
@@ -279,19 +284,23 @@ const Course = (() => {
   }
 
   // ---------- 今日のメニューと学習計画(試験日から逆算) ----------
+  const hours = (m) => (m >= 120 ? `${m / 60}時間` : `${m}分`);
   function renderToday(p) {
     if (p.passed) {
+      const sc = Plan.scheduleOf(p.examStr);
       return `
       <section class="today-card">
         <p class="plan-phase"><span class="pill pill-accent">試験日を過ぎました</span> 設定していた科目Bの試験日(${p.jp(p.examB)})を過ぎています。おつかれさまでした!</p>
-        <p class="plan-track">次の試験を受ける場合は、下の「学習計画と試験日の設定」で受験日を設定し直すと、計画を作り直します。</p>
+        ${sc ? `<p class="plan-track">合否は、申込みで使ったマイページで確かめます${sc.last ? '(2027年5月の予定)' : ''}。</p>` : ''}
+        ${sc && sc.last ? `<p class="last-exam">いまの応用情報技術者試験は、この回で終わりました。新しい試験については、<a href="${LAST_URL}" target="_blank" rel="noopener">経済産業省の発表</a>に載っています。</p>` : ''}
+        <p class="plan-note">受験日が違っているときは、下の「学習計画と試験日の設定」で直すと、計画を作り直します。学習の記録と教材は、このまま使えます。</p>
         ${renderPlanDetail(p, true)}
       </section>`;
     }
     const trackText = {
       ahead: `予定より ${p.diff}ユニット 先行しています。この調子!`,
       ontrack: '計画どおりのペースです。',
-      behind: `予定より ${-p.diff}ユニット 遅れ気味。教材を少し多めに進めよう。`,
+      behind: p.pace && p.pace.over ? `予定より ${-p.diff}ユニット 遅れています。下の「ペースの目安」で、進め方を見直しましょう。` : `予定より ${-p.diff}ユニット 遅れ気味。教材を少し多めに進めよう。`,
     }[p.onTrack];
     const examDay = p.daysLeft === 0;
     const targetName = p.stage === 'B' ? '科目B' : '科目A';
@@ -313,11 +322,21 @@ const Course = (() => {
     const extraRows = extras.length ? `
           <p class="tm-extra-head">時間があれば<span>${extraMins ? `約${extraMins}分` : ''}</span></p>
           <div class="task-list">${extras.map(row).join('')}</div>` : '';
-    const over = p.budget != null && mins > p.budget + 10;
-    const budgetNote = p.budget != null
-      ? `<p class="tm-budget">${p.holiday ? '土日' : '平日'}は <b>${p.budget >= 120 ? `${p.budget / 60}時間` : `${p.budget}分`}</b> の設定です。${over
+    const over = p.budget != null && mins > p.budget + 10, spent = Study.today();
+    // 今日使える時間: いつもの設定(平日・土日)のほかに、今日だけ変えられる
+    const only = Plan.todayOnly(), usual = Plan.budgets()[p.holiday ? 'holiday' : 'weekday'];
+    const budgetNote = p.daysLeft > 1 ? `
+          <div class="tm-budget">
+            <label class="tm-today"><span>今日使える時間</span>
+              <select id="today-mins" aria-label="今日使える時間(今日だけ変える)">
+                <option value="0">${usual ? `いつもどおり(${hours(usual)})` : '指定なし'}</option>
+                ${[30, 45, 60, 90, 120, 180, 240, 300].map((m) => `<option value="${m}" ${only === m ? 'selected' : ''}>${hours(m)}</option>`).join('')}
+              </select></label>
+            <p>${p.budget == null ? '選ぶと、今日のメニューが、その時間に収まる量になります。' : `${spent >= 60 ? `<b>${Study.text(spent)}</b> 学習しました。` : ''}${over
         ? '今日やることがこの時間を超えています。復習を先に済ませ、残りは明日に回しても大丈夫です。'
-        : 'この時間に収まる分を「今日やること」にしています。'}<button class="btn-text" data-open-plan>変更</button></p>` : '';
+        : only != null ? `今日だけの時間です。明日は、いつもの設定${usual ? '' : '(指定なし)'}に戻ります。` : 'この時間に収まる分を「今日やること」にしています。'}`}
+              <button class="btn-text" data-open-plan>平日・土日の設定</button></p>
+          </div>` : '';
     return `
       <section class="today-card">
         <div class="today-head">
@@ -330,7 +349,7 @@ const Course = (() => {
             <p class="plan-phase"><span class="pill pill-accent">いま ${esc(p.phase.name)}</span> ${esc(examDay ? '新しいことには手を付けず、要点だけを見て出かけましょう'
               : p.daysLeft === 1 ? '新しい範囲には手を付けず、いつもの復習だけで早めに終えましょう'
                 : p.phaseIdx === 0 && !p.unitsRemaining && p.unitsTotal ? `全ユニットを一周しました。${p.trend.left ? '新しいテーマと' : ''}本番レベル演習に進みましょう` : p.phase.desc)}</p>
-            ${p.stage === 'A' && p.phaseIdx === 0 ? `<p class="plan-track ${p.onTrack}">${esc(trackText)}</p>` : ''}
+            ${p.stage === 'A' && p.phaseIdx === 0 && !p.late && p.daysLeft > 1 ? `<p class="plan-track ${p.onTrack}">${esc(trackText)}</p>` : ''}
           </div>
         </div>
         ${p.daysLeft <= 3 ? Guide.nearHtml(p) : ''}
@@ -346,7 +365,7 @@ const Course = (() => {
           ${extraRows}
           ${budgetNote}
         </div>
-        ${renderPace(p)}
+        ${p.daysLeft > 1 ? renderPace(p) : ''}
         ${renderWeeks(p)}
         ${renderApply(p)}
         ${p.daysLeft > 3 ? Guide.nearHtml(p) : ''}
@@ -386,8 +405,26 @@ const Course = (() => {
     const pct = (a, b) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0);
     const num = (n, unit) => `${n}<small> ${unit}</small>`;
     const mins = `約${k.dailyMins}分`;
+    // 1日の目安。使える時間いっぱいまでのときは、平日と土日の時間をそのまま出す
+    const daily = ['1日の目安', ...(k.capped && k.haveW !== k.haveH ? [`平日 ${num(k.haveW, '分')}`, `土日は ${k.haveH}分`] : [mins, '復習と用語カードを含めて'])];
     let status, bar = null, items, note = '';
-    if (p.stage === 'A' && p.phaseIdx === 0) {
+    const pickBtn = (m) => `<button class="btn-mini" data-unit-pick="${m}">${m === 'freq' ? 'よく出る順に進める' : '教材の順番に戻す'}</button>`;
+    // 過去問(Udemyの解説とセット)か、本番レベル演習の進み具合
+    const pastBar = () => ({ done: pct(k.pastDone, k.pastTotal), mark: pct(k.pastExp, k.pastTotal), exp: `今日の目安 ${k.pastExp}`,
+      now: `過去問 <b>${k.pastDone}</b> / ${k.pastTotal}回`, goal: `科目Aまで あと${k.daysToExam}日` });
+    const practice = () => (!k.pastTotal ? ['本番レベル<wbr>演習', num(`${p.partsDone} / ${AP.parts.length}`, 'パート'), '60%以上でクリア']
+      : !k.pastLeft ? ['過去問', '仕上げ', '']
+        : k.pastLeft <= k.longDays ? ['過去問', num(`${k.pastEvery}日に 1`, '回'), `残り${k.pastLeft}回を、試験の3日前までに`]
+          : k.longDays ? ['過去問', `あと ${num(k.longDays, '回')}`, `残り${k.pastLeft}回のうち、時間の取れる日の分`]
+            : ['過去問', '解き直し', '新しい回より、間違えた問題を先に']);
+    if (p.late) {
+      // 全部は終わらないとき: 終えられる分だけを、よく出る順に
+      const n = p.late.picks.length, all = n >= p.late.left;
+      status = ['ontrack', 'よく出る順に進行中'];
+      if (k.pastTotal && p.phaseIdx >= 1) bar = pastBar();
+      items = [['進める教材', num(n, 'ユニット'), all ? '残りのすべて' : `残り${p.late.left}ユニットのうち`], practice(), daily];
+      note = `${all ? '' : `残りの教材を、試験までに全部終える時間はありません。短い時間で点につながる${n}ユニットを選びました。残りの教材から出た問題の、<b>約${p.late.share}%</b> にあたります。`}${pickBtn('order')}`;
+    } else if (p.stage === 'A' && p.phaseIdx === 0) {
       // 基礎固め: 教材(ユニット)の進み具合
       const diff = p.unitsDone - k.expUnits, whole = !p.unitsRemaining, late = !!k.finish && k.finish > k.aEnd;
       status = diff > 0 ? ['ahead', `予定より ${diff}ユニット 先行`] : (diff >= -2 ? ['ontrack', '計画どおり'] : ['behind', `予定より ${-diff}ユニット 遅れ`]);
@@ -396,52 +433,54 @@ const Course = (() => {
         udemy: k.expSec ? `今日の目安: ${sec(k.expSec)}まで${k.nowSec ? `<br>次に進むところ: ${sec(k.nowSec)}` : ''}` : '' };
       items = [
         ['今週の目標', k.weekNeed > 0 ? `あと ${num(k.weekNeed, 'ユニット')}` : '達成', whole ? '' : `${md(k.sunday)}(日)まで`],
-        ['1日の目安', whole ? mins : `約 ${num(Math.round(k.perDay * 10) / 10, 'ユニット')}`, whole ? '復習と用語カード' : mins],
-        ['一周の見込み', whole ? '一周完了' : k.finish ? num(md(k.finish), 'ごろ') : '未定',
+        k.over ? daily : ['1日の目安', whole ? mins : `約 ${num(Math.round(k.perDay * 10) / 10, 'ユニット')}`, whole ? '復習と用語カード' : mins],
+        ['一周の見込み', whole ? '一周完了' : !k.finish ? '未定' : k.finish > p.exam ? '試験のあと' : num(md(k.finish), 'ごろ'),
           whole ? '' : k.finish ? 'いまのペースで' : p.elapsed >= 7 ? '最近2週間は、進んだユニットがありません' : '進み始めると分かります', late],
       ];
-      if (status[0] === 'behind' || late) note = '早く進めるには、教材の「先に解く」から始めて、間違えた節だけを読みます。';
+      if (k.suggest) note = `このままでは、試験までに教材を一周できない見込みです。よく出るユニットから進めると、短い時間で点につながります。${pickBtn('freq')}`;
+      else if (k.over) note = `残りの日数では、${md(k.aEnd)}までに一周できません。計画を立て直すと、演習の時間も残して組み直します。`;
+      else if (status[0] === 'behind' || late) note = '早く進めるには、教材の「先に解く」から始めて、間違えた節だけを読みます。';
     } else if (p.stage === 'A') {
       // 演習期・仕上げ: 教材の残り・新しいテーマ・過去問(本番レベル演習)
       const pastBehind = k.pastExp - k.pastDone, t = p.trend;
       status = p.unitsRemaining ? ['behind', `教材が残り ${p.unitsRemaining}ユニット`]
         : (k.pastTotal && pastBehind > 1 ? ['behind', `過去問が ${pastBehind}回 遅れ`] : ['ontrack', '計画どおり']);
-      if (k.pastTotal) {
-        bar = { done: pct(k.pastDone, k.pastTotal), mark: pct(k.pastExp, k.pastTotal), exp: `今日の目安 ${k.pastExp}`,
-          now: `過去問 <b>${k.pastDone}</b> / ${k.pastTotal}回`, goal: `科目Aまで あと${k.daysToExam}日` };
-      }
+      if (k.pastTotal) bar = pastBar();
       items = [
-        p.unitsRemaining ? ['教材の残り', num(p.unitsRemaining, 'ユニット'), '1週間で終えましょう']
+        p.unitsRemaining ? ['教材の残り', num(p.unitsRemaining, 'ユニット'), p.tooMuch ? '全部は終わらない見込みです' : `${md(k.inputDone)}ごろまでに`]
           : ['新しいテーマ', t.left ? `あと ${num(t.left, 'ユニット')}` : '完了', !t.left ? '' : t.left > t.days
             ? `1日${Math.ceil(t.left / t.days)}ユニットずつ` : `1日1つで、${md(new Date(Date.now() + (t.left - 1) * 86400000))}に終わります`],
-        k.pastTotal ? ['過去問', k.pastEvery ? num(`${k.pastEvery}日に 1`, '回') : '仕上げ', k.pastLeft ? `残り${k.pastLeft}回を、試験の3日前までに` : '']
-          : ['本番レベル<wbr>演習', num(`${p.partsDone} / ${AP.parts.length}`, 'パート'), '60%以上でクリア'],
-        ['1日の目安', mins, '復習と用語カードを含めて'],
+        practice(),
+        daily,
       ];
-      if (p.phaseIdx === 2) note = '仕上げの時期です。間違えた問題の復習と、時間配分の練習を優先しましょう。';
+      if (p.tooMuch) note = `時間が足りないときは、よく出るユニットから進めると、短い時間で点につながります。${pickBtn('freq')}`;
+      else if (p.phaseIdx === 2) note = '仕上げの時期です。間違えた問題の復習と、時間配分の練習を優先しましょう。';
     } else {
-      // 科目B対策
+      // 科目B対策: 1日に解く数は、使える時間で決まる(平日と土日で違うことがある)
+      const [wd, we] = k.bigs, even = wd.n === we.n && wd.mins === we.mins;
       status = ['ontrack', '科目B 対策'];
       items = [
         ['科目Bまで', num(p.daysLeft, '日'), md(p.examB)],
-        ['本番の長さの問題', '毎日 1問', p.papersLeft ? `科目Bの長文(あと${p.papersLeft}問)→ IPAの過去問` : 'IPAの過去問を、新しい回から'],
-        ['1日の目安', mins, '1問(30分)+ 見直し・午後演習'],
+        ['1日に解く数', even ? `毎日 ${num(wd.n, '問')}` : `平日 ${num(wd.n, '問')}`, `${even ? '' : `土日は ${we.n}問<br>`}${k.lastDays ? 'できなかった設問の解き直しを先に'
+          : p.papersLeft ? `科目Bの長文(あと${p.papersLeft}問)→ IPAの過去問` : 'IPAの過去問を、新しい回から'}`],
+        ['1日の目安', `${even ? '' : '平日 '}約${num(wd.mins, '分')}`, even ? '1問30分 + 見直し・午後演習' : `土日は 約${we.mins}分`],
       ];
       if (!p.mockBDone) note = '試験の前に1回は、模試タブの「科目Bの模試」(5問・150分)で時間配分を確かめます。';
     }
     // 遅れているとき・教材が残ったまま演習期に入ったとき: 今の進み具合で計画を立て直せるようにする
-    const replan = p.stage === 'A' && status[0] === 'behind' ? '<button class="btn-mini replan-btn" data-replan>今の進み具合で計画を立て直す</button>' : '';
+    const replan = p.stage === 'A' && (status[0] === 'behind' || (k.over && !k.suggest && !p.late)) ? '<button class="btn-mini replan-btn" data-replan>今の進み具合で計画を立て直す</button>' : '';
     // 1日に使える時間を設定しているとき: その時間で間に合うか。未設定なら、設定を案内する
     const bp = k.budgetPlan;
     let budgetLine = '';
     if (p.stage === 'A' && p.phaseIdx === 0 && p.unitsRemaining) {
       const short = bp ? Math.ceil((bp.needWeekMins - bp.haveWeekMins) / 10) * 10 : 0;
       budgetLine = !bp ? '1日に使える時間を設定すると、今日のメニューの量がその時間に合います。'
-        : `平日${k.w}分・土日${k.h}分で進めると、${bp.finishBy ? `一周は <b>${md(bp.finishBy)}ごろ</b>です。${bp.enough ? '目標に間に合います。' : short > 0 ? `間に合わせるには、<b>週にあと約${short}分</b> 必要です。` : '目標とほぼ同じです。'}`
+        : `平日${k.w}分・土日${k.h}分で進めると、${bp.finishBy ? `一周は <b>${md(bp.finishBy)}ごろ</b>です。${bp.enough ? '目標に間に合います。' : k.over ? '' : short > 0 ? `間に合わせるには、<b>週にあと約${short}分</b> 必要です。` : '目標とほぼ同じです。'}`
           : '復習と用語カードで時間がいっぱいです。教材を進める時間を足しましょう。'}`;
-    } else if (p.stage === 'A' && k.pastLeft && k.w && k.longLimited) {
-      budgetLine = `過去問(1回 約150分)は、時間の取れる日に入れています。試験の前日までにあと <b>${k.longDays}日</b>です。${k.longDays < k.pastLeft ? '足りない分は、40問ずつ2日に分けて進めましょう。' : ''}`;
+    } else if (p.stage === 'A' && k.pastLeft && k.w && k.longLimited && k.longDays) {
+      budgetLine = `過去問(1回 約150分)は、時間の取れる日に入れています。試験の2日前までにあと <b>${k.longDays}日</b>です。${k.longDays < k.pastLeft ? '足りない分は、40問ずつ2日に分けて進めましょう。' : ''}`;
     }
+    const fit = p.stage === 'A' ? Study.suggestHtml() : '';
     const budgetHtml = budgetLine
       ? `<p class="pace-note pace-budget">${budgetLine} <button class="btn-text" data-open-plan>${k.w ? '時間を変更' : '時間を設定する'}</button></p>` : '';
     const steps = p.phases.map((ph, i) => {
@@ -468,7 +507,7 @@ const Course = (() => {
           <div class="pace-item ${late ? 'is-late' : ''}"><p class="pi-label">${label}</p><p class="pi-val"><span class="nb">${val}</span>${sub ? `<span class="pi-sub">${sub}</span>` : ''}</p></div>`).join('')}
         </div>
         ${note || replan ? `<p class="pace-note">${note} ${replan}</p>` : ''}
-        ${budgetHtml}
+        ${budgetHtml}${fit}
         <details class="pace-plan">
           <summary>試験日までの道のり</summary>
           <ol class="pace-steps">${steps}</ol>
@@ -544,14 +583,15 @@ const Course = (() => {
         </div>
         <div class="plan-cal" id="plan-budget">
           <p class="pcal-title">1日に使える時間</p>
-          <p class="plan-note">設定すると、今日のメニューをその時間に収まる量にします(復習と用語カードは必ず入ります)。過去問や模試のような長い課題は、120分以上取れる日に回します。</p>
+          <p class="plan-note">設定すると、今日のメニューをその時間に収まる量にします(復習と用語カードは必ず入ります)。過去問や模試のような長い課題は、120分以上取れる日に回します。${p.speed.n
+    ? `教材にかかる時間は、最近終えた${p.speed.n}ユニットの記録から、<b>標準の${p.speed.rate}倍</b>で見積もっています。` : ''}</p>
           <div class="pcal-row">
             ${[['weekday', '平日', [30, 45, 60, 90, 120, 180]], ['holiday', '土日', [60, 90, 120, 180, 240, 300]]].map(([kind, label, opts]) => {
               const cur = Plan.budgets()[kind];
               return `<label class="pcal-time">${label}
                 <select data-budget="${kind}" aria-label="${label}に使える時間">
                   <option value="0" ${cur ? '' : 'selected'}>指定なし</option>
-                  ${opts.map((m) => `<option value="${m}" ${cur === m ? 'selected' : ''}>${m >= 120 ? `${m / 60}時間` : `${m}分`}</option>`).join('')}
+                  ${opts.map((m) => `<option value="${m}" ${cur === m ? 'selected' : ''}>${hours(m)}</option>`).join('')}
                 </select></label>`;
             }).join('')}
           </div>
@@ -584,6 +624,7 @@ const Course = (() => {
     if (act === 'pastredo') return PastNote.open(id, { focus: 'redo' });
     if (act === 'case') { App.navigate('practice'); return id ? Afternoon.start(id) : Afternoon.renderMenu(); }
     if (act === 'paper') { App.navigate('practice'); return Paper.start(id) || Afternoon.renderMenu({ focus: 'pm-papers' }); }
+    if (act === 'redo') { App.navigate('practice'); return Redo.start(id); }
     if (act === 'mockb') return Paper.toMock(true);
     if (act === 'pmfields') { App.navigate('practice'); return Afternoon.renderMenu({ focus: 'pm-fields' }); }
     if (act === 'pmpast') { App.navigate('practice'); return Afternoon.renderMenu({ focus: 'pm-past', key: id }); }
@@ -604,6 +645,7 @@ const Course = (() => {
     const s = Store.streakInfo();
     const goalPct = Math.min(100, Math.round((s.todayCount / s.goal) * 100));
     const goalDone = s.todayCount >= s.goal;
+    const time = Study.today();
     const goalOptions = [10, 20, 30, 50]
       .map((n) => `<option value="${n}" ${n === s.goal ? 'selected' : ''}>${n}問</option>`).join('');
 
@@ -619,7 +661,7 @@ const Course = (() => {
             <select id="daily-goal" class="daily-goal-select" aria-label="1日の目標問題数">${goalOptions}</select>
           </div>
           <div class="daily-goal-bar"><div class="daily-goal-fill ${goalDone ? 'done' : ''}" style="width:${goalPct}%"></div></div>
-          <span class="daily-goal-count">${s.todayCount} / ${s.goal} 問${goalDone ? ' ・ 目標達成!' : ''}</span>
+          <span class="daily-goal-count"><span>${s.todayCount} / ${s.goal} 問${goalDone ? ' ・ 目標達成!' : ''}</span>${time >= 60 ? `<span id="daily-time">学習 ${Study.text(time)}</span>` : ''}</span>
         </div>
       </div>`;
   }
@@ -647,7 +689,7 @@ const Course = (() => {
     const units = Order.trendUnits();
     if (!units.length) return '';
     const done = units.filter((u) => Store.isUnitCleared(u.id)).length;
-    const next = p.trend.now ? p.trend.next : null;
+    const next = p.late ? (Order.isTrend(p.nextUnit.id) ? p.nextUnit : null) : p.trend.now ? p.trend.next : null;
     const asked = units.reduce((n, u) => n + Order.seenOf(u), 0);
     const status = done === units.length ? '完了' : (next || done ? '学習中' : '');
     const list = (us) => us.map((u, i) => unitRow(u, i + 1, next && next.id === u.id, Field.tag(Order.partIdOf(u.id)))).join('');
@@ -1080,14 +1122,16 @@ const Course = (() => {
     reading = null;
     if (Store.readPos(unit.id) !== null) Store.setReadPos(unit.id, null);
   }
-  // 次のユニットへのボタン。同じまとまり(基礎 / 新しいテーマ)の残りを先に。基礎が終わったら「新しいテーマ」へ。まだ出ていない新しい論点は最後
+  // 次のユニットへのボタン。同じまとまり(基礎 / 新しいテーマ)の残りを先に。基礎が終わったら「新しいテーマ」へ。まだ出ていない新しい論点は最後。
+  // よく出る順に進めているときは、その順の次
   function toNext(unit) {
+    const { late } = Plan.compute();
     const left = (list) => list.find((u) => !Store.isUnitCleared(u.id));
     const [a, b] = Order.isTrend(unit.id) ? [Order.trendUnits(), Order.units()] : [Order.units(), Order.trendUnits()];
-    const next = (unit.fresh && left(Order.freshUnits())) || left(a) || left(b) || left(Order.freshUnits());
+    const next = (late && late.picks.find((u) => u.id !== unit.id)) || (unit.fresh && left(Order.freshUnits())) || left(a) || left(b) || left(Order.freshUnits());
     if (!next) return [];
     const now = Order.active() ? Order.sectionOf(unit.id) : null;
-    const sec = Order.active() ? Order.sectionOf(next.id) : null;
+    const sec = Order.active() && !late ? Order.sectionOf(next.id) : null;
     // 講座の次のセクションに進む場合は、先に講義を見るよう案内する
     const label = sec && (!now || sec.no !== now.no)
       ? `次へ: Udemy §${sec.no}「${sec.title}」→ ${next.title}`

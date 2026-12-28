@@ -168,8 +168,10 @@ test('ハンズオン: 答えを見せるすべての画面につながってい
   // 一問一答(答えたあと・見直し)、科目Bの演習(答えたあと・見直し)、計算ドリル、科目Bの長文(採点)
   assert.match(read('js/quiz.js'), /Hands\.show\(document\.getElementById\('quiz-hands'\), q\.qid/);
   assert.match(read('js/quiz.js'), /Hands\.slot\(q\.qid\)/);
-  assert.match(read('js/afternoon.js'), /Hands\.show\(document\.getElementById\('case-hands'\), `\$\{cs\.id\}-\$\{qIdx\}`/);
-  assert.match(read('js/afternoon.js'), /Hands\.slot\(`\$\{cs\.id\}-\$\{i\}`\)/);
+  // 科目Bの設問の番号(qid)は、元の演習の番号と、元の設問の番号から作る(できなかった設問だけの解き直しでも、同じ番号になる)
+  assert.match(read('js/afternoon.js'), /\{ no, qid: `\$\{src\.id\}-\$\{no\}`/);
+  assert.match(read('js/afternoon.js'), /Hands\.show\(document\.getElementById\('case-hands'\), q\.qid/);
+  assert.match(read('js/afternoon.js'), /Hands\.slot\(q\.qid\)/);
   assert.match(read('js/drill.js'), /Hands\.show\(\$\('drill-hands'\), current\.hands/);
   assert.match(read('js/paper.js'), /Hands\.slot\(`\$\{p\.id\}:\$\{x\.key\}`\)/);
 });
