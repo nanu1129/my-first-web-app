@@ -620,7 +620,9 @@ const Afternoon = (() => {
           <button class="btn btn-ghost" id="case-menu">一覧へ戻る</button>
         </div>
         ${next ? `<p class="cb-next">次の演習: ${esc(next.title)}(${esc(nextWhere)})</p>` : ''}
+        ${NextUp.html(miss.length ? '見直したら、' : '')}
         ${review}
+        ${miss.length > 1 ? NextUp.html() : ''}
       </div></div>`;
     document.getElementById('case-menu').addEventListener('click', () => renderMenu());
     document.getElementById('case-retry').addEventListener('click', () => start(cs.id, true));

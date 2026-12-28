@@ -53,6 +53,17 @@ test('くらべる: 組ごとに、用語・説明・コツ・文がそろい、
   assert.ok(AP.pairs.length >= 60);
 });
 
+test('問題ごとの出やすさ(data/weights.js)が、いまの問題と教材に合っている(ずれていたら node ap-study/tests/weights.cjs)', () => {
+  const { build } = require('./weights.cjs');
+  assert.equal(read('data/weights.js'), build());
+  const Order = get('Order'), Relate = get('Relate');
+  // 番号の数え方が合っている: 出やすさは、その問題が結び付く教材の節の「出た回」の数と同じ
+  const asked = (q) => { const r = Relate.find(q); return r && r.sec ? Math.min(9, Order.tagsOf(r.sec).length) : 0; };
+  AP.allQuestions.filter((q, i) => i % 37 === 0).forEach((q) => assert.equal(Order.askedOf(q.qid), asked(q), q.qid));
+  assert.equal(Order.askedOf('chk-なし-0'), 0);
+  assert.equal(Order.valueOf('basics-99999'), 0);
+});
+
 test('くらべる: どの組も教材の節につながり、取り違えた2つの用語から組を引ける', () => {
   assert.deepEqual(plain(AP.pairs.filter((g) => !Pairs.lessonOf(g)).map((g) => g.id)), []);
   const m = Pairs.between('フェールソフト', 'フェールセーフ');

@@ -31,6 +31,11 @@ const Cards = (() => {
   }
   const DAY = 86400000;
 
+  // 「すべての分野」で出す分野。科目Aのあとの「今日のカード」は、科目Bで解く分野だけにする(分野を選んだときは、その分野)
+  function inScope(part) {
+    const only = part === 'all' ? Plan.focusParts() : [part];
+    return (t) => !only || only.includes(t.partId);
+  }
   // 期限が来た復習カード。忘れかけている順(「まだ」のカードが先。次に、予定の間隔の何倍たったかが大きい順)
   function dueCards(part) {
     const now = Date.now();
@@ -38,7 +43,7 @@ const Cards = (() => {
       const s = Store.cardState(keyOf(t));
       return s.box ? (now - (s.at || 0)) / (Store.CARD_STEPS[Math.min(s.box, Store.CARD_STEPS.length) - 1] * DAY) : Infinity;
     };
-    return AP.terms.filter((t) => part === 'all' || t.partId === part)
+    return AP.terms.filter(inScope(part))
       .filter((t) => { const s = Store.cardState(keyOf(t)); return s && s.due <= now; })
       .map((t) => ({ t, late: late(t) })).sort((a, b) => (a.late === b.late ? 0 : b.late - a.late)).map((x) => x.t);
   }
@@ -48,7 +53,7 @@ const Cards = (() => {
     const due = dueCards(part).slice(0, Math.max(0, REVIEW_LIMIT + (more || 0) - (acts.cardRev || 0)));
     const newLeft = Math.max(0, NEW_PER_DAY - (acts.cardNew || 0));
     const rank = (t) => (!t.unit ? 1 : Store.isUnitCleared(t.unit) ? 0 : 2); // t.unit: 「新しいテーマ」のユニットで出てきた用語
-    const fresh = AP.terms.filter((t) => (part === 'all' || t.partId === part) && !Store.cardState(keyOf(t)))
+    const fresh = AP.terms.filter(inScope(part)).filter((t) => !Store.cardState(keyOf(t)))
       .sort((a, b) => rank(a) - rank(b)).slice(0, newLeft);
     return Quiz.shuffle(due).concat(fresh);
   }
@@ -79,6 +84,15 @@ const Cards = (() => {
     if (section === 'pairs' && sub) { Pairs.show(sub); render(); Pairs.scrollToOpened(); return; }
     if (section === 'points') Notes.openRank(sub === 'rank', quiz);
     render();
+  }
+
+  // 今日のメニューから開く: 前に見ていた場所や絞り込みによらず、今日のカードを出す
+  function openToday() {
+    mode = 'today';
+    filter = 'all';
+    hold = false;
+    open('cards');
+    App.show('cards');
   }
 
   function statusOf(t) {
@@ -120,7 +134,7 @@ const Cards = (() => {
     const known = AP.terms.filter((t) => Store.isCardKnown(keyOf(t))).length;
     const solid = AP.terms.filter((t) => { const s = Store.cardState(keyOf(t)); return s && s.box >= 3; }).length;
     const chips = [
-      `<button class="chip ${filter === 'all' ? 'is-active' : ''}" data-filter="all">すべての分野</button>`,
+      `<button class="chip ${filter === 'all' ? 'is-active' : ''}" data-filter="all">${mode === 'today' && Plan.focusParts() ? '科目Bで解く分野' : 'すべての分野'}</button>`,
       ...AP.parts.map((p) => `<button class="chip ${filter === p.id ? 'is-active' : ''}" data-filter="${p.id}">${Field.label(p.id)}</button>`),
     ].join('');
 
@@ -163,7 +177,8 @@ const Cards = (() => {
            <p>${mode === 'today'
              ? '覚えたカードは、忘れかけた頃(1日後 → 3日後 → 7日後 …)にまた出てきます。新しいカードは1日10枚ずつ増えます。'
              : 'おつかれさま。「今日のカード」に戻ると、忘れかけたカードから復習できます。'}</p>
-           ${mode === 'today' && restDue ? `<button class="btn btn-primary" id="cards-more">続けて復習する(期限の来たカード あと${restDue}枚)</button>` : ''}
+           ${mode === 'today' ? NextUp.html() : ''}
+           ${mode === 'today' && restDue ? `<button class="btn btn-primary" id="cards-more">続けて復習する(次の${Math.min(restDue, REVIEW_LIMIT)}枚)</button>` : ''}
            ${mode === 'today' ? '<button class="btn btn-ghost" id="cards-all">すべてのカードを順に見る</button>' : '<button class="btn btn-ghost" id="cards-today">今日のカードに戻る</button>'}
            ${last ? `<p>${undoHtml()}</p>` : ''}
          </div>`;
@@ -329,5 +344,5 @@ const Cards = (() => {
     if (e.key === ' ') { e.preventDefault(); flip(); } else if (e.key === 'ArrowLeft') mark(false); else if (e.key === 'ArrowRight') mark(true);
   });
 
-  return { render, open, todayCount, maskDef };
+  return { render, open, openToday, todayCount, maskDef };
 })();

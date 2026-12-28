@@ -2,28 +2,10 @@
 const Stats = (() => {
   const $view = () => document.getElementById('view-stats');
 
-  // ---- 合格予測モデル(科目A・旧午前のシミュレーション) ----
-  // 教材が各分野の問題をカバーする割合 = 直近8回の問題のうち、基礎の教材で教えている論点の割合。
-  // 「新しいテーマ」のユニットを終えると増える。増える分 = その論点が出た割合 × 同じ論点がまた出る見込み(半分)
-  const REPEAT = 0.5;
-  const coverage = (p) => Math.min(0.9, Order.baseShare(p.id) + REPEAT * Order.trendShare(p.id));
-
-  // 分野ごとの期待正解数を計算して合計スコア(100点満点)を返す
-  function forecast(answers) {
-    const parts = AP.parts.map((p) => {
-      const n = Math.round((AP.examWeights[p.id] || 0) * 80); // 本試験での出題数
-      const a = answers[p.id] || { correct: 0, total: 0 };
-      // 実測正答率。データが少ない分野は「勘(25%)」寄りに控えめに見積もる
-      const acc = (a.correct + 1) / (a.total + 4);
-      const cov = coverage(p);
-      // 未収録論点は 勘25% + 実力に応じた上積み
-      const unc = 0.25 + 0.125 * acc;
-      const expected = n * (cov * acc + (1 - cov) * unc);
-      return { part: p, n, expected, acc, samples: a.total };
-    });
-    const totalExpected = parts.reduce((s, x) => s + x.expected, 0);
-    const score = Math.round((totalExpected / 80) * 100);
-    return { parts, score };
+  // 合格予測(科目A): 分野ごとの期待正解数(js/coach.js の outlook)を合計したスコア(100点満点)
+  function forecast() {
+    const parts = Coach.outlook();
+    return { parts, score: Math.round((parts.reduce((s, x) => s + x.expected, 0) / 80) * 100) };
   }
 
   function forecastComment(score, totalAnswers) {
@@ -216,16 +198,10 @@ const Stats = (() => {
     const units = Order.units(), trends = Order.trendUnits();
     const rate = totals.t ? Math.round((totals.c / totals.t) * 100) : 0;
 
-    // 弱点: 5問以上解いて正答率が最も低い分野(60%未満)
-    const weak = AP.parts
-      .map((p) => {
-        const a = answers[p.id];
-        return a && a.total >= 5 ? { part: p, rate: a.correct / a.total } : null;
-      })
-      .filter((x) => x && x.rate < 0.6)
-      .sort((a, b) => a.rate - b.rate)[0];
+    // 弱点: 5問以上解いて正答率が60%未満の分野のうち、本番で落とす問題がいちばん多くなりそうな分野
+    const weak = Coach.weakestPart({ rest: false, under: 0.6 });
 
-    const fc = forecast(answers);
+    const fc = forecast();
     return [`
       <div class="st-col">
       <div class="stat-tiles">
@@ -237,7 +213,7 @@ const Stats = (() => {
 
       <div class="panel">
         <h3>合格予測(科目A)</h3>
-        <p class="panel-note">これまでの分野別正答率と、本サイトの出題カバー範囲をもとにした「いま本番の科目Aを受けたら」の推定です。学習の目安としてどうぞ。${trends.length ? '「新しいテーマ」を終えると、カバー範囲が広がった分だけ上がります。' : ''}</p>
+        <p class="panel-note">分野ごとの最近の正答率(この2週間が中心)と、本サイトの出題カバー範囲をもとにした「いま本番の科目Aを受けたら」の推定です。学習の目安としてどうぞ。${trends.length ? '「新しいテーマ」を終えると、カバー範囲が広がった分だけ上がります。' : ''}</p>
         <div class="forecast-row">
           <p class="forecast-score">${fc.score}<small> 点 / 100</small></p>
           <div class="forecast-main">
@@ -258,11 +234,11 @@ const Stats = (() => {
 
       <div class="panel">
         <h3>分野別の正答率</h3>
-        <p class="panel-note">一問一答・演習・模試など、すべての解答の累積です。「予想」は、いま本番を受けたら、その分野で何問正解できそうかの目安です(まだ少ししか解いていない分野は、低めに見積もります)。</p>
+        <p class="panel-note">棒は、一問一答・演習・模試など、すべての解答の累積です。「最近」は、先週と今週の分だけの正答率。「予想」は、いま本番を受けたら、その分野で何問正解できそうかの目安です(まだ少ししか解いていない分野は、低めに見積もります)。</p>
         ${totals.t ? accuracyBars(answers, '未学習', fc) : '<p class="chart-empty">まだ解答がありません。ホームの学習マップから始めましょう。</p>'}
         ${weak ? `
           <div class="weak-callout">
-            <span><span class="pill pill-ng">弱点</span> <b>${esc(weak.part.name)}</b> が苦手みたい(正答率 ${Math.round(weak.rate * 100)}%)。間違えた問題や定着が浅い問題を集中的に解こう。</span>
+            <span><span class="pill pill-ng">弱点</span> <b>${esc(weak.part.name)}</b> を伸ばすと、点につながります(${weak.reason})。間違えた問題や定着が浅い問題を集中的に解こう。</span>
             <button class="btn btn-primary" id="weak-review" data-part="${weak.part.id}">${Coach.studiedQuestions(weak.part.id).length ? '弱点ドリル(10問)' : '教材から復習する'}</button>
           </div>` : ''}
       </div>
@@ -318,12 +294,12 @@ const Stats = (() => {
       .filter((x) => x.w.length)
       .sort((a, b) => b.w.length - a.w.length || b.w.length / b.u.checks.length - a.w.length / a.u.checks.length)
       .slice(0, 5);
-    const due = Plan.compute().review.due;
+    const { due, left, limit } = Plan.compute().review;
     const reasons = reasonPanel();
     return [`
       ${due ? `<div class="panel is-wide st-due">
-        <p><b>今日の復習</b>忘れかけの問題が <b class="st-num">${due}問</b> あります。1日の分をまとめて出します。</p>
-        <button class="btn btn-primary" id="due-start">今日の復習を始める</button>
+        <p><b>今日の復習</b>${left ? `今日の分は、あと <b class="st-num">${Math.min(due, left)}問</b> です。` : `今日の分は終わりました。続けるなら、次の <b class="st-num">${Math.min(due, limit)}問</b> を出します。`}本番によく出る論点と、忘れかけている問題から選びます。</p>
+        <button class="btn btn-primary" id="due-start">${left ? '今日の復習を始める' : '続けて復習する'}</button>
       </div>` : ''}
       <div class="panel ${reasons ? '' : 'is-wide'}">
         <h3>間違えた問題の復習</h3>
@@ -447,7 +423,7 @@ const Stats = (() => {
     return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
-  const expect = (x) => `<span class="acc-expect">予想 ${x.expected.toFixed(1)} / ${x.n}問</span>`;
+  const expect = (x) => `<span class="acc-expect"><span class="nb">予想 ${x.expected.toFixed(1)} / ${x.n}問</span>${x.recent ? ` ・ <span class="nb">最近 ${Math.round(x.rate * 100)}%</span>` : ''}</span>`;
   // 分野別正答率の横棒(HTML。スマホでも文字が小さくならない)
   // none: まだ解いていない分野に出す言葉 / fc: 合格予測。渡すと「予想 7.7 / 18問」も出す
   function accuracyBars(answers, none = '未学習', fc) {
