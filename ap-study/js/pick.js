@@ -22,26 +22,6 @@ const Pick = (() => {
     + 'chk-computer-3-13 chk-computer-3-15 chk-network-2-9 chk-trend-net-9 chk-strategy-4-15 chk-trend-os-0').split(' '));
   const isCalc = (q) => CALC_MORE.has(q.qid) || q.choices.filter(NUM).length >= 3 && /\d/.test(q.q) && /[=×÷√]|\d ?[−+] ?\d|→/.test(q.exp || '');
 
-  // 論点が直近8回に何問出たか。全問を一度に調べると重いので、画面を出したあとに少しずつ調べておく
-  const seen = new Map();
-  let warming = false;
-  const seenOf = (q) => {
-    if (!seen.has(q.qid)) { const r = Relate.find(q); seen.set(q.qid, r && r.sec ? Order.tagsOf(r.sec).length : 0); }
-    return seen.get(q.qid);
-  };
-  const ready = () => seen.size >= AP.allQuestions.length;
-  function warmUp(done) {
-    if (ready()) { done(); return; }
-    if (warming) return;
-    warming = true;
-    const step = () => {
-      const until = performance.now() + 12;
-      for (const q of AP.allQuestions) { if (!seen.has(q.qid)) seenOf(q); if (performance.now() > until) break; }
-      if (ready()) { warming = false; done(); } else setTimeout(step, 0);
-    };
-    setTimeout(step, 0);
-  }
-
   // 条件 ⇔ 短い文字列(途中でやめた問題を、同じ条件の続きとして見分けるために使う)
   const encode = (f) => [f.parts.join(','), f.kind, f.past, f.freq ? 'f' : '', f.done ? 'd' : '', f.n].join('|');
   function decode(s) {
@@ -74,7 +54,7 @@ const Pick = (() => {
     }[f.past];
     const inPart = (q) => f.parts.includes(q.partId) || (f.parts.includes('trend') && q.qid.startsWith('chk-') && Order.isTrend(Coach.unitOfQid(q.qid)));
     return AP.allQuestions.filter((q) => (!f.parts.length || inPart(q)) && (!f.kind || isCalc(q) === (f.kind === 'calc'))
-      && (!past || past(q)) && (!done || done.has(q.qid)) && (!f.freq || seenOf(q) >= FREQ));
+      && (!past || past(q)) && (!done || done.has(q.qid)) && (!f.freq || Order.askedOf(q.qid) >= FREQ));
   }
 
   Quiz.register('pick', (arg, questions) => {
@@ -107,12 +87,10 @@ const Pick = (() => {
       <div class="pk" id="pick"></div>`;
     $view().querySelector('[data-back]').addEventListener('click', () => App.navigate('practice'));
     paint();
-    warmUp(() => { if (document.getElementById('pick')) paint(); });
   }
   function paint() {
     const f = current();
-    const wait = f.freq && !ready();
-    const found = wait ? [] : matches(f);
+    const found = matches(f);
     const n = Math.min(f.n, found.length);
     const by = [...AP.parts].map((p) => [p, found.filter((q) => q.partId === p.id).length]).filter((x) => x[1]);
     const chip = (key, v, on, html) => `<button type="button" class="chip ${on ? 'is-active' : ''}" data-k="${key}" data-v="${esc(v)}" aria-pressed="${on}">${html}</button>`;
@@ -129,7 +107,7 @@ const Pick = (() => {
         ${row('1回の問題数', '', SIZES.map((v) => chip('n', v, f.n === v, `${v}問`)).join(''))}
       </div>
       <div class="pk-go">
-        <p role="status">${wait ? '問題を調べています…' : found.length ? `<span class="nb">当てはまる問題</span> <b class="nb">${found.length.toLocaleString()}問</b>` : '当てはまる問題がありません。条件を1つ外してみましょう。'}</p>
+        <p role="status">${found.length ? `<span class="nb">当てはまる問題</span> <b class="nb">${found.length.toLocaleString()}問</b>` : '当てはまる問題がありません。条件を1つ外してみましょう。'}</p>
         ${by.length > 1 ? `<ul class="pk-by">${by.map(([p, c]) => `<li><span>${Field.label(p.id)}</span><b>${c}</b></li>`).join('')}</ul>` : ''}
         <button class="btn btn-primary" id="pick-start" ${n ? '' : 'disabled'}>${n ? `${n}問を解く →` : '解く'}</button>
       </div>`;

@@ -550,7 +550,9 @@ const Quiz = (() => {
             <button class="btn ${hasPrimary || (wrong.length && wrong.length < r.total) ? 'btn-ghost' : 'btn-primary'}" id="result-back">${esc(cfg.backLabel || '戻る')}</button>
             ${cfg.record ? '' : `<button class="btn btn-ghost" id="result-retry">${cfg.retryLabel || 'もう一度挑戦'}</button>`}
           </div>
+          ${cfg.record ? '' : NextUp.html(wrong.length ? '見直したら、' : '')}
           ${review}
+          ${!isMock && wrong.length > 2 ? NextUp.html() : ''}
           ${cfg.record ? '<p class="rv-remove"><button class="btn-text" id="result-remove">この回の記録を消す</button></p>' : ''}
         </div>
       </div>`;

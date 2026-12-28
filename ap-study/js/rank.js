@@ -109,6 +109,8 @@ const Rank = (() => {
       b.setAttribute('aria-pressed', String(on));
       el.classList.toggle('is-done', on);
       paint(root);
+      // 今日の分を見直し終えたら、その場に「次の課題」を出す
+      if (added && Store.actsToday().points >= PER_DAY && !root.querySelector('.menu-next')) el.insertAdjacentHTML('afterend', NextUp.html());
     }));
     const again = root.querySelector('#rk-again');
     if (again) again.addEventListener('click', () => { Store.setSecReviewed(stages()[stage].items.map(keyOf), false); go(stage); });

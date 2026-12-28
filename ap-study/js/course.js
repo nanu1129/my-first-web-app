@@ -586,8 +586,8 @@ const Course = (() => {
   function runTask(act, id) {
     if (act === 'review') return Coach.startReview();
     if (act === 'unit' || act === 'trend') return openLesson(id);
-    if (act === 'part') return startPartExam(id);
-    if (act === 'weak') return Coach.startWeakDrill(id);
+    if (act === 'part') return id ? startPartExam(id) : App.navigate('practice');
+    if (act === 'weak') return id ? Coach.startWeakDrill(id) : App.navigate('practice');
     if (act === 'drill') { App.navigate('practice'); return Drill.render(); }
     if (act === 'trace') { App.navigate('practice'); return Trace.start(id) || Trace.renderMenu(); }
     if (act === 'mock') return App.navigate('exam');
@@ -597,7 +597,7 @@ const Course = (() => {
     if (act === 'mockb') return Paper.toMock(true);
     if (act === 'pmfields') { App.navigate('practice'); return Afternoon.renderMenu({ focus: 'pm-fields' }); }
     if (act === 'pmpast') { App.navigate('practice'); return Afternoon.renderMenu({ focus: 'pm-past', key: id }); }
-    if (act === 'cards') return App.navigate('cards');
+    if (act === 'cards') return Cards.openToday();
     if (act === 'points') { Cards.open('points', 'rank', true); return App.show('cards'); }
     if (act === 'apply') return window.open(Plan.IPA_URL, '_blank', 'noopener');
     if (act === 'guide') return Guide.open();
@@ -1120,5 +1120,5 @@ const Course = (() => {
     };
   });
 
-  return { renderHome, openLesson, leaveLesson, has: (unitId) => !!findUnit(unitId) };
+  return { renderHome, openLesson, leaveLesson, has: (unitId) => !!findUnit(unitId), runTask };
 })();

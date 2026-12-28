@@ -8,7 +8,8 @@ const Store = (() => {
   const DAY = 86400000;
   // 記録の形の版。同期する項目を増やしたり形を変えたりしたら1つ上げる。
   // 同期では、自分より新しい版が書いた記録を見つけたら書き込まない(古い画面が新しい項目を消さないように)
-  const DATA_VERSION = 4;
+  // 5: 間隔反復のまとめ方を「あとから解いた方」に変えた(前の版は、反復回数の多い方を採用していた)
+  const DATA_VERSION = 5;
 
   const ymd = (t) => {
     const d = new Date(t);
@@ -18,6 +19,9 @@ const Store = (() => {
     const [y, m, d] = s.split('-').map(Number);
     return new Date(y, m - 1, d).getTime();
   };
+
+  // その日を含む週の、月曜日の日付
+  const mondayOf = (t) => { const d = new Date(t); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymd(d.getTime()); };
 
   const defaults = () => ({
     v: 2,
@@ -131,6 +135,16 @@ const Store = (() => {
   const MOCK_MAX = 40;
   const newestMocks = (m) => Object.fromEntries(Object.entries(m).sort((p, q) => q[0] - p[0]).slice(0, MOCK_MAX));
 
+  // 間隔反復の記録を付けた時刻(最後に解いた時刻)。次の予定は、いつも「解いた時刻 + 間隔」なので、逆算できる
+  const srsAt = (s) => (s.due || 0) - (s.interval || 0) * DAY;
+  // 前の版の同期で消えてしまった「間違えた」記録を、正誤の最終時刻から戻す。
+  // 間隔反復の記録より後に間違えていたら: そのあと正解していれば1回目、していなければ0回目(明日もう一度)から
+  function healSrs(s, wrongAt, rightAt) {
+    if (wrongAt <= srsAt(s) + 1000) return s; // 正誤と間隔反復は続けて記録するので、ずれは1秒もない
+    const right = rightAt > wrongAt;
+    return { reps: right ? 1 : 0, interval: 1, due: (right ? rightAt : wrongAt) + DAY };
+  }
+
   // ---------- マージ(同期用の純粋関数) ----------
   // 同じデータに何度適用しても結果が変わらないように設計している
   function mergeStates(a, b) {
@@ -192,20 +206,25 @@ const Store = (() => {
       out.pastNotes[id] = m;
     });
 
-    // 間隔反復: 学習が進んでいる方(反復回数が多い、同数なら次回が先の方)を採用
-    const sk = new Set([...Object.keys(a.srs || {}), ...Object.keys(b.srs || {})]);
-    sk.forEach((id) => {
-      const x = (a.srs || {})[id], y = (b.srs || {})[id];
-      if (!x || !y) { out.srs[id] = x || y; return; }
-      out.srs[id] = (y.reps > x.reps || (y.reps === x.reps && (y.due || 0) > (x.due || 0))) ? y : x;
-    });
-
     // 正誤の最終時刻: 新しい方。復習リストはこの2つから導出するので削除も正しく伝わる
     ['lastWrong', 'lastRight'].forEach((k) => {
       const keys = new Set([...Object.keys(a[k] || {}), ...Object.keys(b[k] || {})]);
       keys.forEach((id) => {
         out[k][id] = Math.max((a[k] || {})[id] || 0, (b[k] || {})[id] || 0);
       });
+    });
+
+    // 間隔反復: あとから解いた方を採用(間違えて「明日もう一度」に戻した記録が、前の「覚えた」記録に負けて消えないように)。
+    // 同時刻なら反復回数の多い方、それも同じなら次回が先の方(どちらの端末でマージしても同じ結果になるように)
+    const sk = new Set([...Object.keys(a.srs || {}), ...Object.keys(b.srs || {})]);
+    sk.forEach((id) => {
+      const x = (a.srs || {})[id], y = (b.srs || {})[id];
+      let s = x || y;
+      if (x && y) {
+        const tx = srsAt(x), ty = srsAt(y);
+        if (ty > tx || (ty === tx && (y.reps > x.reps || (y.reps === x.reps && (y.due || 0) > (x.due || 0))))) s = y;
+      }
+      out.srs[id] = healSrs(s, out.lastWrong[id] || 0, out.lastRight[id] || 0);
     });
 
     // 計算ドリルの種類ごとの結果: あとから解いた方。同時刻なら内容で決める(どちらの端末でマージしても同じになるように)
@@ -493,12 +512,28 @@ const Store = (() => {
     },
 
     // --- 解答の累積(分野別正答率) ---
+    // 最近の正答率も出せるように、週ごとの数も残す('月曜の日付|a:分野' = 解いた数、'月曜の日付|c:分野' = 正解した数)
     recordAnswer(partId, correct) {
       const a = mine().answers;
       const o = a[partId] || (a[partId] = { c: 0, t: 0 });
       o.t += 1;
       if (correct) o.c += 1;
+      const acts = mine().acts, w = mondayOf(Date.now());
+      const add = (k) => { acts[`${w}|${k}:${partId}`] = (acts[`${w}|${k}:${partId}`] || 0) + 1; };
+      add('a');
+      if (correct) add('c');
       save();
+    },
+    // 最近(今週と、その前の weeks−1 週)の分野別の正答数。全端末の合計 { 分野: { correct, total } }
+    recentAnswers(weeks) {
+      const from = mondayOf(Date.now() - (weeks - 1) * 7 * DAY), out = {};
+      Object.entries(sumBucket('acts')).forEach(([k, n]) => {
+        const m = k.match(/^(\d{4}-\d\d-\d\d)\|([ac]):(.+)$/);
+        if (!m || m[1] < from) return;
+        const o = out[m[3]] || (out[m[3]] = { correct: 0, total: 0 });
+        o[m[2] === 'c' ? 'correct' : 'total'] += n;
+      });
+      return out;
     },
     answerStats() {
       const sum = sumBucket('answers');
@@ -534,12 +569,6 @@ const Store = (() => {
       const d = load(), now = Date.now();
       d.cardSrs[key] = { box: prev ? prev.box : 0, due: prev ? prev.due : now, at: now };
       if (!d.cardSrs[key].box) delete d.cards[key];
-      save();
-    },
-    setCardKnown(key, known) {
-      const d = load();
-      if (known) d.cards[key] = true;
-      else delete d.cards[key];
       save();
     },
 
@@ -592,15 +621,20 @@ const Store = (() => {
       d.srs[qid] = { reps: 0, interval: 1, due: Date.now() + DAY };
       save();
     },
-    // 今日の復習キュー: 忘れかけている順に最大 limit 問。
-    // 「忘れかけ」は、前に解いてからの日数が、予定の間隔の何倍たったかで比べる(1日後の予定が2日たった問題は、
-    // 16日後の予定が18日たった問題より忘れている)。全部は解ききれない日でも、忘れそうな問題を先に救える
-    reviewQueue(qids, limit) {
+    // 今日の復習キュー: 「忘れかけの度合い × 出やすさ」の大きい順に最大 limit 問。
+    // ・忘れかけの度合い: 前に解いてからの日数が、予定の間隔の何倍たったか(1日後の予定が2日たった問題は、16日後の予定が18日たった問題より忘れている)
+    // ・出やすさ(valueOf): その問題の論点が、本番にどれだけ出ているか。渡さなければ、どの問題も同じとみなす
+    // 期限の来た問題は1日では解ききれないほどたまるので、本番の点につながる問題から先に出す。間違えたままの問題は、少し優先する
+    reviewQueue(qids, limit, valueOf) {
       const d = load();
       const now = Date.now();
-      const late = (s) => { const span = (s.interval || 1) * DAY; return (now - (s.due - span)) / span; };
+      const rank = (id) => {
+        const s = d.srs[id], span = (s.interval || 1) * DAY;
+        const late = Math.max(0, now - (s.due - span)) / span;
+        return Math.pow(late, 0.7) * (0.1 + (valueOf ? valueOf(id) : 1) + (s.reps ? 0 : 0.2));
+      };
       return qids.filter((id) => d.srs[id] && d.srs[id].due <= now)
-        .sort((x, y) => late(d.srs[y]) - late(d.srs[x]))
+        .map((id) => [rank(id), id]).sort((x, y) => y[0] - x[0]).map((x) => x[1])
         .slice(0, limit || qids.length);
     },
     srsState(qid) { return load().srs[qid] || null; },
@@ -647,6 +681,17 @@ const Store = (() => {
       const key = `${ymd(Date.now())}|${kind}`;
       acts[key] = (acts[key] || 0) + (n || 1);
       save();
+    },
+    // 名前が prefix で始まる種類の、最後に行った日 { 残りの名前: 'YYYY-MM-DD' }('weak:' → { security: '2027-01-08', … })
+    lastActDays(prefix) {
+      const out = {};
+      Object.entries(sumBucket('acts')).forEach(([k, n]) => {
+        const day = k.slice(0, 10), kind = k.slice(11);
+        if (n <= 0 || !kind.startsWith(prefix)) return;
+        const id = kind.slice(prefix.length);
+        if (!out[id] || out[id] < day) out[id] = day;
+      });
+      return out;
     },
     actsToday() {
       const prefix = `${ymd(Date.now())}|`;

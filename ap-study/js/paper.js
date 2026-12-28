@@ -317,7 +317,7 @@ const Paper = (() => {
     // 採点中は、まだ採点の残っている問題へ(後ろの問題から順に、なければ前の問題も)
     const todo = after.concat(s.ids.map((_, i) => i).filter((i) => i < s.cur)).find((i) => todoOf(byId(s.ids[i])));
     const btn = todo !== undefined ? to(todo, ' の採点へ') : to(after[0], ' の解説へ');
-    return btn ? `<div class="pq-end">${btn}</div>` : '';
+    return `${btn ? `<div class="pq-end">${btn}</div>` : ''}${s.stage === 'done' ? NextUp.html('見直したら、') : ''}`;
   }
   const sheetHtml = () => `${summaryHtml()}${setsHtml(s.stage === 'solve' ? solveCell : gradeCell)}${endHtml()}`;
   function sidesHtml() {

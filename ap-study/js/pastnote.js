@@ -232,6 +232,7 @@ const PastNote = (() => {
           <div class="pn-redo-head"><h3>③ 解き直しリスト</h3>${note.missed ? `<span class="pill ${note.wrong.length ? 'pill-accent' : 'pill-ok'}">${note.wrong.length ? `残り ${note.wrong.length}問` : '完了'}</span>` : ''}</div>
           <p class="panel-note">解説を読んで理解したら、日をあけて、何も見ずにもう一度解きます。自力で正解できたら「正解できた」を押します。「問題と解説」は、過去問道場(応用情報技術者試験ドットコム)の該当ページを、「教材」は、その論点を説明している節を開きます(令和4年以降の回)。</p>
           ${redoHtml}
+          ${(Store.actsToday().pastredo || 0) >= REDO_PER_DAY ? NextUp.html() : ''}
         </section>
       </div>`;
     bind();

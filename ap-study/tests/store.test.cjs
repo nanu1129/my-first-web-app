@@ -95,6 +95,115 @@ test('今日の復習キューは、間隔に対して長くたった(忘れか�
   assert.deepEqual(plain(Store.reviewQueue(['long', 'wrong', 'mid', 'later'], 2)), ['wrong', 'mid']);
 });
 
+test('今日の復習キュー: 出やすさを渡すと、本番によく出る論点の問題から先に出す。間違えたままの問題は、少し優先する', () => {
+  const now = Date.now();
+  const same = (reps) => ({ reps, interval: 3, due: now - DAY });
+  const { Store } = freshStore({
+    v: 2, deviceId: 'd1', counters: { d1: { answers: {}, reasons: {}, days: {} } },
+    srs: { rare: same(2), often: same(2), missed: same(0), old: { reps: 2, interval: 3, due: now - 30 * DAY }, never: same(2) },
+  });
+  const value = { rare: 0.25, often: 1.5, missed: 0.25, old: 0.25, never: 0 };
+  assert.deepEqual(plain(Store.reviewQueue(Object.keys(value), 0, (id) => value[id])), ['often', 'old', 'missed', 'rare', 'never']);
+});
+
+test('同期: 復習で間違えた記録は、別の端末やクラウドの「覚えた」記録に負けない(どちらの向きにまとめても同じ)', () => {
+  const now = Date.now();
+  const { Store } = freshStore();
+  const before = Object.assign(Store.snapshot(), { srs: { q: { reps: 3, interval: 7, due: now - DAY } }, lastRight: { q: now - 8 * DAY } });
+  const { Store: phone } = freshStore(before);
+  phone.srsReview('q', false);
+  phone.markWrong('q', true);
+  const after = phone.snapshot();
+  [Store.mergeStates(before, after), Store.mergeStates(after, before)].forEach((m) => {
+    assert.equal(m.srs.q.reps, 0);
+    assert.ok(m.srs.q.due > now);
+  });
+});
+
+test('同期: 前の版で消えた「間違えた」記録は、正誤の最終時刻から戻す', () => {
+  const now = Date.now();
+  const { Store } = freshStore();
+  const old = Object.assign(Store.snapshot(), {
+    srs: { miss: { reps: 3, interval: 7, due: now - DAY }, again: { reps: 3, interval: 7, due: now - DAY }, ok: { reps: 2, interval: 3, due: now + DAY } },
+    lastWrong: { miss: now - 2 * DAY, again: now - 3 * DAY, ok: now - 9 * DAY },
+    lastRight: { miss: now - 8 * DAY, again: now - 2 * DAY, ok: now - 2 * DAY },
+  });
+  const m = plain(Store.mergeStates(old, Store.snapshot()).srs);
+  assert.deepEqual(m.miss, { reps: 0, interval: 1, due: now - DAY });  // 最後が間違い: 0回目から
+  assert.deepEqual(m.again, { reps: 1, interval: 1, due: now - DAY }); // そのあと正解: 1回目
+  assert.deepEqual(m.ok, { reps: 2, interval: 3, due: now + DAY });    // 食い違いがなければ、そのまま
+  assert.deepEqual(plain(Store.mergeStates(Object.assign({}, old, { srs: m }), old).srs), m); // 何度まとめても同じ
+});
+
+test('最近の正答率: 週ごとの数から、今週と前の週だけを全端末で合計する', () => {
+  const { Store } = freshStore();
+  [true, true, false].forEach((ok) => Store.recordAnswer('basics', ok));
+  const other = Store.snapshot();
+  const monday = (t) => { const d = new Date(t); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymd(d); };
+  other.counters = { phone: { answers: {}, reasons: {}, days: {}, acts: { [`${monday(Date.now() - 7 * DAY)}|a:basics`]: 4, [`${monday(Date.now() - 7 * DAY)}|c:basics`]: 1, [`${monday(Date.now() - 21 * DAY)}|a:basics`]: 50 } } };
+  Store.applyState(Store.mergeStates(other, Store.snapshot()));
+  assert.deepEqual(plain(Store.recentAnswers(2)), { basics: { correct: 3, total: 7 } });
+  assert.deepEqual(plain(Store.recentAnswers(1)), { basics: { correct: 2, total: 3 } });
+});
+
+// 2台の端末を持ち替えながら学習して、そのつど同期する。どの記録も、1台で全部やった場合と同じになるか
+test('同期の無作為テスト: 2台で交互に学習しても、1台で全部やった場合と同じ記録になる', () => {
+  let T = new Date(2026, 11, 28, 9).getTime(), seed = 1;
+  class Clock extends Date { constructor(...a) { if (a.length) super(...a); else super(T); } static now() { return T; } }
+  const make = (id) => {
+    const mem = new Map([['ap-study-v1', JSON.stringify({ v: 2, deviceId: id, counters: { [id]: { answers: {}, reasons: {}, days: {}, acts: {} } } })]]);
+    const ctx = vm.createContext({ localStorage: { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, v) }, Date: Clock, Math, JSON, Object, Array, Set, String, Number, console });
+    vm.runInContext(`${SRC}\nthis.Store = Store;`, ctx);
+    return ctx.Store;
+  };
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const n = (k) => Math.floor(rnd() * k), pick = (...a) => a[n(a.length)], yes = (p) => rnd() < p;
+  const q = () => pick('q1', 'q2', 'q3', 'q4'), u = () => pick('u1', 'u2'), e = () => pick('r07a', 'r07s');
+  // 1回の操作を決めて、端末に当てはめる関数を返す
+  const OPS = [
+    () => { const id = q(), ok = yes(0.6); return (S) => { S.recordAnswer('p', ok); S.markWrong(id, !ok); S.srsReview(id, ok); S.studyTick(); }; },
+    () => { const id = q(); return (S) => S.srsUnsure(id); },
+    () => { const id = u(), s = n(13); return (S) => S.setUnitResult(id, s, 12, s >= 10); },
+    () => { const id = u(), s = n(101); return (S) => { S.setPartExamResult(id, s, s >= 60); S.setCaseResult(id, s, s >= 60); }; },
+    () => { const id = e(), s = n(81); return yes(0.7) ? (S) => S.setPastExam(id, s, 80) : (S) => S.removePastExam(id); },
+    () => { const id = e(), no = 1 + n(3), s = pick('w', 'f', null); return (S) => S.setPastMark(id, no, s); },
+    () => { const id = e(), no = 1 + n(3), s = pick('メモ', ''); return yes(0.8) ? (S) => S.setPastMemo(id, no, s) : (S) => S.clearPastNote(id); },
+    () => { const id = e(), s = n(101); return yes(0.7) ? (S) => S.setPmExam(id, s) : (S) => S.removePmExam(id); },
+    () => { const id = pick('t1', 't2'), ok = yes(0.7); return (S) => S.cardReview(id, ok); },
+    () => { const k = pick('review', 'drill'); return (S) => S.logAct(k); },
+    () => { const k = pick('d1', 'd2'), ok = yes(0.5); return (S) => { S.drillResult(k, ok); S.addReason('guess'); }; },
+    () => { const id = u(), i = n(6); return (S) => S.setReadPos(id, i); },
+    () => { const id = u(), p = pick('a', 'b'), on = yes(0.5); return (S) => S.setPointMark(id, p, on); },
+    () => { const k = pick('s1', 's2'), on = yes(0.6); return (S) => S.setSecReviewed(k, on); },
+    () => { const v = n(50); return (S) => S.setPref('goal', v); },
+  ];
+  const view = (S) => {
+    const s = plain(S.snapshot());
+    const sort = (v) => (Array.isArray(v) ? v.map(sort) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort().map(([k, x]) => [k, sort(x)])) : v);
+    return sort({ units: s.units, parts: s.partExams, cases: s.cases, srs: s.srs, wrong: s.lastWrong, right: s.lastRight, cards: s.cardSrs, drills: s.drills,
+      past: S.pastExams().map((x) => [x.id, x.score]), pm: S.pmExams().map((x) => [x.id, x.score]), notes: ['r07a', 'r07s'].map((x) => S.pastNote(x)), answers: S.answerStats(), recent: S.recentAnswers(2),
+      acts: S.actsToday(), reasons: S.reasonCounts(), days: S.dayCounts(), read: ['u1', 'u2'].map((x) => S.readPos(x)), points: ['u1', 'u2'].map((x) => [...S.pointMarks(x)].sort()), secs: ['s1', 's2'].map((x) => S.secReviewed(x)), goal: S.pref('goal', 0) });
+  };
+  for (let round = 1; round <= 60; round++) {
+    seed = round;
+    T = new Date(2026, 11, 28, 9).getTime();
+    const devs = [['A', make('A')], ['B', make('B')]], one = make('A');
+    let cloud = null, cur = 0;
+    const sync = ([id, S]) => { cloud = Object.assign(plain(S.mergeStates(cloud, S.snapshot())), { deviceId: id }); S.applyState(plain(cloud)); };
+    for (let i = 0; i < 40; i++) {
+      T += 60000 + n(20) * 3600000;
+      if (yes(0.25)) { sync(devs[cur]); cur = 1 - cur; sync(devs[cur]); } // 端末を持ち替える
+      const run = OPS[n(OPS.length)]();
+      run(devs[cur][1]);
+      run(one);
+      if (yes(0.5)) sync(devs[cur]);
+    }
+    sync(devs[0]); sync(devs[1]); sync(devs[0]);
+    assert.deepEqual(plain(view(devs[0][1])), plain(view(one)), `1台のときと違う(${round}回目)`);
+    assert.deepEqual(plain(view(devs[1][1])), plain(view(devs[0][1])), `端末どうしで違う(${round}回目)`);
+  }
+});
+
 test('今日の復習キュー: 間隔が同じなら、期限切れが古い順に上限まで', () => {
   const now = Date.now();
   const { Store } = freshStore({

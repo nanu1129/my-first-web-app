@@ -230,6 +230,7 @@ const Trace = (() => {
           ${ex.unit ? '<button class="btn btn-ghost" id="trace-lesson">教材で確認</button>' : ''}
           <button class="btn btn-ghost" id="trace-menu">一覧へ戻る</button>
         </div>
+        ${NextUp.html()}
       </div></div>`;
     const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
     $view().querySelector('[data-back]').addEventListener('click', renderMenu);
