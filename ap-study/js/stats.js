@@ -285,13 +285,17 @@ const Stats = (() => {
   // 復習: 期限の来た問題・間違えたままの問題・間違え方の傾向
   function review() {
     const wrongQs = wrongQuestions();
-    const weak = Stumble.list();
+    const weak = Stumble.list(), redo = Redo.list();
     const { due, left, limit } = Plan.compute().review;
     const reasons = reasonPanel();
     return [`
       ${due ? `<div class="panel is-wide st-due">
         <p><b>今日の復習</b>${left ? `今日の分は、あと <b class="st-num">${Math.min(due, left)}問</b> です。` : `今日の分は終わりました。続けるなら、次の <b class="st-num">${Math.min(due, limit)}問</b> を出します。`}本番によく出る論点と、忘れかけている問題から選びます。</p>
         <button class="btn btn-primary" id="due-start">${left ? '今日の復習を始める' : '続けて復習する'}</button>
+      </div>` : ''}
+      ${redo.length ? `<div class="panel is-wide st-due" id="redo-panel">
+        <p><b>科目Bの解き直し</b>できなかった設問が、<b class="st-num">${redo.reduce((n, x) => n + x.n, 0)}問</b>(${redo.length}題)残っています。</p>
+        <button class="btn btn-ghost" id="redo-open">一覧を見る</button>
       </div>` : ''}
       ${weak.length ? `<div class="panel is-wide" id="weak-panel">
         <h3>読み直すとよい論点</h3>
@@ -311,6 +315,8 @@ const Stats = (() => {
       ${reasons}`, () => {
       const dueBtn = document.getElementById('due-start');
       if (dueBtn) dueBtn.addEventListener('click', () => Coach.startReview(() => App.navigate('stats', 'review')));
+    const redoBtn = document.getElementById('redo-open');
+    if (redoBtn) redoBtn.addEventListener('click', () => { App.navigate('practice'); Afternoon.renderMenu({ focus: 'pm-redo' }); });
     const reviewBtn = document.getElementById('review-start');
     if (reviewBtn) reviewBtn.addEventListener('click', () => Quiz.open('wrong'));
     const points = document.getElementById('weak-points');
@@ -350,6 +356,7 @@ const Stats = (() => {
   function log() {
     const history = Store.history();
     return [`
+      ${Study.panel()}
       ${calendarPanel()}
       <div class="panel">
         <h3>学習履歴</h3>
@@ -379,6 +386,7 @@ const Stats = (() => {
       <div class="danger-zone">
         <button id="reset-all">学習データをすべてリセットする</button>
       </div>`, () => {
+    Study.bindPanel($view(), () => render('log'));
     $view().querySelectorAll('[data-mock]').forEach((b) => b.addEventListener('click', () => MockLog.open(Number(b.dataset.mock))));
     document.getElementById('backup-export').addEventListener('click', exportBackup);
     const fileInput = document.getElementById('backup-file');
@@ -446,9 +454,8 @@ const Stats = (() => {
 
   // ---------- 学習カレンダー(直近12週) ----------
   function calendarPanel() {
-    const days = Store.dayCounts();
-    const DAY = 86400000;
-    const ymd = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    const days = Store.dayCounts(), times = Study.days();
+    const DAY = 86400000, { ymd } = Store;
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const dow = (today.getDay() + 6) % 7; // 月曜=0
     const start = today.getTime() - (dow + 7 * 11) * DAY; // 11週前の月曜
@@ -458,9 +465,9 @@ const Stats = (() => {
       const t = start + i * DAY;
       if (t > today.getTime()) { cells += '<span class="cal-cell future"></span>'; continue; }
       const key = ymd(t);
-      const n = days[key] || 0;
-      if (n) { studied += 1; total += n; }
-      cells += `<span class="cal-cell l${level(n)}${key === ymd(today.getTime()) ? ' today' : ''}" title="${key}: ${n}問"></span>`;
+      const n = days[key] || 0, s = (times[key] || { all: 0 }).all, read = !n && s >= 600; // 教材を読んだだけの日(10分以上)も、学習した日
+      if (n || read) { studied += 1; total += n; }
+      cells += `<span class="cal-cell l${read ? 1 : level(n)}${key === ymd(today.getTime()) ? ' today' : ''}" title="${key}: ${n}問${s >= 60 ? `・${Study.text(s)}` : ''}"></span>`;
     }
     return `
       <div class="panel">

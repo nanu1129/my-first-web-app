@@ -9,6 +9,7 @@ const Afternoon = (() => {
     { v: 0, label: 'できなかった(×)', cls: 'ng' },
   ];
 
+  // 解いている演習。key: 途中経過の控えとURLに使う番号(解き直しは、演習の番号 + 印)/ redo: できなかった設問だけの解き直し
   let cs = null, qIdx = 0, answers = [];
   let draft = '', revealed = false; // 記述式の入力途中の状態
   let resumed = false;              // 途中から再開したところ(はじめの1問だけ知らせる)
@@ -31,6 +32,9 @@ const Afternoon = (() => {
   // 答えるたび・記述を入力するたびに保存し、途中で離れても、書きかけの解答ごと続きから始められるようにする
   const SAVE_KEY = 'ap-case-progress';
   const SAVE_MAX = 5, SAVE_DAYS = 30;
+  const caseOf = (id) => AP.cases.find((c) => c.id === id);
+  // 出す設問の番号: ふつうは全部。解き直しは、できなかった設問だけ
+  const nosOf = (key) => (Redo.is(key) ? Redo.keysOf(Redo.idOf(key)).map(Number) : caseOf(key).questions.map((_, i) => i));
   const stamp = (c) => c.questions.map((q) => q.q).join('|').split('').reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 0);
   function readSaved() {
     try { return JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {}; } catch (e) { return {}; }
@@ -45,7 +49,7 @@ const Afternoon = (() => {
   function save() {
     if (!cs || !clock.running() || !(answers.length || draft.trim())) return;
     const all = readSaved();
-    all[cs.id] = { at: Date.now(), h: stamp(cs), qIdx, answers, draft, revealed, ms: clock.ms(), orders: cs.questions.map((q) => (q._order ? q._order.join('') : '')) };
+    all[cs.key] = { at: Date.now(), h: stamp(caseOf(cs.id)), only: cs.questions.map((q) => q.no), qIdx, answers, draft, revealed, ms: clock.ms(), orders: cs.questions.map((q) => (q._order ? q._order.join('') : '')) };
     writeSaved(all);
   }
   function drop(id) {
@@ -53,14 +57,15 @@ const Afternoon = (() => {
     delete all[id];
     writeSaved(all);
   }
-  // 途中になっている演習 { c, at, qIdx, … }。設問が変わったもの・古いものは使わない
+  // 途中になっている演習 { c, at, qIdx, … }。設問が変わったもの・古いもの・ほかの端末で終えた解き直しは使わない
   function savedOf(id) {
-    const c = AP.cases.find((x) => x.id === id), s = readSaved()[id];
+    const redo = Redo.is(id), c = caseOf(Redo.idOf(id)), s = readSaved()[id];
     if (!c || !s || Date.now() - s.at > SAVE_DAYS * 86400000 || s.h !== stamp(c)) return null;
+    const nos = nosOf(id), qs = nos.map((i) => c.questions[i]);
     const okOrder = (q, o) => !q.choices || o === '' || o.split('').sort().join('') === q.choices.map((_, i) => i).join('');
-    if (!Array.isArray(s.answers) || !Array.isArray(s.orders) || !(s.qIdx >= 0 && s.qIdx < c.questions.length)
-      || !c.questions.every((q, i) => okOrder(q, s.orders[i]))) return null;
-    return Object.assign({ id, c }, s);
+    if ((redo && String(s.only) !== String(nos)) || !Array.isArray(s.answers) || !Array.isArray(s.orders) || !(s.qIdx >= 0 && s.qIdx < qs.length)
+      || !qs.every((q, i) => okOrder(q, s.orders[i]))) return null;
+    return Object.assign({ id, c, redo, title: `${redo ? '科目Bの解き直し' : '午後演習'}: ${c.title}`, sub: `設問${s.qIdx + 1} / ${qs.length}` }, s);
   }
   // 途中になっている演習の一覧(新しい順)
   const partials = () => Object.keys(readSaved()).map(savedOf).filter(Boolean).sort((a, b) => b.at - a.at);
@@ -211,7 +216,7 @@ const Afternoon = (() => {
   const fieldName = (c) => (fieldOf(c).no === 99 ? esc(c.field) : `問${fieldOf(c).no} ${esc(fieldOf(c).name)}`);
   // いちばん上に出す1題: 途中の演習 → 次に解く演習 → (すべてクリアしたら)点の低い演習
   function upNext() {
-    const half = partials()[0];
+    const half = partials().find((x) => !x.redo);
     if (half) return { c: half.c, label: '途中の演習', at: `設問${half.qIdx + 1} / ${half.c.questions.length}`, cta: '続きから' };
     const next = Plan.nextCase();
     if (next) return { c: next, label: '次に解く1題', at: `設問${next.questions.length}問`, cta: '始める' };
@@ -276,6 +281,7 @@ const Afternoon = (() => {
       <h2 class="view-title">午後演習(科目B形式)</h2>
       <p class="view-lead">科目B(旧午後)と同じ「長文を読んで設問に答える」形式です。<b>短い演習</b>で解き方をつかみ、<b>科目Bの長文</b>で本番の長さに慣れたら、<b>IPAの過去問</b>で仕上げましょう。</p>
       ${nextBox(next)}
+      ${Redo.panel()}
       ${guide()}
       ${Write.guide()}
       ${fieldPanel()}
@@ -295,8 +301,9 @@ const Afternoon = (() => {
     v.querySelector('[data-back]').addEventListener('click', Practice.renderMenu);
     Paper.bindPanel(v);
     v.querySelectorAll('[data-case]').forEach((b) => b.addEventListener('click', () => start(b.dataset.case)));
+    v.querySelectorAll('[data-redo]').forEach((b) => b.addEventListener('click', () => Redo.start(b.dataset.redo)));
     // 「選んでいない分野」を開いたかどうかは、一覧を描き直しても保つ
-    const others = v.querySelector('.case-others');
+    const others = v.querySelector('#pm-cases .case-others');
     if (others) others.addEventListener('toggle', () => { othersOpen = others.open; });
     v.querySelectorAll('.case-group').forEach((g) => g.querySelector('summary').addEventListener('click', () => { groupOpen[g.dataset.group] = !g.open; }));
     v.querySelector('#pm-fields > summary').addEventListener('click', () => { fieldsOpen = !v.querySelector('#pm-fields').open; });
@@ -357,17 +364,19 @@ const Afternoon = (() => {
     });
   }
 
-  // 途中で離れていたら、続きの設問から始める(fresh を渡すと、はじめから)
-  function start(id, fresh) {
-    const src = AP.cases.find((c) => c.id === id);
-    if (fresh) drop(id);
-    const saved = savedOf(id);
-    Nav.at(`practice/case/${id}`, src.title);
-    // 選択式の設問は出題ごとに選択肢をシャッフルする。qid は、選択肢ごとの説明(AP.choiceNotes)を引くための番号
+  // 途中で離れていたら、続きの設問から始める(fresh を渡すと、はじめから)。開けないときは false
+  function start(key, fresh) {
+    const src = caseOf(Redo.idOf(key)), nos = src ? nosOf(key) : [];
+    if (!nos.length) return false;
+    if (fresh) drop(key);
+    const saved = savedOf(key), redo = Redo.is(key);
+    Nav.at(`practice/case/${key}`, redo ? `解き直し: ${src.title}` : src.title);
+    // 選択式の設問は出題ごとに選択肢をシャッフルする。no は元の設問の番号、qid は、選択肢ごとの説明(AP.choiceNotes)を引くための番号
     cs = Object.assign({}, src, {
-      questions: src.questions.map((q, i) => {
-        if (!q.choices) return q;
-        const x = Object.assign({ qid: `${src.id}-${i}`, partId: src.partId }, q);
+      key, redo,
+      questions: nos.map((no, i) => {
+        const q = src.questions[no], x = Object.assign({ no, qid: `${src.id}-${no}`, partId: src.partId }, q);
+        if (!q.choices) return x;
         const o = saved && saved.orders[i] ? saved.orders[i].split('').map(Number) : null;
         return o ? Object.assign(x, { choices: o.map((k) => q.choices[k]), answer: o.indexOf(q.answer), _order: o }) : saved ? x : Quiz.withShuffledChoices(x);
       }),
@@ -387,6 +396,7 @@ const Afternoon = (() => {
       const top = document.querySelector('.case-q').getBoundingClientRect().top;
       if (top > window.innerHeight * 0.6) window.scrollTo(0, top + window.scrollY - 90);
     }
+    return true;
   }
 
   // 本文の段落。プログラムは等幅の整形済みテキスト、箇条書きなどの改行は <br>、__語__ は下線で表示する
@@ -410,7 +420,7 @@ const Afternoon = (() => {
     const paperScroll = prevPaper ? prevPaper.scrollTop : 0;
     $view().innerHTML = `
       <div class="case-layout">
-      <div class="crumb case-crumb"><button data-back>午後演習</button> › ${esc(cs.title)}</div>
+      <div class="crumb case-crumb"><button data-back>午後演習</button> › ${cs.redo ? '解き直し: ' : ''}${esc(cs.title)}</div>
       <div class="case-paper">
         <span class="lesson-part-tag">${esc(cs.field)}</span>
         <h2 class="lesson-title is-case">${esc(cs.title)}</h2>
@@ -418,8 +428,8 @@ const Afternoon = (() => {
         ${cs.text.map(paragraph).join('')}
       </div>
       <div class="q-card case-q">
-        <div class="q-line"><p class="q-source">設問 ${qIdx + 1} / ${cs.questions.length}${isWrite ? ' ・ <span class="pill pill-accent">記述式</span>' : ''}<span class="case-timer" id="case-timer" title="この演習にかかっている時間(アプリを離れている間は止まります)">経過 ${Clock.fmt(clock.ms())}</span></p>${Tools.buttons(['calc'])}</div>
-        ${resumed ? `<p class="quiz-resumed" role="status">前回の続き(設問${qIdx + 1})から始めています。<button class="btn-text" id="case-restart">はじめから解く</button></p>` : ''}
+        <div class="q-line"><p class="q-source">${cs.redo ? `<span class="nb">解き直し ${qIdx + 1} / ${cs.questions.length}</span> ・ <span class="nb">設問${q.no + 1}</span>` : `設問 ${qIdx + 1} / ${cs.questions.length}`}${isWrite ? ' ・ <span class="pill pill-accent">記述式</span>' : ''}<span class="case-timer" id="case-timer" title="この演習にかかっている時間(アプリを離れている間は止まります)">経過 ${Clock.fmt(clock.ms())}</span></p>${Tools.buttons(['calc'])}</div>
+        ${resumed ? `<p class="quiz-resumed" role="status">前回の続き(設問${q.no + 1})から始めています。<button class="btn-text" id="case-restart">はじめから解く</button></p>` : ''}
         <p class="q-text">${esc(q.q)}</p>
         ${isWrite ? writeBody(q, done) : choiceBody(q, done)}
         <div id="case-feedback">${done ? feedbackOf(q, answers[qIdx]) : ''}</div>
@@ -432,7 +442,7 @@ const Afternoon = (() => {
 
     $view().querySelector('[data-back]').addEventListener('click', () => renderMenu());
     const restart = document.getElementById('case-restart');
-    if (restart) restart.addEventListener('click', () => start(cs.id, true));
+    if (restart) restart.addEventListener('click', () => start(cs.key, true));
     save();
     if (done) {
       const btn = document.getElementById('case-next');
@@ -448,7 +458,7 @@ const Afternoon = (() => {
           if (top < 0 || top > window.innerHeight * 0.6) window.scrollTo(0, window.scrollY + top - 90);
         }
       });
-      Hands.show(document.getElementById('case-hands'), `${cs.id}-${qIdx}`, btn.parentNode);
+      Hands.show(document.getElementById('case-hands'), q.qid, btn.parentNode);
       const fb = document.getElementById('case-feedback');
       Quiz.settle($view().querySelector('.case-q .choices') || fb, fb, btn);
       return;
@@ -565,37 +575,43 @@ const Afternoon = (() => {
     return a === q.answer ? 1 : 0;
   }
 
-  function finish() {
-    clock.stop();
-    drop(cs.id);
-    const spent = clock.ms();
-    const total = cs.questions.length;
-    const pts = cs.questions.map((q, i) => pointOf(q, answers[i]));
-    const score = pts.reduce((s, p) => s + p, 0);
-    const percent = Math.round((score / total) * 100);
-    const pass = percent >= 60;
-    Store.setCaseResult(cs.id, percent, pass);
-    Store.logAct('case');
-    Store.addHistory({ kind: '午後演習', label: cs.title, score: Math.round(score * 10) / 10, total, pass });
-    const mark = (p) => (p === 1 ? '○' : (p > 0 ? '△' : '×'));
-    const hasWrite = cs.questions.some((q) => q.type === 'write');
-    // 見直し: × と △ の設問を、正解(解答例)・自分の解答・解説つきで並べる
-    const miss = cs.questions.map((q, i) => ({ q, a: answers[i], p: pts[i], i })).filter((x) => x.p < 1);
-    const review = miss.length ? `
+  const mark = (p) => (p === 1 ? '○' : (p > 0 ? '△' : '×'));
+  const marksRow = (pts) => `<div class="result-breakdown-row"><span>設問ごとの結果</span><b class="cb-marks">${pts.map((p) => `<span class="${p === 1 ? 'ok' : (p > 0 ? 'mid' : 'ng')}">${mark(p)}</span>`).join('')}</b></div>`;
+  // 見直し: × と △ の設問を、正解(解答例)・自分の解答・解説つきで並べる
+  function reviewHtml(miss) {
+    return miss.length ? `
       <div class="review-list">
         <h3>見直し(${miss.length}問)</h3>
-        ${miss.map(({ q, a, p, i }) => `
+        ${miss.map(({ q, a, p }) => `
           <div class="review-item">
-            <p class="rv-meta">設問${i + 1}${q.type === 'write' ? ' ・ 記述式' : ''} ・ ${mark(p)}</p>
+            <p class="rv-meta">設問${q.no + 1}${q.type === 'write' ? ' ・ 記述式' : ''} ・ ${mark(p)}</p>
             <p class="rv-q">${esc(q.q)}</p>
             ${q.type === 'write'
               ? `<p class="rv-a">解答例: ${esc(q.model)}</p>${a && a.text ? `<p class="rv-mine">自分の解答: ${esc(a.text)}</p>` : ''}`
               : `<p class="rv-a">正解: ${KEYS[q.answer]} ${esc(q.choices[q.answer])}</p><p class="rv-your">自分の解答: ${KEYS[a]} ${esc(q.choices[a])}</p>`}
             <p class="rv-exp">${Wrap.keep(esc(q.exp))}</p>
             ${q.choices ? Why.review(q, a) : ''}
-            ${Hands.slot(`${cs.id}-${i}`)}
+            ${Hands.slot(q.qid)}
           </div>`).join('')}
       </div>` : '';
+  }
+
+  function finish() {
+    clock.stop();
+    drop(cs.key);
+    const spent = clock.ms();
+    const total = cs.questions.length;
+    const pts = cs.questions.map((q, i) => pointOf(q, answers[i]));
+    const score = pts.reduce((s, p) => s + p, 0);
+    const miss = cs.questions.map((q, i) => ({ q, a: answers[i], p: pts[i] })).filter((x) => x.p < 1);
+    Store.setMiss(cs.id, Object.fromEntries(miss.map((x) => [x.q.no, x.p]))); // できなかった設問は、日をあけてもう一度出す
+    if (cs.redo) { finishRedo(spent, pts, score, miss); return; }
+    const percent = Math.round((score / total) * 100);
+    const pass = percent >= 60;
+    Store.setCaseResult(cs.id, percent, pass);
+    Store.logAct('case');
+    Store.addHistory({ kind: '午後演習', label: cs.title, score: Math.round(score * 10) / 10, total, pass });
+    const hasWrite = cs.questions.some((q) => q.type === 'write');
     const long = AP.papers.find((p) => p.fieldId === cs.fieldId && !Store.caseState(p.id)); // 同じ分野の、まだ解いていない「科目Bの長文」
     const next = Plan.nextCase(cs.id);
     const nextWhere = next && (fieldOf(next).no === 99 ? next.field : `問${fieldOf(next).no} ${fieldOf(next).name}`);
@@ -611,8 +627,9 @@ const Afternoon = (() => {
           : '答えの根拠は必ず本文の中にあります。設問→本文の該当箇所の順に読み直してみましょう。'}
           ${hasWrite ? '<br>記述式は、△を1/2点として集計しています。' : ''}</p>
         <div class="result-breakdown case-breakdown">
-          <div class="result-breakdown-row"><span>設問ごとの結果</span><b class="cb-marks">${pts.map((p) => `<span class="${p === 1 ? 'ok' : (p > 0 ? 'mid' : 'ng')}">${mark(p)}</span>`).join('')}</b></div>
+          ${marksRow(pts)}
           <div class="result-breakdown-row"><span>かかった時間</span><b id="case-spent">${Clock.duration(spent)}</b></div>
+          ${miss.length ? `<p class="cb-note is-redo">${Redo.note(cs.id)}</p>` : ''}
           <p class="cb-note">本番の科目Bは、この演習より長い文章の1問を、約30分で解きます。${long ? '<button class="btn-text" id="case-paper">同じ分野の、本番サイズの長文を解く</button>' : ''}</p>
         </div>
         <div class="btn-row" style="justify-content:center">
@@ -621,7 +638,7 @@ const Afternoon = (() => {
         </div>
         ${next ? `<p class="cb-next">次の演習: ${esc(next.title)}(${esc(nextWhere)})</p>` : ''}
         ${NextUp.html(miss.length ? '見直したら、' : '')}
-        ${review}
+        ${reviewHtml(miss)}
         ${miss.length > 1 ? NextUp.html() : ''}
       </div></div>`;
     document.getElementById('case-menu').addEventListener('click', () => renderMenu());
@@ -629,6 +646,29 @@ const Afternoon = (() => {
     if (long) document.getElementById('case-paper').addEventListener('click', () => Paper.start(long.id));
     const goNext = document.getElementById('case-next-case');
     if (goNext) goNext.addEventListener('click', () => start(goNext.dataset.next));
+    window.scrollTo(0, 0);
+  }
+
+  // 解き直しの結果: 点数は付けず、いくつできるようになったかを示す(ベストの点は、最後まで通して解いたときだけ変わる)
+  function finishRedo(spent, pts, score, miss) {
+    const total = pts.length, ok = total - miss.length;
+    Store.logAct('redo');
+    Store.addHistory({ kind: '科目Bの解き直し', label: cs.title, score: Math.round(score * 10) / 10, total, pass: !miss.length });
+    $view().innerHTML = `
+      <div class="quiz-shell"><div class="quiz-result">
+        <p class="result-verdict ${miss.length ? 'fail' : 'pass'}">${miss.length ? `あと${miss.length}問` : '解き直し 完了!'}</p>
+        <p class="score-big">${ok}<small> / ${total} 問 できた</small></p>
+        <p class="result-sub">${miss.length ? Redo.note(cs.id) || '解答例と見比べて、足りなかった言葉を確かめましょう。' : 'できなかった設問が、すべて解けるようになりました。'}</p>
+        <div class="result-breakdown case-breakdown">
+          ${marksRow(pts)}
+          <div class="result-breakdown-row"><span>かかった時間</span><b id="case-spent">${Clock.duration(spent)}</b></div>
+        </div>
+        <div class="btn-row" style="justify-content:center"><button class="btn btn-ghost" id="case-menu">一覧へ戻る</button></div>
+        ${NextUp.html(miss.length ? '見直したら、' : '')}
+        ${reviewHtml(miss)}
+        ${miss.length > 1 ? NextUp.html() : ''}
+      </div></div>`;
+    document.getElementById('case-menu').addEventListener('click', () => renderMenu());
     window.scrollTo(0, 0);
   }
 

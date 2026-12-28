@@ -13,7 +13,8 @@ const Paper = (() => {
   const byId = (id) => all().find((p) => p.id === id);
   const fieldOf = (p) => (AP.pmFields || []).find((f) => f.id === p.fieldId) || { no: 99, name: '' };
 
-  // いま開いているもの。key: 問題のid(模試は 'mock')/ ids: 解く問題 / cur: 表示中の問題(idsの番号)
+  // いま開いているもの。key: 問題のid(模試は 'mock'、解き直しは id + 印)/ ids: 解く問題 / cur: 表示中の問題(idsの番号)
+  // only: 解き直す解答欄の番号(できなかったところだけの解き直しのとき)
   // ans・marks: 問題のid → 解答欄ごとの答えと、採点(1・0.5・0。まだなら null)
   // stage: solve(解いている)→ grade(採点している)→ done(採点済み。答案を見直せる)
   let s = null;
@@ -22,7 +23,8 @@ const Paper = (() => {
   let ev = null;      // 本文に色を付けている根拠(解答欄の番号)
   const isMock = () => s.key === MOCK;
   const paper = () => byId(s.ids[s.cur]);
-  const limitMs = () => (isMock() ? MOCK_MINS : MINS) * 60000;
+  const minsOf = (x) => (x.key === MOCK ? MOCK_MINS : x.only ? Redo.minsOf(x.ids[0], x.only.length) : MINS); // 制限時間・目安の時間
+  const limitMs = () => minsOf(s) * 60000;
   const view = () => document.getElementById(isMock() ? 'view-exam' : 'view-practice');
   const isWide = () => window.matchMedia('(min-width: 1100px)').matches;
 
@@ -44,6 +46,8 @@ const Paper = (() => {
       label: `設問${i + 1}${set.subs.length > 1 ? `(${j + 1})` : ''}${it.k || it.label ? ` ${it.k || it.label}` : ''}`,
     }))));
   }
+  // 答える解答欄(解き直しでは、前にできなかったところだけ)
+  const askedOf = (p, st) => { const o = (st || s).only; return o ? slots(p).filter((x) => o.includes(x.key)) : slots(p); };
   const ansOf = (p, x) => ((s.ans[p.id] || {})[x.key]);
   const filled = (v) => v !== undefined && v !== null && String(v).trim() !== '';
   const answered = (p, ans) => slots(p).filter((x) => filled(((ans || s.ans)[p.id] || {})[x.key])).length;
@@ -68,10 +72,11 @@ const Paper = (() => {
     : x.type === 'num' ? `${comma(x.it.num)}${x.it.unit || ''}` : x.type === 'word' ? x.it.accept[0] : x.it.model);
   const mineOf = (x, v) => (!filled(v) ? '(未解答)' : x.type === 'choice' ? `${KEYS[v]} ${x.sub.group[v]}` : x.type === 'num' ? `${String(v).trim()}${x.it.unit || ''}` : String(v).trim());
   const marksOf = (id) => s.marks[id] || {};
-  const fullOf = (p) => slots(p).reduce((n, x) => n + x.it.pts, 0);
-  const scoreOf = (p) => slots(p).reduce((n, x) => n + x.it.pts * (marksOf(p.id)[x.key] || 0), 0);
+  const fullOf = (p) => askedOf(p).reduce((n, x) => n + x.it.pts, 0);
+  const scoreOf = (p) => askedOf(p).reduce((n, x) => n + x.it.pts * (marksOf(p.id)[x.key] || 0), 0);
   const pctOf = (p) => Math.round((scoreOf(p) / fullOf(p)) * 100);
-  const todoOf = (p) => slots(p).filter((x) => marksOf(p.id)[x.key] === null).length;
+  const todoOf = (p) => askedOf(p).filter((x) => marksOf(p.id)[x.key] === null).length;
+  const missOf = (p) => askedOf(p).filter((x) => marksOf(p.id)[x.key] < 1);
   const sum = (f) => s.ids.reduce((n, id) => n + f(byId(id)), 0);
 
   // ---------- 途中経過と、採点した答案(この端末にだけ保存する) ----------
@@ -108,19 +113,20 @@ const Paper = (() => {
     writeSaved({});
     s = null;
   }
-  // 残してある答案。設問が変わったものは使わない
+  // 残してある答案。設問が変わったもの・ほかの端末で先に終えた解き直しは使わない
   function savedOf(key) {
     const x = readSaved()[key];
     if (!x || !Array.isArray(x.ids) || !x.ids.length || !x.ids.every(byId) || x.h !== stamp(x.ids)) return null;
+    if (Redo.is(key) && x.stage !== 'done' && String(x.only) !== String(Redo.keysOf(x.ids[0]))) return null;
     return x;
   }
   // 途中になっているもの(ホームの「途中でやめた問題」に出す)
   function partials() {
     if (solving()) save(); // ホームは、開いている問題を閉じる前に描かれる。残り時間がずれないように、先に保存しておく
     return Object.keys(readSaved()).map(savedOf).filter((x) => x && x.stage !== 'done').map((x) => {
-      const n = x.ids.reduce((k, id) => k + slots(byId(id)).length, 0), done = x.ids.reduce((k, id) => k + answered(byId(id), x.ans), 0);
-      const mock = x.key === MOCK, left = Math.max(0, Math.ceil(((mock ? MOCK_MINS : MINS) * 60000 - x.ms) / 60000));
-      return { id: x.key, at: x.at, stage: x.stage, answered: done, total: n, left, title: mock ? '科目Bの模試' : `科目Bの長文: ${byId(x.key).title}`,
+      const n = x.ids.reduce((k, id) => k + askedOf(byId(id), x).length, 0), done = x.ids.reduce((k, id) => k + answered(byId(id), x.ans), 0);
+      const mock = x.key === MOCK, left = Math.max(0, Math.ceil((minsOf(x) * 60000 - x.ms) / 60000));
+      return { id: x.key, at: x.at, stage: x.stage, answered: done, total: n, left, title: mock ? '科目Bの模試' : `${x.only ? '科目Bの解き直し' : '科目Bの長文'}: ${byId(x.ids[0]).title}`,
         sub: x.stage === 'grade' ? '自己採点の途中' : `${n}か所中 ${done}か所まで解答${left ? ` ・ 残り 約${left}分` : ''}` };
     }).sort((a, b) => b.at - a.at);
   }
@@ -137,7 +143,7 @@ const Paper = (() => {
   });
   function paintClock(el, ms) {
     const left = limitMs() - ms;
-    el.textContent = left >= 0 ? `残り ${Clock.fmt(left + 999)}` : `${MINS}分を過ぎました +${Clock.fmt(-left)}`;
+    el.textContent = left >= 0 ? `残り ${Clock.fmt(left + 999)}` : `${minsOf(s)}分を過ぎました +${Clock.fmt(-left)}`;
     el.classList.toggle('is-late', left < (isMock() ? 10 : 5) * 60000);
   }
   // 別の画面へ移るとき: 続きを保存して、時計を止める(問題は、実践と模試の2か所に開くので、前の画面を残さない)
@@ -192,8 +198,9 @@ const Paper = (() => {
   }
   function textHtml() {
     const p = paper(), f = fieldOf(p), x = ev && slots(p).find((y) => y.key === ev);
-    // 採点のあとは、空欄に正解を入れて読めるようにする
-    const fill = s.stage === 'solve' ? null : Object.fromEntries(slots(p).filter((y) => y.it.k)
+    // 採点のあとは、空欄に正解を入れて読めるようにする(解き直しでは、できていた空欄に、はじめから入れておく)
+    const hide = s.stage === 'solve' ? askedOf(p).map((y) => y.key) : [];
+    const fill = Object.fromEntries(slots(p).filter((y) => y.it.k && !hide.includes(y.key))
       .map((y) => [y.it.k, y.type === 'choice' ? y.sub.group[y.it.answer] : y.type === 'num' ? comma(y.it.num) : rightOf(y)])); // 数値の単位は、本文のほうに書いてある
     const rt = (t) => rich(t, x && x.it.ev, fill);
     return `
@@ -238,20 +245,20 @@ const Paper = (() => {
       autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(v || '').replace(/"/g, '&quot;')}">${x.it.unit ? `<span class="pq-unit">${esc(x.it.unit)}</span>` : ''}`;
   }
   function setsHtml(cell) {
-    const p = paper(), list = slots(p);
-    return p.sets.map((set, i) => `
+    const p = paper(), list = askedOf(p);
+    return p.sets.map((set, i) => (!list.some((x) => set.subs.includes(x.sub)) ? '' : `
       <section class="pq-set">
         <h3>設問${i + 1}${set.q ? `<span>${linked(set.q)}</span>` : ''}</h3>
         ${set.subs.map((sub, j) => {
           const xs = list.filter((x) => x.sub === sub);
-          return `
+          return !xs.length ? '' : `
             <div class="pq-sub">
               <p class="pq-ask">${set.subs.length > 1 ? `<b>(${j + 1})</b> ` : ''}${linked(sub.ask)}<small>${xs.length > 1 ? `各${xs[0].it.pts}点` : `${xs[0].it.pts}点`}</small></p>
               ${sub.group && !isLong(sub) ? groupHtml(sub) : ''}
               ${xs.map((x) => cell(p, x)).join('')}
             </div>`;
         }).join('')}
-      </section>`).join('');
+      </section>`)).join('');
   }
   const kLabel = (x) => (x.it.k ? `<button type="button" class="pq-jump is-blank" data-to="${x.it.k}" aria-label="本文の空欄${x.it.k}を見る">${x.it.k}</button>` : x.it.label ? `<b class="pq-label">${x.it.label}</b>` : '');
   const solveCell = (p, x) => `<div class="pq-item is-${x.type}">${kLabel(x)}<div class="pq-field">${field(p, x)}</div></div>`;
@@ -286,7 +293,7 @@ const Paper = (() => {
   }
   // 採点のまとめ(すべて採点し終えたら、結果と次にすること)
   function summaryHtml() {
-    if (s.stage === 'solve') return '';
+    if (s.stage === 'solve') return s.only ? '<p class="pq-only">前にできなかったところだけを出しています。できていた空欄には、本文に答えを入れてあります。</p>' : '';
     const left = sum(todoOf), pts = sum(scoreOf), full = sum(fullOf), pct = Math.round((pts / full) * 100), pass = pct >= PASS;
     const late = s.timeup ? `<p class="pq-sum-note">${MOCK_MINS}分がたったので、ここまでの解答で採点しています。</p>` : '';
     if (left) {
@@ -297,11 +304,22 @@ const Paper = (() => {
         </div>`;
     }
     const over = s.ms - limitMs();
+    const again = isMock() ? (s.ids.some((id) => missOf(byId(id)).length) ? '×と△のところは、日をあけて「今日やること」に1題ずつ出ます。' : '') : missOf(paper()).length ? Redo.note(s.ids[0]) : '';
+    if (s.only) {
+      const n = askedOf(paper()).length, ng = missOf(paper()).length;
+      return `
+        <div class="pq-sum is-done ${ng ? '' : 'is-pass'}">
+          <p class="pq-sum-score"><b>${n - ng}</b> / ${n}か所 できた <span>${ng ? `あと${ng}か所` : 'できなかったところが、すべて解けるようになりました'}</span></p>
+          ${again ? `<p class="pq-sum-note">${again}</p>` : ''}
+          <div class="btn-row"><button type="button" class="btn btn-primary" id="paper-menu">一覧へ戻る</button></div>
+        </div>`;
+    }
     return `
       <div class="pq-sum is-done ${pass ? 'is-pass' : ''}">${late}
         <p class="pq-sum-score"><b>${fmtScore(pts)}</b> / ${full}点(${pct}%) <span>${pass ? '合格ライン(60%)を超えました' : '合格ラインは60%です'}</span></p>
         <p class="pq-sum-note">かかった時間 ${Clock.duration(s.ms)}(${isMock() ? `制限 ${MOCK_MINS}分` : `目安 ${MINS}分${over > 60000 ? `。あと${Math.ceil(over / 60000)}分ほど速く読めると、本番の時間に収まります` : ''}`})</p>
         ${pass ? '' : '<p class="pq-sum-note">×と△のところは「根拠を本文で見る」で、答えのもとになる文を確かめましょう。</p>'}
+        ${again ? `<p class="pq-sum-note">${again}</p>` : ''}
         <div class="btn-row">
           <button type="button" class="btn btn-primary" id="paper-menu">${isMock() ? '模試のページへ' : '一覧へ戻る'}</button>
           ${isMock() ? '' : '<button type="button" class="btn btn-ghost" id="paper-retry">もう一度解く</button>'}
@@ -322,7 +340,7 @@ const Paper = (() => {
   }
   const sheetHtml = () => `${summaryHtml()}${setsHtml(s.stage === 'solve' ? solveCell : gradeCell)}${endHtml()}`;
   function sidesHtml() {
-    const p = paper(), sheet = s.stage === 'solve' ? `設問 <small>${answered(p)}/${slots(p).length}</small>` : ev && side === 'text' ? '← 解説に戻る' : '採点と解説';
+    const p = paper(), sheet = s.stage === 'solve' ? `設問 <small>${answered(p)}/${askedOf(p).length}</small>` : ev && side === 'text' ? '← 解説に戻る' : '採点と解説';
     return `<button type="button" data-side="text" aria-pressed="${side === 'text'}">問題文</button><button type="button" data-side="sheet" aria-pressed="${side === 'sheet'}">${sheet}</button>`;
   }
 
@@ -330,7 +348,7 @@ const Paper = (() => {
     const p = paper();
     view().innerHTML = `
       <div class="pq${isMock() ? ' is-mock' : ''}${s.stage === 'solve' ? '' : ' is-graded'}" id="paper" data-side="${side}">
-        <div class="crumb pq-crumb"><button data-back>${isMock() ? '模擬試験' : '午後演習'}</button> › ${isMock() ? '科目Bの模試' : esc(p.title)}</div>
+        <div class="crumb pq-crumb"><button data-back>${isMock() ? '模擬試験' : '午後演習'}</button> › ${isMock() ? '科目Bの模試' : `${s.only ? '解き直し: ' : ''}${esc(p.title)}`}</div>
         <div class="pq-bar">
           ${isMock() ? tabsHtml() : ''}
           <div class="pq-bar-row">
@@ -446,7 +464,7 @@ const Paper = (() => {
 
   // ---------- 採点 ----------
   function askEnd() {
-    const left = sum((p) => slots(p).length) - sum((p) => answered(p));
+    const left = sum((p) => askedOf(p).length) - sum((p) => answered(p));
     if (left && !confirm(`まだ答えていないところが${left}か所あります。このまま採点に進みますか?`)) return;
     toGrade(false);
   }
@@ -458,7 +476,7 @@ const Paper = (() => {
     s.marks = {};
     s.ids.forEach((id) => {
       const p = byId(id);
-      s.marks[id] = Object.fromEntries(slots(p).map((x) => [x.key, judge(x, ansOf(p, x))]));
+      s.marks[id] = Object.fromEntries(askedOf(p).map((x) => [x.key, judge(x, ansOf(p, x))]));
       for (let i = answered(p); i > 0; i--) Store.studyTick();
     });
     s.cur = 0;
@@ -474,7 +492,14 @@ const Paper = (() => {
     const p = paper();
     s.marks[p.id][key] = v;
     const wasDone = s.stage === 'done', left = sum(todoOf);
-    if (wasDone) { Store.setCaseResult(p.id, pctOf(p), pctOf(p) >= PASS); keepMock(); } else if (!left) complete();
+    if (wasDone) {
+      if (!s.only) Store.setCaseResult(p.id, pctOf(p), pctOf(p) >= PASS);
+      keepMock();
+      // できなかったところの印も、直したところだけ合わせる(このあとに解き直した結果は、そのまま)
+      const m = Store.missOf(p.id) || {}, k = Object.assign({}, m.k);
+      if (v < 1) k[key] = v; else delete k[key];
+      Store.setMiss(p.id, k, m.at);
+    } else if (!left) complete();
     save();
     const y = window.scrollY, sheet = document.getElementById('paper-sheet');
     Hands.keep(sheet, () => { sheet.innerHTML = sheetHtml(); });
@@ -485,7 +510,17 @@ const Paper = (() => {
   function complete() {
     s.stage = 'done';
     s.doneAt = Date.now();
-    s.ids.forEach((id) => { const p = byId(id); Store.setCaseResult(id, pctOf(p), pctOf(p) >= PASS); });
+    s.ids.forEach((id) => {
+      const p = byId(id);
+      if (!s.only) Store.setCaseResult(id, pctOf(p), pctOf(p) >= PASS);
+      Store.setMiss(id, Object.fromEntries(missOf(p).map((x) => [x.key, marksOf(id)[x.key]]))); // できなかったところは、日をあけてもう一度出す
+    });
+    if (s.only) {
+      const n = askedOf(paper()).length, ng = missOf(paper()).length;
+      Store.logAct('redo');
+      Store.addHistory({ kind: '科目Bの解き直し', label: paper().title, score: n - ng, total: n, pass: !ng });
+      return;
+    }
     Store.logAct('paper', s.ids.length);
     keepMock();
     const score = sum(scoreOf), total = sum(fullOf), pass = score / total >= PASS / 100;
@@ -502,17 +537,22 @@ const Paper = (() => {
     side = s.stage === 'solve' ? 'text' : 'sheet';
     ys = {};
     ev = null;
-    if (isMock()) Nav.at('exam/b', '科目Bの模試'); else Nav.at(`practice/paper/${s.key}`, paper().title);
+    if (isMock()) Nav.at('exam/b', '科目Bの模試'); else Nav.at(`practice/paper/${s.key}`, `${s.only ? '解き直し: ' : ''}${paper().title}`);
     if (s.stage === 'solve') clock.start(s.ms); else clock.stop();
     paint();
     window.scrollTo(0, 0);
   }
   const fresh = (key, ids) => ({ key, ids, cur: 0, ans: {}, marks: {}, ms: 0, stage: 'solve' });
-  // 途中・採点済みの答案があれば、それを開く(again を渡すと、はじめから)
-  function start(id, again) {
+  // 途中・採点済みの答案があれば、それを開く(again を渡すと、はじめから)。開けないときは false。
+  // 解き直しは、採点済みなら、残っているところをまた新しく解く(reload: 読み込み直したときは、見ていた答案に戻る)
+  function start(key, again, reload) {
+    const id = Redo.idOf(key), only = Redo.is(key) ? Redo.keysOf(id) : null;
     if (!byId(id)) return false;
-    if (again) drop(id);
-    open(savedOf(id) || fresh(id, [id]));
+    if (again) drop(key);
+    const x = savedOf(key);
+    if (x && (!only || x.stage !== 'done' || reload)) open(x);
+    else if (!only) open(fresh(key, [id]));
+    else if (only.length) { drop(key); open(Object.assign(fresh(key, [id]), { only })); } else return false;
     return true;
   }
   function openMock() {

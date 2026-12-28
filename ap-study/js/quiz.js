@@ -838,5 +838,7 @@ const Quiz = (() => {
     return state ? state.cfg.questions[state.idx] : null;
   }
 
-  return { start, open, register, partials, resumePartial, dropPartial, reopen, shuffle, withShuffledChoices, settle, current, KEYS, loadMock, discardMock, hasSavedMock, leave, showRecord };
+  // 解いているのがユニットの一問一答なら、そのユニット(学習時間を数えるため)
+  const unitId = () => (state && state.cfg.mode === 'check' && state.cfg.resume ? state.cfg.resume.arg : null);
+  return { unitId, start, open, register, partials, resumePartial, dropPartial, reopen, shuffle, withShuffledChoices, settle, current, KEYS, loadMock, discardMock, hasSavedMock, leave, showRecord };
 })();

@@ -144,6 +144,21 @@ const FAKE_SDK = `(() => {
       return () => { subs[path] = (subs[path] || []).filter((y) => y !== x); };
     },
   });
+  // 一部だけの書き込み(update)。本物と同じく、道すじは FieldPath で受け取り、書き込み先の文書がなければ失敗する
+  class FieldPath { constructor(...s) { if (!s.length || s.some((k) => typeof k !== 'string' || !k)) throw invalid('Invalid field path', String(s)); this.s = s; } }
+  const DELETE = { __delete: true };
+  const patchOf = (args) => {
+    if (args.length % 2 || !args.length) throw invalid('update() requires field/value pairs', 'arguments');
+    const list = [];
+    for (let i = 0; i < args.length; i += 2) {
+      if (!(args[i] instanceof FieldPath)) throw invalid('Field path must be a FieldPath', String(args[i]));
+      if (args[i + 1] !== DELETE) validate(args[i + 1], args[i].s.join('.'), false);
+      list.push([args[i].s, args[i + 1] === DELETE ? null : JSON.parse(JSON.stringify([args[i + 1]]))]);
+    }
+    const at = list.map(([s]) => JSON.stringify(s).slice(0, -1) + ',').sort();
+    at.forEach((x, i) => { if (i && x.startsWith(at[i - 1])) throw invalid('Field paths overlap', x); });
+    return list;
+  };
   const store = {
     collection: (c) => ({ doc: (id) => ref(c + '/' + id) }),
     async runTransaction(fn) {
@@ -153,6 +168,7 @@ const FAKE_SDK = `(() => {
         const tx = {
           get: async (r) => { const x = await window.__fbRead(r._path); readPath = r._path; readVer = x.ver; return snapOf(x.data); },
           set: (r, d) => { validate(d, 'document', false); writes.push([r._path, JSON.parse(JSON.stringify(d))]); },
+          update: (r, ...args) => { writes.push([r._path, null, patchOf(args)]); },
         };
         const res = await fn(tx);
         const r = await window.__fbCommit(readPath, readVer, writes);
@@ -162,7 +178,7 @@ const FAKE_SDK = `(() => {
       throw Object.assign(new Error('aborted'), { code: 'aborted' });
     },
   };
-  window.firebase = { initializeApp: (c) => ({ c }), auth, firestore: () => store };
+  window.firebase = { initializeApp: (c) => ({ c }), auth, firestore: Object.assign(() => store, { FieldPath, FieldValue: { delete: () => DELETE } }) };
 })();`;
 
 // Firestoreの制約(入れ子の配列・undefined・1MB)を確かめながら、文書を保存して購読中の端末へ配る
@@ -171,7 +187,15 @@ function fakeCloud() {
   const subs = new Map();
   const problems = [];
   const fails = []; // 次の書き込みを、このエラーで失敗させる(テスト用)
-  let writes = 0;
+  let writes = 0, sent = 0, whole = 0; // 書き込みの回数・送った大きさ(文字数)・全体を送った回数
+  // 一部だけの書き込みを、文書に当てはめる(値が null の項目は消す。それ以外は [値])
+  const applyPatch = (data, list) => {
+    list.forEach(([path2, v]) => {
+      const o = path2.slice(0, -1).reduce((m, k) => (m[k] && typeof m[k] === 'object' && !Array.isArray(m[k]) ? m[k] : (m[k] = {})), data);
+      if (v) o[path2[path2.length - 1]] = v[0]; else delete o[path2[path2.length - 1]];
+    });
+    return data;
+  };
   const check = (v, where) => {
     if (v === undefined) problems.push(`undefined: ${where}`);
     else if (Array.isArray(v)) v.forEach((x, i) => { if (Array.isArray(x)) problems.push(`入れ子の配列: ${where}[${i}]`); check(x, `${where}[${i}]`); });
@@ -187,7 +211,7 @@ function fakeCloud() {
     }), 30);
   };
   return {
-    problems, docs, writes: () => writes,
+    problems, docs, writes: () => writes, sent: () => sent, whole: () => whole,
     failNext(code, n = 1) { for (let i = 0; i < n; i++) fails.push(code); },
     // ほかの端末(古い画面・新しい版)が書き込んだことにする
     put(path, data) { write(path, JSON.parse(JSON.stringify(data))); },
@@ -208,7 +232,11 @@ function fakeCloud() {
       await ctx.exposeBinding('__fbCommit', (src, readPath, readVer, list) => {
         if (fails.length) return { error: fails.shift() };
         if (readPath && (docs.get(readPath) || { ver: 0 }).ver !== readVer) return false; // 読んだあとに別の端末が書いた → やり直し
-        list.forEach(([path, data]) => { writes += 1; write(path, data); });
+        if (list.some(([path, , patch]) => patch && !docs.has(path))) return { error: 'not-found' };
+        list.forEach(([path, data, patch]) => {
+          writes += 1; sent += JSON.stringify(patch || data).length; if (!patch) whole += 1;
+          write(path, patch ? applyPatch(JSON.parse(JSON.stringify(docs.get(path).data)), patch) : data);
+        });
         return true;
       });
     },
@@ -912,7 +940,8 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await page.selectOption('[data-budget="weekday"]', '60');
     const a1 = await acts();
     ok(a1.core === 'unit,cards' && a1.extra === 'part,weak' && a1.count.startsWith('0/2 完了'), '平日60分: 教材と用語カードが今日やること、演習とドリルは「時間があれば」', a1);
-    ok((await page.locator('.tm-budget').innerText()).includes('平日は 60分'), '今日の設定(平日60分)をメニューの下に表示');
+    const nowMins = () => page.locator('#today-mins').evaluate((s) => s.options[s.selectedIndex].text);
+    ok(await nowMins() === 'いつもどおり(60分)', '今日の設定(平日60分)をメニューの下に表示', await nowMins());
     await page.selectOption('[data-budget="holiday"]', '180');
     const bl = (await page.locator('.pace-budget').innerText()).replace(/\s+/g, ' ');
     ok(bl.includes('平日60分・土日180分') && /一周は \d+\/\d+ごろです/.test(bl), 'ペースの目安: 設定した時間で一周がいつになるかを表示', bl);
@@ -924,7 +953,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await page.clock.setFixedTime(new Date('2026-11-14T09:00:00'));
     await page.evaluate(() => App.goHome());
     const satUnit = await page.locator('.task-row[data-act="unit"] .tr-label').innerText();
-    ok(/一問一答 [23]ユニット/.test(satUnit) && (await page.locator('.tm-budget').innerText()).includes('土日は 3時間'), '土日(3時間): 教材は平日より多く進める', satUnit);
+    ok(/一問一答 [23]ユニット/.test(satUnit) && await nowMins() === 'いつもどおり(3時間)', '土日(3時間): 教材は平日より多く進める', satUnit);
     // 演習期: 過去問(約150分)は、平日60分の日には出さず、時間の取れる土日に出す
     await page.clock.setFixedTime(new Date('2027-01-06T09:00:00'));
     await page.evaluate(() => {
@@ -1664,6 +1693,31 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const w1 = cloud.writes();
     await pc.page.waitForTimeout(3000);
     ok(cloud.writes() === w1 && w1 < 40, '同期: 変更がないときは書き込みが止まる(端末どうしで送り合い続けない)', [w1, cloud.writes()]);
+    // 1問答えたときに送るのは、変わったところだけ(記録全体を送るのは、はじめの1回だけ)
+    const s1 = cloud.sent(), n1 = cloud.whole();
+    const has = (qid) => ((cloud.docs.get('users/u1').data.state.srs || {})[qid] || {}).reps === 1;
+    await pc.page.evaluate(() => { const q = AP.questions[7]; Store.recordAnswer(q.partId, true); Store.markWrong(q.qid, false); Store.srsReview(q.qid, true); Store.studyTick(); });
+    const q7 = await pc.page.evaluate(() => AP.questions[7].qid);
+    ok(await until(sp.page, (id) => (Store.srsState(id) || {}).reps === 1, q7) && has(q7), '同期: 1問答えると、クラウドともう1台に届く');
+    ok(cloud.whole() === n1 && cloud.sent() - s1 < 3000, '同期: 送るのは変わったところだけで、記録全体は送り直さない', [cloud.whole(), n1, cloud.sent() - s1]);
+    // 答えてすぐに画面を離れても、待たずに送る
+    const t0 = Date.now();
+    await pc.page.evaluate(() => { const q = AP.questions[8]; Store.srsReview(q.qid, true); Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+    const q8 = await pc.page.evaluate(() => AP.questions[8].qid);
+    while (!has(q8) && Date.now() - t0 < 5000) await pc.page.waitForTimeout(30);
+    ok(has(q8) && Date.now() - t0 < 1200, '同期: 答えてすぐに画面を離れても、待たずに送る', Date.now() - t0);
+    await pc.page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+    // 学習時間: 読んでいる間は送らず、画面を離れるときに送る。届いた側は、開いている画面を描き直さない
+    await pc.page.waitForTimeout(2500);
+    const w2 = cloud.writes();
+    await sp.page.evaluate(() => { document.querySelector('#view-home').dataset.mark = '1'; document.querySelector('.today-card').dataset.mark = '1'; });
+    await pc.page.evaluate(() => Store.addStudy({ [`${Store.today()}|read`]: 600, 'u:basics-1': 600 }));
+    await pc.page.waitForTimeout(2500);
+    ok(cloud.writes() === w2, '同期(学習時間): 読んでいる間は、時間だけを何度も送らない', [w2, cloud.writes()]);
+    await pc.page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+    ok(await until(sp.page, () => Study.today() >= 600), '同期(学習時間): 画面を離れると、もう1台に届く');
+    ok(await sp.page.evaluate(() => document.querySelector('.today-card').dataset.mark === '1'), '同期(学習時間): 時間が届いただけなら、開いている画面を描き直さない');
+    await pc.page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
     await sp.page.click('#sync-btn');
     ok((await sp.page.locator('#sync-panel').innerText()).includes('tester@example.com'), '同期中はアカウントと状態を表示');
     await sp.page.screenshot({ path: path.join(OUT, 'sp-sync-on.png') });
@@ -2119,7 +2173,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     ok(/今週/.test(weeks[0]) && /教材と一問一答 \d+ユニット/.test(weeks[0]), `計画(${name}): 週ごとの予定は今週から。今週は教材の進め方`, weeks[0].slice(0, 80));
     ok(has(/本番レベル演習: /) && has(/模擬試験\(40問/) && has(/模擬試験\(80問/) && has(/科目A 受験/) && has(/科目B 受験/) && has(/午後演習/),
       `計画(${name}): 演習期・仕上げ・科目Bまで、週ごとにやることが並ぶ`);
-    ok(has(/科目Bの長文を1問/) && has(/科目Bの長文 → IPAの過去問/) && has(/科目Bの模試/), `計画(${name}): 科目Bは、長文 → 過去問 → 模試の順に週ごとの予定に入る`, weeks.map((w) => w.replace(/\s+/g, ' ').slice(0, 90)));
+    ok(has(/科目Bの長文を1問/) && has(/科目Bの長文を解き終えたら、IPAの過去問へ/) && has(/科目Bの模試/), `計画(${name}): 科目Bは、長文 → 過去問 → 模試の順に週ごとの予定に入る`, weeks.map((w) => w.replace(/\s+/g, ' ').slice(0, 90)));
     ok(has(/受験の申込み/), `計画(${name}): 申込みの週に、受験の申込みが載る`);
     const unitsInWeeks = await page.evaluate(() => Plan.compute().weeks.reduce((n, w) => n + w.items.filter((i) => i.kind === 'input').reduce((m, i) => m + Number(/(\d+)ユニット/.exec(i.text)[1]), 0), 0));
     ok(unitsInWeeks === 25, `計画(${name}): 残りのユニットはすべて、どこかの週に入っている`, unitsInWeeks);
@@ -3509,7 +3563,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       ok(await page.locator('.task-row[data-act="mockb"].is-done').count() === 1 && await page.locator('#resume-box').count() === 0, '計画: 模試を終えた日は、完了の印が付く', await rows());
       await page.clock.setFixedTime(new Date('2027-02-28T09:00:00'));
       await page.evaluate(() => App.goHome());
-      const r2 = await rows(), kept2 = await page.locator('.task-row[data-act="paper"] .tr-label').innerText();
+      const r2 = await rows(), kept2 = await page.locator('.task-row[data-act="paper"]').innerText();
       ok(!r2.includes('mockb') && r2.includes('paper') && r2.includes('case') && kept2.includes('ランサムウェアの被害'), '計画: 模試は1回だけすすめて、次の日は、模試のために残しておいた問1の2問目と午後演習', [r2, kept2]);
       await page.evaluate(() => { Store.setCaseResult('paper-sec2', 70, true); App.goHome(); });
       const r3 = await rows();
@@ -3708,6 +3762,448 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       await page.locator('.grade-btn').first().click();
       ok(await state() !== s0 && (await card(page) || {}).text === p1 && await page.locator('.hands').count() === 1, 'ハンズオン(長文): 採点を続けても、開いたハンズオンは操作の途中のまま残る');
       ok(await overflow(page) <= 0, 'ハンズオン(PC): 横にはみ出さない');
+      await ctx.close();
+    }
+  });
+
+  // ---- 4. 科目Bの解き直し: できなかった設問だけを、3日後にもう一度 ----
+  await section('4', async () => {
+    const T0 = '2027-02-15T10:00:00', st = seeded(new Date(T0).getTime());
+    Object.assign(st.prefs, { courseOrder: 'site', examDate: '2027-02-13', examBDate: '2027-03-06', pmFields: ['db', 'nw', 'pm', 'sm'], minsWeekday: 90, minsHoliday: 180 });
+    const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, st, errors, 'redo');
+    await page.clock.setFixedTime(new Date(T0));
+    page.on('dialog', (d) => d.accept());
+    // 開いている演習を解く。bad: 間違える設問の番号(0から)、half: △にする設問、stop: この数だけ答えて止める
+    await page.addInitScript(() => {
+      window.solveCase = (bad, half, stop) => {
+        let n = 0;
+        for (let g = 0; g < 40; g++) {
+          const next = document.getElementById('case-next');
+          if (next) { if (n === stop) return; next.click(); if (document.querySelector('.quiz-result')) return; continue; }
+          const no = Number(/設問\s*(\d+)/.exec(document.querySelector('.q-source').textContent)[1]) - 1;
+          const q = AP.cases.find((c) => c.id === Nav.path().split('/')[2].replace('~redo', '')).questions[no];
+          if (q.type === 'write') {
+            document.getElementById('write-reveal').click();
+            document.querySelector(`.grade-btn[data-g="${bad.includes(no) ? 0 : (half || []).includes(no) ? 0.5 : 1}"]`).click();
+          } else {
+            const bs = [...document.querySelectorAll('.case-q .choice')], ok = bs.findIndex((b) => b.children[1].textContent === q.choices[q.answer]);
+            bs[bad.includes(no) ? (ok + 1) % bs.length : ok].click();
+          }
+          n += 1;
+        }
+      };
+      // 長文の解答欄をうめる。bad: 間違える解答欄の番号
+      window.fillPaper = (id, bad) => Paper.slots(AP.papers.find((p) => p.id === id)).forEach((x) => {
+        const el = document.querySelector(`.pq-input[data-key="${x.key}"]`), ng = bad.includes(x.key);
+        if (x.type === 'choice') {
+          const v = ng ? (x.it.answer + 1) % x.sub.group.length : x.it.answer, b = document.querySelector(`[data-pick="${v}"][data-key="${x.key}"]`);
+          if (b) b.click();
+          else if (el) { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); }
+        } else if (el) {
+          el.value = ng ? (x.type === 'num' ? '1' : 'わからない') : x.type === 'write' ? x.it.model : x.type === 'num' ? String(x.it.num) : x.it.accept[0];
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      });
+      window.gradeWrites = (bad) => { for (let b; (b = document.querySelector('.pq-res.is-todo [data-grade]'));) document.querySelector(`.pq-res.is-todo [data-grade="${bad.includes(b.dataset.key) ? 0 : 1}"][data-key="${b.dataset.key}"]`).click(); };
+    });
+    await page.goto(BASE);
+    await page.waitForSelector('.today-card');
+    const c = await page.evaluate(() => {
+      const x = AP.cases.find((y) => y.fieldId === 'sec' && y.questions.length >= 5 && y.questions.slice(3).some((q) => q.type === 'write'));
+      return { id: x.id, title: x.title, n: x.questions.length, w: x.questions.findIndex((q, i) => i > 2 && q.type === 'write') };
+    });
+    const row = (act) => page.evaluate((a) => { const p = Plan.compute().tasks.find((t) => t.act === a); return p ? { label: p.label, sub: p.sub, done: p.done, opt: !!p.optional, mins: p.mins } : null; }, act);
+    const text = (sel) => page.locator(sel).innerText().then((t) => t.replace(/\s+/g, ' '));
+
+    // 午後演習で、選択式を1問まちがえ、記述の1問を△にする
+    await page.evaluate((x) => { App.navigate('practice'); Afternoon.start(x.id); solveCase([1], [x.w]); }, c);
+    ok((await text('.case-breakdown')).includes('できなかった2問は、2月18日の「今日やること」に、もう一度出ます。'), '解き直し: 結果の画面に、次に出る日を示す', await text('.case-breakdown'));
+    const best = await page.evaluate((id) => JSON.stringify(Store.caseState(id)), c.id);
+    ok(await row('redo') === null, '解き直し: 解いた日には出さない');
+    await page.click('#case-menu');
+    ok((await text('#pm-redo')).includes('残り 2問') && (await text('#pm-redo .pick-row')).includes('あと3日'), '解き直し: 午後演習のページに、残っている設問の数と、出るまでの日数を示す', await text('#pm-redo'));
+    await page.evaluate(() => App.navigate('stats', 'review'));
+    ok((await text('#redo-panel')).includes('できなかった設問が、2問(1題)残っています'), '解き直し: 成績の「復習」にも、残っている数を出す', await text('#redo-panel'));
+    await page.click('#redo-open');
+    ok(await page.locator('#pm-redo').isVisible() && await page.evaluate(() => Math.abs(document.getElementById('pm-redo').getBoundingClientRect().top - 80) < 3), '解き直し: 「一覧を見る」で、午後演習のページの一覧へ移る');
+
+    // 3日後: 今日やることに出て、できなかった設問だけを解く
+    await page.clock.setFixedTime(new Date('2027-02-18T10:00:00'));
+    await page.evaluate(() => App.goHome());
+    const t1 = await row('redo');
+    ok(t1 && t1.label === `科目Bの解き直し: ${c.title}` && t1.sub.includes('できなかった2問だけ') && t1.mins === 7 && !t1.opt, '解き直し: 3日たつと、今日やることに出る', t1);
+    await page.locator('.task-row', { hasText: '科目Bの解き直し' }).click();
+    ok((await text('.q-source')).startsWith('解き直し 1 / 2 ・ 設問2'), '解き直し: できなかった設問だけを、元の設問の番号で出す', await text('.q-source'));
+    ok((await page.evaluate(() => Nav.path())) === `practice/case/${c.id}~redo`, '解き直し: 画面の場所(URL)は、ふつうに解くときと別');
+    // 1問答えたところで離れる → 途中でやめた問題から続ける
+    await page.evaluate(() => solveCase([], [], 1));
+    await page.evaluate(() => App.goHome());
+    ok((await text('#resume-box')).includes(`科目Bの解き直し: ${c.title}`), '解き直し: 途中で離れると、ホームの「途中でやめた問題」に残る', await text('#resume-box'));
+    await page.click('[data-resume]');
+    ok((await text('.q-source')).startsWith(`解き直し 2 / 2 ・ 設問${c.w + 1}`), '解き直し: 続きの設問から始める', await text('.q-source'));
+    await page.reload();
+    await page.waitForSelector('.case-q');
+    ok((await text('.q-source')).startsWith(`解き直し 2 / 2 ・ 設問${c.w + 1}`), '解き直し: 読み込み直しても、同じ設問に戻る', await text('.q-source'));
+    await page.evaluate((w) => solveCase([w], []), c.w);
+    ok((await text('.result-verdict')) === 'あと1問' && (await text('.result-sub')).includes('2月21日の「今日やること」'), '解き直し: できなかった設問は、また3日後に出す', await text('.quiz-result'));
+    ok(await page.evaluate((id) => JSON.stringify(Store.caseState(id)), c.id) === best, '解き直し: 最後まで通して解いたときの点数は変えない');
+    ok((await row('redo')).done && await page.evaluate(() => Store.actsToday().redo) === 1, '解き直し: 終えると、今日の分は完了になる');
+    // 別の端末で先に終えていたら、手元の途中経過は使わない
+    await page.clock.setFixedTime(new Date('2027-02-21T10:00:00'));
+    await page.evaluate((x) => { App.navigate('practice'); Afternoon.start(`${x.id}~redo`); document.getElementById('write-input').value = '途中'; document.getElementById('write-input').dispatchEvent(new Event('input')); App.goHome(); }, c);
+    ok(await page.evaluate(() => Afternoon.partials().length) === 1, '解き直し: 書きかけの記述も、途中として残る');
+    await page.evaluate((x) => { const s = JSON.parse(JSON.stringify(Store.snapshot())); s.deviceId = 'other'; s.prefs[`miss:${x.id}`] = { at: Date.now() + 1, k: {} }; s.prefsTs[`miss:${x.id}`] = Date.now() + 1; Store.applyState(Store.mergeStates(Store.snapshot(), s)); App.goHome(); }, c);
+    ok(await page.evaluate(() => Afternoon.partials().length) === 0 && await row('redo') === null, '解き直し: 別の端末で先に終えていたら、計画からも、途中の一覧からも消える', await row('redo'));
+    await page.evaluate((x) => { App.navigate('practice'); Redo.start(`${x.id}~redo`); }, c);
+    ok(await page.locator('#pm-cases').isVisible() && await page.locator('#pm-redo').count() === 0, '解き直し: 残っていない演習を開いても、一覧に戻る');
+
+    // 長文: 2か所まちがえる(記述1つと、自動で採点するもの1つ)
+    const p = await page.evaluate(() => {
+      const x = AP.papers.find((y) => y.fieldId === 'sec'), s = Paper.slots(x), w = s.find((y) => y.type === 'write'), k = s.find((y) => y.type !== 'write' && y.it.k);
+      const other = s.find((y) => y.it.k && y.key !== k.key);
+      return { id: x.id, title: x.title, bad: [k.key, w.key], blank: k.it.k, other: other.it.k };
+    });
+    await page.evaluate((x) => { App.navigate('practice'); Paper.start(x.id); fillPaper(x.id, x.bad); document.getElementById('paper-end').click(); gradeWrites(x.bad); }, p);
+    ok((await text('.pq-sum')).includes('できなかった2問は、2月24日の「今日やること」に、もう一度出ます。'), '解き直し(長文): 採点の画面に、次に出る日を示す', await text('.pq-sum'));
+    // 採点を直すと、できなかったところの印も合う
+    const flip = (v) => page.evaluate((x) => { document.querySelector(`.pq-res [data-grade="${x.v}"][data-key="${x.k}"]`).click(); return Redo.keysOf(x.id).join(); }, { v, k: p.bad[1], id: p.id });
+    ok(await flip(1) === p.bad[0] && (await flip(0)).split(',').length === 2, '解き直し(長文): 自分の採点を直すと、残っている数も変わる');
+    const pbest = await page.evaluate((id) => JSON.stringify(Store.caseState(id)), p.id);
+    await page.clock.setFixedTime(new Date('2027-02-24T10:00:00'));
+    await page.evaluate(() => App.goHome());
+    const t2 = await row('redo');
+    ok(t2 && t2.label === `科目Bの解き直し: ${p.title}` && t2.mins === 10, '解き直し(長文): 3日たつと、今日やることに出る', t2);
+    await page.locator('.task-row', { hasText: '科目Bの解き直し' }).click();
+    const seen = await page.evaluate(() => ({ keys: [...new Set([...document.querySelectorAll('#paper-sheet [data-key]')].map((e) => e.dataset.key))], blanks: Object.fromEntries([...document.querySelectorAll('#paper-text .pq-blank')].map((b) => [b.dataset.blank, !!b.querySelector('i')])), clock: document.getElementById('paper-clock').textContent }));
+    ok(seen.keys.sort().join() === p.bad.slice().sort().join(), '解き直し(長文): できなかった解答欄だけを出す', seen.keys);
+    ok(seen.blanks[p.blank] === false && seen.blanks[p.other] === true, '解き直し(長文): できていた空欄には、本文に答えを入れておく。できなかった空欄には入れない', seen.blanks);
+    ok(seen.clock === '残り 10:00', '解き直し(長文): 時間の目安は、残りの数に合わせる', seen.clock);
+    await page.evaluate((x) => { fillPaper(x.id, [x.bad[1]]); document.getElementById('paper-end').click(); gradeWrites([x.bad[1]]); }, p);
+    ok((await text('.pq-sum')).includes('1 / 2か所 できた') && await page.evaluate((x) => Redo.keysOf(x.id).join() === x.bad[1] && JSON.stringify(Store.caseState(x.id)), p) === pbest, '解き直し(長文): 残りは1か所になり、通して解いたときの点数は変わらない', await text('.pq-sum'));
+    await page.reload();
+    await page.waitForSelector('#paper');
+    ok((await text('.pq-sum')).includes('1 / 2か所 できた'), '解き直し(長文): 読み込み直しても、採点した答案に戻る');
+    await page.evaluate(() => { App.navigate('practice'); Afternoon.renderMenu(); });
+    await page.locator('#pm-redo .pick-row').click();
+    ok(await page.evaluate(() => document.querySelectorAll('#paper-sheet .pq-item').length) === 1, '解き直し(長文): 一覧から開くと、残った1か所を新しく解く');
+    // 科目Bの直前は、新しい問題より、できなかった設問を先に
+    await page.evaluate(() => { AP.cases.filter((x) => x.fieldId === 'sec').slice(0, 4).forEach((x) => Store.setMiss(x.id, { 0: 0, 1: 0 }, Date.now() - 9 * 86400000)); });
+    await page.clock.setFixedTime(new Date('2027-03-04T10:00:00'));
+    await page.evaluate(() => App.goHome());
+    const t3 = await row('redo');
+    ok(t3 && t3.label === '科目Bの解き直し 3題' && !t3.opt, '解き直し: 科目Bの直前は、1日3題まで出す', t3);
+    ok(await overflow(page) <= 0, '解き直し: 横にはみ出さない');
+    await ctx.close();
+  });
+
+  // ---- 5. 間に合わないとき: できない量を求めず、よく出る論点から進める ----
+  await section('5', async () => {
+    const T0 = '2027-01-26T10:00:00', st = seeded(new Date(T0).getTime());
+    Object.assign(st.prefs, { courseOrder: 'site', planStart: '2026-10-11', examDate: '2027-02-13', examBDate: '2027-03-06', pmFields: ['db', 'nw', 'pm', 'sm'], minsWeekday: 90, minsHoliday: 180 });
+    st.units = {}; // 基礎の教材を12ユニットだけ終えたところで、演習期に入った人
+    const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, st, errors, 'late');
+    await page.clock.setFixedTime(new Date(T0));
+    await page.goto(BASE);
+    await page.evaluate(() => { Order.units().slice(0, 12).forEach((u) => Store.setUnitResult(u.id, u.checks.length, u.checks.length, true, Date.now() - 20 * 86400000)); App.goHome(); });
+    const row = async () => (await page.locator('.task-row[data-act="unit"]').innerText()).replace(/\s+/g, ' ');
+    const text = async (sel) => (await page.locator(sel).innerText()).replace(/\s+/g, ' ');
+    // 1. 演習期: 自動で、よく出る順に切り替わる
+    const best = await page.evaluate(() => {
+      const left = [...Order.units(), ...Order.trendUnits()].filter((u) => !Store.isUnitCleared(u.id));
+      const v = (u) => Order.seenOf(u) / (u.minutes * 1.5 + u.checks.length + 5);
+      const x = left.slice().sort((a, b) => v(b) - v(a))[0];
+      return { title: x.title, id: x.id, n: Order.seenOf(x), left: left.length };
+    });
+    const r1 = await row(), pace1 = await text('#pace-box');
+    ok(/^よく出る順に 1ユニット 進める/.test(r1) && r1.includes(`次: ${best.title}`) && r1.includes(`${best.n}問 出た論点`), '間に合わないとき: 演習期の教材は、時間のわりによく出るユニットから', r1);
+    ok(await page.locator('.task-row[data-act="trend"]').count() === 0, '間に合わないとき: 新しいテーマも、同じ1つの課題にまとめる');
+    const picks = await page.evaluate(() => { const p = Plan.compute(); return { n: p.late.picks.length, weeks: p.weeks.reduce((s, w) => s + w.units, 0), share: p.late.share }; });
+    ok(pace1.includes('よく出る順に進行中') && pace1.includes(`進める教材 ${picks.n} ユニット 残り${best.left}ユニットのうち`) && pace1.includes(`約${picks.share}%`) && picks.n < best.left && picks.weeks === picks.n,
+      '間に合わないとき: 終えられる数だけを目標にして、週ごとの予定とも同じ数にする', { picks, pace1: pace1.slice(0, 220) });
+    ok(pace1.includes('1日の目安 平日 90 分 土日は 180分') && !/1週間で終え/.test(pace1), '間に合わないとき: 使える時間を超える量は求めない', pace1);
+    ok(await page.evaluate((id) => { const x = document.querySelectorAll('.unit-row.is-next'); return x.length === 1 && x[0].dataset.unit === id && x[0].innerText.includes('学習する →') && x[0].closest('details').open; }, best.id),
+      '間に合わないとき: 学習マップの「学習する」も、同じユニットに付く');
+    // 2. ユニットを終えると、次も同じ順で出る
+    await page.locator('.task-row[data-act="unit"]').click();
+    ok((await page.locator('#view-lesson').innerText()).includes(best.title), '間に合わないとき: 課題を押すと、そのユニットが開く');
+    const second = await page.evaluate(() => Plan.compute().late.picks[1].title);
+    await page.evaluate((id) => { // 確認テストに全問正解する
+      Quiz.open('check', id);
+      for (let i = 0; i < 60 && document.querySelector('#view-quiz .choice'); i++) { document.querySelector(`#view-quiz .choice[data-i="${Quiz.current().answer}"]`).click(); document.getElementById('quiz-next-btn').click(); }
+    }, best.id);
+    const btns = await page.evaluate(() => [...document.querySelectorAll('#view-quiz button')].map((b) => b.textContent.trim()));
+    ok(btns.some((b) => b.includes(`次のユニットへ: ${second}`)), '間に合わないとき: 終えたあとの「次のユニットへ」も、よく出る順の次', btns);
+    await page.evaluate(() => App.goHome());
+    ok(/^よく出る順に 1ユニット 進める 今日 1ユニット 完了 完了$/.test(await row()), '間に合わないとき: 今日の分を終えたら完了になる(次の分が増えない)', await row());
+    // 3. 教材の順番に戻せる。もう一度、よく出る順にもできる
+    await page.click('[data-unit-pick="order"]');
+    const r3 = await text('#pace-box');
+    ok(r3.includes('全部は終わらない見込みです') && await page.locator('.task-row[data-act="unit"]').innerText().then((x) => /残りの教材を \d+ユニット 進める/.test(x)) && await page.locator('[data-unit-pick="freq"]').count() === 1,
+      '間に合わないとき: 教材の順番に戻すと、順番どおりの課題と、全部は終わらないことを示す', r3);
+    await page.click('[data-unit-pick="freq"]');
+    ok((await text('#pace-box')).includes('よく出る順に進行中'), '間に合わないとき: もう一度、よく出る順に切り替えられる');
+    ok(await overflow(page) <= 0, '間に合わないとき: ホームに横はみ出しなし');
+    // 4. 試験の前日と当日は、ペースの目安を出さない
+    for (const d of ['2027-02-12', '2027-02-13']) {
+      await page.clock.setFixedTime(new Date(`${d}T10:00:00`));
+      await page.evaluate(() => App.goHome());
+      const home = await text('#view-home');
+      ok(await page.locator('#pace-box').count() === 0 && !/ユニット 進める|全部は終わらない|予定より/.test(home) && !(await text('.week-plan summary')).includes('教材と一問一答'),
+        `間に合わないとき: ${d === '2027-02-13' ? '試験の当日' : '試験の前日'}は、教材の残りやペースを出さない`);
+    }
+    // 5. 基礎固めの途中で、残りの日数では一周できないとき
+    await page.clock.setFixedTime(new Date('2026-12-08T10:00:00'));
+    await page.evaluate(() => { Store.setPref('unitPick', null); App.goHome(); });
+    const p5 = await text('#pace-box'), week5 = await page.evaluate(() => Plan.compute().weeks.find((w) => w.current).units);
+    ok(p5.includes(`今週の目標 あと ${week5} ユニット`) && p5.includes('平日 90 分') && p5.includes('一周できません') && /下の「ペースの目安」で、進め方を見直しましょう/.test(await text('.today-head')) && await page.locator('[data-replan]').count() >= 1,
+      '基礎固めで間に合わないとき: できる数を今週の目標にして、計画の立て直しを案内する', { week5, p5 });
+    ok(await page.evaluate(() => { const p = Plan.compute(), t = p.tasks.find((x) => x.act === 'unit'); return t.mins <= 90; }), '基礎固めで間に合わないとき: 今日の教材は、使える時間に収まる数');
+    await page.locator('#pace-box [data-replan]').click();
+    ok(await page.evaluate(() => { const k = Plan.compute().pace; return !k.over; }), '基礎固めで間に合わないとき: 立て直すと、できる量の計画になる');
+    // 6. 立て直しても一周できないときは、よく出る順をすすめる(押すまでは切り替えない)
+    await page.evaluate(() => { const s = Store.snapshot(); s.prefs.planCustom = null; s.prefs.examDate = '2027-01-10'; s.prefs.examBDate = '2027-02-01'; s.prefs.planStart = '2026-10-15'; s.prefs.planCustom = { from: '2026-12-01', inputEnd: '2026-12-20', drillEnd: '2027-01-02', done0: 12 }; s.prefs.minsWeekday = 30; s.prefs.minsHoliday = 60; Store.applyState(s); App.goHome(); });
+    const p6 = await text('#pace-box');
+    ok(p6.includes('試験までに教材を一周できない見込みです') && await page.locator('[data-unit-pick="freq"]').count() === 1 && /教材を \d+ユニット 進める/.test(await row()), '基礎固め: 立て直しても一周できない見込みなら、よく出る順をすすめる', p6);
+    await page.click('[data-unit-pick="freq"]');
+    ok(/^よく出る順に/.test(await row()) && (await text('#pace-box')).includes('よく出る順に進行中'), '基礎固め: 押すと、よく出る順に切り替わる', await row());
+    await ctx.close();
+  });
+  // どの日・どの時間の設定・どの進み具合でも、数が食い違わない
+  await section('6', async () => {
+    const st = seeded(new Date('2026-12-01T10:00:00').getTime());
+    Object.assign(st.prefs, { planStart: '2026-11-20', examDate: '2027-02-13', examBDate: '2027-03-06', pmFields: ['db', 'nw', 'pm', 'sm'] });
+    st.units = {};
+    const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, st, errors, 'late2');
+    await page.clock.setFixedTime(new Date('2026-12-01T10:00:00'));
+    await page.goto(BASE);
+    const base = await page.evaluate(() => JSON.stringify(Store.snapshot()));
+    const bad = [];
+    let cases = 0;
+    for (const day of ['2026-12-05', '2026-12-21', '2027-01-02', '2027-01-08', '2027-01-20', '2027-01-23', '2027-02-03', '2027-02-07', '2027-02-10', '2027-02-11', '2027-02-12', '2027-02-13']) {
+      await page.clock.setFixedTime(new Date(`${day}T10:00:00`));
+      const out = await page.evaluate(([base, day]) => {
+        const res = { bad: [], n: 0 };
+        for (const order of ['site', 'udemy']) for (const [w, h] of [[0, 0], [30, 60], [90, 180], [180, 300]]) for (const done of [0, 12, 25, 33, 35]) for (const pick of [null, 'freq', 'order']) {
+          if ((w === 30 || w === 180) && pick) continue;
+          const s = JSON.parse(base);
+          Object.assign(s.prefs, { courseOrder: order, minsWeekday: w, minsHoliday: h, unitPick: pick });
+          Store.applyState(s);
+          Order.units().slice(0, done).forEach((u) => Store.setUnitResult(u.id, 5, 5, true, Date.now() - 9 * 86400000));
+          const id = `${day} ${order} ${w}/${h} ${done}ユニット ${pick}`, say = (x) => res.bad.push(`${id}: ${x}`);
+          let p = Plan.compute();
+          res.n += 1;
+          const k = p.pace, first = p.tasks.find((t) => t.act === 'unit'), sum = p.weeks.reduce((n, x) => n + x.units, 0);
+          if (p.late && sum !== p.late.picks.length && !(sum === 0 && p.late.picks.length === 1)) say(`予定の合計 ${sum} と ${p.late.picks.length}`);
+          if (p.late && new Set(p.late.picks.map((u) => u.id)).size !== p.late.picks.length) say('同じユニットが2回');
+          if (p.phaseIdx >= 1 && k && k.dailyMins > Math.max(k.haveW, k.haveH)) say(`1日 ${k.dailyMins}分`);
+          if (!p.late && p.phaseIdx === 0 && !k.over && sum !== p.unitsRemaining) say(`予定の合計 ${sum} と残り ${p.unitsRemaining}`);
+          if (p.daysLeft <= 1 && (first || p.late)) say('前日・当日に教材');
+          App.goHome();
+          const home = document.getElementById('view-home').innerText;
+          if (/NaN|undefined|Infinity|null/.test(home)) say('文字の崩れ');
+          if (!first) continue;
+          // 今日の分を1つずつ終えていく。決めた数で完了になり、数は増えない
+          const want = Number(/(\d+)ユニット/.exec(first.label)[1]);
+          let n = 0;
+          while (n < 12) {
+            p = Plan.compute();
+            const t = p.tasks.find((x) => x.act === 'unit');
+            if (!t || t.done) break;
+            Store.setUnitResult(t.id, 5, 5, true, Date.now() + n);
+            n += 1;
+          }
+          if (n !== want) say(`${first.label} が ${n}回で完了`);
+        }
+        return res;
+      }, [base, day]);
+      cases += out.n;
+      bad.push(...out.bad);
+    }
+    ok(cases > 700 && !bad.length, `計画: ${cases}通りの日・時間・進み具合で、今日の数・週ごとの予定・目標の数が食い違わず、終えても増えない`, bad.slice(0, 12));
+    await ctx.close();
+  });
+
+  // ---- 7. 学習時間: 自動で数える・成績に出す・計画の見込みに使う ----
+  await section('7', async () => {
+    {
+      const T0 = new Date('2027-01-10T10:00:00');
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, seeded(T0.getTime()), errors, 'study');
+      await page.clock.install({ time: T0 });
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      const run = async (sec) => { for (let i = 0; i < sec; i += 20) { await page.mouse.move(100 + (i % 7), 300 + (i % 11)); await page.clock.runFor(20000); } }; // 触りながら
+      const today = () => page.evaluate(() => Study.today());
+      await run(60);
+      ok(await today() === 0 && await page.locator('#daily-time').count() === 0, '学習時間: ホームを開いているだけでは数えない', await today());
+      await page.evaluate(() => Course.openLesson('basics-3'));
+      await run(120);
+      const a = await today();
+      ok(Math.abs(a - 120) <= 5, '学習時間: 教材を読んでいる時間を数える', a);
+      await page.clock.runFor(20 * 60000);
+      const b = await today();
+      ok(b - a > 150 && b - a <= 185, '学習時間: 触らないまま3分たったら止める(20分放っておいても、3分しか増えない)', b - a);
+      await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+      await run(60);
+      ok(await today() - b <= 5, '学習時間: 画面が隠れている間は数えない', await today() - b);
+      const kept = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('ap-study-v1')).study).reduce((n, m) => n + Object.entries(m).reduce((k, [key, s]) => k + (key.includes('|') ? s : 0), 0), 0));
+      ok(Math.abs(kept - b) <= 5, '学習時間: 画面を離れた時点で、記録に残っている', [kept, b]);
+      await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); Quiz.open('check', 'basics-3'); });
+      await run(60);
+      await page.evaluate(() => { App.navigate('practice'); Afternoon.start('case-sec2'); });
+      await run(60);
+      await page.evaluate(() => { App.navigate('cards'); });
+      await run(60);
+      const sums = await page.evaluate(() => { const d = Study.days()[Store.today()]; return { d, unit: Store.studyTimes()['u:basics-3'] }; });
+      ok(['solve', 'pm', 'card'].every((k) => Math.abs(sums.d[k] - 60) <= 5), '学習時間: 問題・科目B・暗記を分けて数える', sums);
+      ok(await page.evaluate(() => Store.isUnitCleared('basics-3')) ? !sums.unit : Math.abs(sums.unit - sums.d.read - 60) <= 5, '学習時間: まだ終えていないユニットは、終えるまでの時間も数える', sums);
+      await page.evaluate(() => App.goHome());
+      ok((await page.locator('#daily-time').innerText()) === `学習 ${await page.evaluate(() => Study.text(Study.today()))}`, '学習時間: ホームに、今日の学習時間が出る', await page.locator('#daily-time').innerText());
+      await ctx.close();
+    }
+    {
+      // 2週間続けた人: 平日は約35分、土日は約60分(設定は90分・180分)
+      const T0 = new Date('2027-01-10T10:00:00'), st = seeded(T0.getTime()), D = 86400000;
+      Object.assign(st.prefs, { courseOrder: 'site', planStart: '2026-12-01', examDate: '2027-02-13', examBDate: '2027-03-06', minsWeekday: 90, minsHoliday: 180 });
+      st.study = { [st.deviceId]: {}, other: {} };
+      for (let i = 0; i <= 16; i++) {
+        const d = new Date(T0.getTime() - i * D), off = [0, 6].includes(d.getDay()), key = ymd(d.getTime());
+        if (i === 3) continue; // 休んだ日
+        st.study[st.deviceId][`${key}|read`] = off ? 2400 : 1500;
+        st.study.other[`${key}|solve`] = off ? 1200 : 900;
+      }
+      const { ctx, page } = await newPage(browser, { width: 390, height: 844 }, st, errors, 'study2');
+      await page.clock.setFixedTime(T0);
+      await page.goto(BASE);
+      await page.waitForSelector('.today-card');
+      const fit = page.locator('#pace-box [data-fit]');
+      ok(await page.evaluate(() => JSON.stringify(Study.habit())) === '{"weekday":36,"holiday":60}' && (await fit.innerText()) === '平日30分・土日60分で計画する',
+        '学習時間: 最近の1日平均(休んだ日も入れる)が設定と大きく違うと、実際の時間で計画するようすすめる', [await page.evaluate(() => Study.habit()), await fit.innerText()]);
+      await page.evaluate(() => App.navigate('stats', 'log'));
+      const panel = page.locator('#study-panel');
+      const bars = await page.evaluate(() => [...document.querySelectorAll('.sd-day')].map((b) => [b.dataset.day, Math.round(b.querySelector('.sd-bar').getBoundingClientRect().height)]));
+      ok(bars.length === 14 && bars[13][0] === '2027-01-10' && bars[10][1] === 0 && bars[13][1] > bars[12][1] * 0.9 && bars[13][1] > bars[8][1], '成績(学習時間): 直近2週間の棒グラフが出る', bars);
+      ok((await page.locator('#sd-say').innerText()) === '1/10(日) 1時間: 教材 40分・問題 20分', '成績(学習時間): はじめは今日の内訳', await page.locator('#sd-say').innerText());
+      await page.click('.sd-day[data-day="2027-01-08"]');
+      ok((await page.locator('#sd-say').innerText()) === '1/8(金) 40分: 教材 25分・問題 15分' && await page.locator('.sd-day.is-on').count() === 1, '成績(学習時間): 棒を押すと、その日の内訳が出る', await page.locator('#sd-say').innerText());
+      ok((await panel.innerText()).includes('1日に使える時間の設定') && await page.locator('.sd-goal').count() === 14, '成績(学習時間): 設定した時間の線を重ねる');
+      ok(await overflow(page) <= 0, '成績(学習時間): 横はみ出しなし');
+      await panel.locator('[data-fit]').click();
+      ok(await page.evaluate(() => JSON.stringify(Plan.budgets())) === '{"weekday":30,"holiday":60}' && await panel.locator('[data-fit]').count() === 0 && await page.locator('.sd-day.is-on').getAttribute('data-day') === '2027-01-08',
+        '学習時間: 押すと、1日に使える時間の設定が変わる(すすめは消え、選んだ日はそのまま)');
+      // Udemyと一緒に学ぶ場合は、動画の時間が入らないので、すすめない
+      ok(await page.evaluate(() => { Plan.setBudget('weekday', 90); Order.setMode('udemy'); const x = Study.suggest(); Order.setMode('site'); return x === null && !!Study.suggest(); }), '学習時間: Udemyと一緒に学ぶ場合は、設定の変更をすすめない');
+      // 教材を進める速さ: 3ユニット終えると、見込みの時間が本人の速さになる
+      const speed = await page.evaluate(() => {
+        Plan.setBudget('holiday', 180);
+        const left = Order.units().filter((u) => !Store.isUnitCleared(u.id)), out = [];
+        const mins = () => { const p = Plan.compute(); return [p.pace.minsPerUnit, p.speed.rate, p.speed.n, p.tasks.find((t) => t.act === 'unit').mins]; };
+        const take = (u, k, ago) => { Store.addStudy({ [`u:${u.id}`]: (u.minutes * 1.5 + u.checks.length + 5) * 60 * k }); Store.setUnitResult(u.id, 5, 5, true, Date.now() - ago); };
+        out.push(mins());
+        take(left[0], 0.6, 2 * 86400000); take(left[1], 0.7, 86400000);
+        out.push(mins());
+        take(left[2], 0.62, 3600000); // 今日終えた分は、あしたから使う
+        out.push(mins());
+        take(left[3], 0.65, 3 * 86400000); take(left[4], 0.1, 3 * 86400000); // 数え始める前に読んでいたユニット(短すぎる)は使わない
+        out.push(mins());
+        App.goHome();
+        return out;
+      });
+      ok(speed.slice(0, 3).every((x) => x[1] === 1 && x[2] === 0) && speed[3][1] === 0.65 && speed[3][2] === 3 && Math.abs(speed[3][0] / speed[0][0] - 0.65) < 0.03,
+        '学習時間: 3ユニット終えたら、教材にかかる見込みの時間を、本人の速さ(標準の0.65倍)に合わせる', speed);
+      ok((await page.evaluate(() => document.getElementById('plan-budget').textContent)).includes('最近終えた3ユニットの記録から、標準の0.65倍で見積もっています'), '学習時間: 計画の設定に、速さを合わせていることを書く');
+      await ctx.close();
+    }
+  });
+
+  // ---- 8. 科目Bの期間: 時間の取れる日は2〜3問・直前と試験のあと。今日だけ使える時間を変える ----
+  await section('8', async () => {
+    const B = { planStart: '2026-10-01', examDate: '2027-02-13', examBDate: '2027-03-09', courseOrder: 'site', pmFields: ['db', 'nw', 'pm', 'sm'] };
+    const big = (page) => page.evaluate(() => { const t = Plan.compute().tasks.filter((x) => ['paper', 'pmpast', 'mockb'].includes(x.act)); return t.map((x) => [x.act, x.label, x.sub, x.done, x.mins || 0]); });
+    const rowsN = (page) => page.locator('.task-row').count();
+    {
+      // 土曜日(使える時間は未設定 = 土日は3時間とみなす)
+      const { ctx, page } = await at('2027-02-20T09:00:00', B);
+      const t0 = await big(page), n0 = await rowsN(page), box = async () => (await page.locator('#pace-box').innerText()).replace(/\s+/g, ' ');
+      ok(t0.length === 1 && t0[0][0] === 'paper' && t0[0][1] === '科目Bの長文 2問' && t0[0][2].startsWith('次は「取引先を装ったメールと、不正なサインイン」。1問30分で') && t0[0][4] === 90,
+        '科目B期の土日: 本番の長さの問題を2問すすめる', t0);
+      ok((await box()).includes('平日 1 問 土日は 2問') && (await box()).includes('平日 約90 分 土日は 約135分'), '科目B期: ペースの目安に、平日と土日の数と時間が出る', await box());
+      const week = await page.evaluate(() => Plan.compute().weeks[0].items.map((i) => i.text).join('/'));
+      ok(week.includes('1日1問(土日は2問)') && week.includes('午後演習も1日1題'), '科目B期: 週ごとの予定も同じ数', week);
+      const solve = () => page.evaluate(() => { const t = Plan.compute().tasks.find((x) => ['paper', 'pmpast'].includes(x.act)); if (t.act === 'paper') { Store.setCaseResult(t.id, 70, true); Store.logAct('paper'); } else Store.setPmExam(t.id, 70); App.goHome(); return t.id; });
+      const first = await solve();
+      const t1 = await big(page);
+      ok(t1.length === 1 && !t1[0][3] && /^科目Bの長文: /.test(t1[0][1]) && t1[0][2].startsWith('今日 1問 解きました。') && t1[0][4] === 45 && await rowsN(page) === n0, '科目B期の土日: 1問解くと、もう1問が残る(課題の数は変わらない)', t1);
+      const second = await page.locator('.task-row[data-act="paper"]').getAttribute('data-id');
+      ok(second && second !== first, '科目B期の土日: 次は、別の問題が開く', [first, second]);
+      await solve();
+      const t2 = await big(page);
+      ok(t2.length === 1 && t2[0][3] === true && t2[0][2] === '今日 2問 解きました' && await rowsN(page) === n0, '科目B期の土日: 2問解いたら完了になり、課題は増えない', t2);
+      // 次の月曜日は1問。次の土曜日は、残り1問の長文と、午後の過去問を1問
+      await page.clock.setFixedTime(new Date('2027-02-22T09:00:00'));
+      await page.evaluate(() => App.goHome());
+      ok((await big(page))[0][4] === 45, '科目B期の平日: 1問のまま', await big(page));
+      await page.evaluate(() => { Store.setPref('pmMock', { at: Date.now() - 86400000, score: 70, total: 100 }); }); // 模試は、きのう済ませた
+      await page.evaluate(() => { const mine = Plan.pmTargets().map((f) => f.id); AP.papers.filter((x) => mine.includes(x.fieldId) && !Store.caseState(x.id)).slice(0, -1).forEach((x) => Store.setCaseResult(x.id, 70, true)); });
+      await page.clock.setFixedTime(new Date('2027-02-27T09:00:00'));
+      await page.evaluate(() => App.goHome());
+      const mix = await big(page);
+      ok(mix.length === 1 && mix[0][0] === 'paper' && mix[0][1] === '科目Bの問題 2問' && mix[0][4] === 85, '科目B期: 長文が残り1問なら、もう1問は午後の過去問', mix);
+      await solve();
+      const mix1 = await big(page);
+      ok(mix1.length === 1 && mix1[0][0] === 'pmpast' && /^午後の過去問: .+ 問1\(情報セキュリティ\)$/.test(mix1[0][1]) && !mix1[0][3], '科目B期: 長文を解き終えたら、IPAの過去問が残る', mix1);
+      await solve();
+      ok((await big(page))[0][2] === '今日 2問 解きました(長文 1問・過去問 1問)' && (await big(page))[0][3], '科目B期: 長文と過去問を1問ずつ解いて完了', await big(page));
+      // 試験の3日前からは、土日でも1問(解き直しを先に)
+      await page.clock.setFixedTime(new Date('2027-03-07T09:00:00'));
+      await page.evaluate(() => App.goHome());
+      ok((await big(page))[0][4] <= 45 && (await box()).includes('毎日 1 問 できなかった設問の解き直しを先に'), '科目Bの直前: 土日でも1問にして、解き直しを先にする', [await big(page), await box()]);
+      // 試験の次の日
+      await page.clock.setFixedTime(new Date('2027-03-10T09:00:00'));
+      await page.evaluate(() => App.goHome());
+      const end = (await page.locator('.today-card').innerText()).replace(/\s+/g, ' ');
+      ok(end.includes('おつかれさまでした') && end.includes('合否は、申込みで使ったマイページで確かめます') && end.includes('この回で終わりました') && !end.includes('次の試験を受ける場合'), '試験のあと: 結果の確かめ方と、今回が最後の回だったことを書く(「次の試験」はすすめない)', end.slice(0, 260));
+      ok(await overflow(page) <= 0, '試験のあと: 横はみ出しなし');
+      await ctx.close();
+    }
+    {
+      // 科目Aの次の日(日曜): 今週の予定に、終わった受験を出さない
+      const { ctx, page } = await at('2027-02-14T09:00:00', B);
+      const items = await page.evaluate(() => Plan.compute().weeks[0].items.map((i) => i.text));
+      ok(!items.some((x) => x.includes('科目A 受験')) && items[0].startsWith('科目B: '), '科目Aの次の日: 今週の予定は、科目Bの内容だけになる', items);
+      const day = [];
+      for (const d of ['2027-02-13', '2027-03-09']) {
+        await page.clock.setFixedTime(new Date(`${d}T08:00:00`));
+        day.push(await page.evaluate(() => Plan.compute().weeks[0].items[0].text));
+      }
+      ok(day.join() === '科目A 受験(2月13日),科目B 受験(3月9日)', '試験の当日: 今週の予定は、受験がはじめに出る(「前日は」と書かない)', day);
+      await ctx.close();
+    }
+    {
+      // 今日だけ使える時間を変える(12/29 火曜。平日60分・土日3時間の設定)
+      const { ctx, page } = await at('2026-12-29T09:00:00', { planStart: '2026-12-01', examDate: '2027-02-13', examBDate: '2027-03-09', courseOrder: 'site', minsWeekday: 60, minsHoliday: 180 });
+      const look = () => page.evaluate(() => { const p = Plan.compute(), core = p.tasks.filter((t) => !t.optional); return { budget: p.budget, unit: Number((core.find((t) => t.act === 'unit').label.match(/(\d+)ユニット/) || [])[1]), core: core.length, mins: core.reduce((n, t) => n + (t.mins || 0), 0), tomorrow: Plan.minsOn(new Date(Date.now() + 86400000)), mode: !!p.late }; });
+      const a = await look();
+      await page.selectOption('#today-mins', '240');
+      const b = await look();
+      ok(a.budget === 60 && b.budget === 240 && b.unit > a.unit && b.mins > a.mins && b.tomorrow === 60, '今日だけ4時間: 今日の教材の数が増え、明日はいつもの設定のまま', [a, b]);
+      ok((await page.locator('.tm-budget').innerText()).includes('今日だけの時間です。明日は、いつもの設定に戻ります') && await page.locator('#today-mins').inputValue() === '240', '今日だけの時間: 選んだ時間と、明日は戻ることを表示');
+      await page.selectOption('#today-mins', '30');
+      const c = await look();
+      ok(c.budget === 30 && c.unit === 1 && c.core <= a.core && c.mode === a.mode, '今日だけ30分: 今日やることが減る', c);
+      await page.selectOption('#today-mins', '0');
+      ok(JSON.stringify(await look()) === JSON.stringify(a), '今日だけの時間: 「いつもどおり」で元に戻る', await look());
+      await page.selectOption('#today-mins', '240');
+      await page.clock.setFixedTime(new Date('2026-12-30T09:00:00'));
+      await page.evaluate(() => App.goHome());
+      ok((await look()).budget === 60 && await page.locator('#today-mins').inputValue() === '0', '今日だけの時間: 日付が変わると、いつもの設定に戻る', await look());
+      // 使える時間を設定していなくても、今日だけ選べる
+      await page.evaluate(() => { Plan.setBudget('weekday', 0); Plan.setBudget('holiday', 0); App.goHome(); });
+      const none = await page.locator('#today-mins').evaluate((s) => s.options[0].text);
+      const d = await look();
+      await page.selectOption('#today-mins', '300');
+      const e = await look();
+      ok(none === '指定なし' && d.budget === null && e.budget === 300 && e.unit >= d.unit, '今日だけの時間: 設定していない人も選べる', [none, d, e]);
+      ok(await overflow(page) <= 0, '今日だけの時間: 横はみ出しなし');
       await ctx.close();
     }
   });

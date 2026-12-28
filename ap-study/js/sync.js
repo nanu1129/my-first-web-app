@@ -5,6 +5,7 @@ const Sync = (() => {
   const SDK = 'https://www.gstatic.com/firebasejs/10.12.5';
   const GUIDE = 'https://github.com/nanu1129/my-first-web-app/blob/main/ap-study/SYNC-SETUP.md';
   const DEBOUNCE = 1500;
+  const PATCH_MAX = 300;           // 変わった項目がこれより多いときは、記録全体を送る
   const RETRY_MIN = 5000;          // 失敗したあと、最初にやり直すまでの時間
   const RETRY_MAX = 5 * 60000;     // やり直す間隔の上限
   const QUOTA_WAIT = 30 * 60000;   // 無料枠の上限に達したときに待つ時間
@@ -45,6 +46,8 @@ const Sync = (() => {
     return JSON.stringify(v);
   }
   const content = (st) => (st ? stable(Object.assign({}, st, { deviceId: '' })) : '');
+  // 画面に出る中身。学習時間が増えただけなら、画面は描き直さない(解いている途中のカードや一覧が、急に先頭に戻らないように)
+  const shown = () => content(Object.assign(Store.snapshot(), { study: null }));
 
   const codeOf = (e) => String((e && e.code) || '').replace(/^firestore\//, '');
   // Firestore に書けない値(undefined・関数・空のキー・__x__ のキー)を取り除く。
@@ -134,6 +137,15 @@ const Sync = (() => {
   }
 
   const docRef = () => db.collection('users').doc(user.uid);
+  // 変わったところだけを書き込む。1問答えるたびに記録全体(数百KB)を送り直さないように。
+  // 問題や用語の番号には「.」や記号が入ることがあるので、道すじは文字列でなく FieldPath で渡す
+  function patch(tx, diff, rest) {
+    const fs = firebase.firestore, args = [];
+    const put = (path, v) => args.push(new fs.FieldPath(...path), v === undefined ? fs.FieldValue.delete() : v);
+    diff.forEach(([path, v]) => put(['state', ...path], v));
+    Object.keys(rest).forEach((k) => put([k], rest[k]));
+    tx.update(docRef(), ...args);
+  }
   // App は const で定義されているため window.App では参照できない
   const refresh = () => { if (typeof App !== 'undefined' && App.refresh) App.refresh(); };
 
@@ -189,7 +201,7 @@ const Sync = (() => {
 
   async function pushNow(meta) {
     const mine = meta.uid === user.uid; // この端末は、このアカウントと同期したことがある
-    const before = content(Store.snapshot());
+    const before = shown();
     try {
       let next = null, used = null, wiped = false, newMeta = null, newer = false;
       await db.runTransaction(async (tx) => {
@@ -200,12 +212,12 @@ const Sync = (() => {
         used = null;
         newer = (d.dataVersion || 0) > Store.DATA_VERSION;
         if (newer) return; // 新しい版が書いた記録は、この画面ではまとめない
-        const doc2 = (state2) => ({ state: state2, writer: Store.deviceId(), updatedAt: Date.now(), dataVersion: Store.DATA_VERSION });
+        const info = (resetAt) => ({ writer: Store.deviceId(), updatedAt: Date.now(), dataVersion: Store.DATA_VERSION, resetAt });
         if (mine && meta.pendingReset && meta.pendingReset > remoteReset) {
           // この端末でリセットした: クラウドをこの端末の(空になった)記録で置き換える
           used = Store.snapshot();
           next = storable(used);
-          tx.set(docRef(), Object.assign(doc2(next), { resetAt: meta.pendingReset }));
+          tx.set(docRef(), Object.assign({ state: next }, info(meta.pendingReset)));
           newMeta = { uid: user.uid, resetSeen: meta.pendingReset };
         } else if (mine && d.state && remoteReset > (meta.resetSeen || 0)) {
           // ほかの端末でリセットされた: この端末の記録は送らず、クラウドの記録に合わせる
@@ -217,7 +229,9 @@ const Sync = (() => {
           next = storable(Store.mergeStates(d.state || null, used));
           next.deviceId = Store.deviceId();
           // クラウドの中身と変わらなければ書き込まない(無駄な書き込みで、無料枠を使わないように)
-          if (!d.state || content(next) !== content(d.state)) tx.set(docRef(), Object.assign(doc2(next), { resetAt: remoteReset }));
+          const diff = d.state ? Store.diffStates(d.state, next) : null;
+          if (!diff || diff.length > PATCH_MAX) tx.set(docRef(), Object.assign({ state: next }, info(remoteReset)));
+          else if (diff.length) patch(tx, diff, info(remoteReset));
           newMeta = { uid: user.uid, resetSeen: remoteReset };
         }
       });
@@ -238,7 +252,7 @@ const Sync = (() => {
       succeeded();
       message = `同期済み ${now()}`;
       if (wiped) announceReset();
-      if (content(Store.snapshot()) !== before) refresh();
+      if (shown() !== before) refresh();
     } catch (e) {
       pushFailed(e);
     }
@@ -313,11 +327,11 @@ const Sync = (() => {
         refresh();
         return;
       }
-      const before = content(Store.snapshot());
+      const before = shown();
       Store.applyState(Store.mergeStates(d.state, Store.snapshot()));
       const after = content(Store.snapshot());
       if (problem === 'conflict' && after === content(d.state)) { problem = ''; message = `同期済み ${now()}`; render(); } // 食い違いが解消した
-      if (after !== before) {
+      if (shown() !== before) {
         message = `ほかの端末の学習を取り込みました ${now()}`;
         render();
         refresh();
@@ -397,7 +411,8 @@ const Sync = (() => {
     Store.onChange(schedulePush);
     window.addEventListener('online', resume);
     window.addEventListener('pageshow', (e) => { if (e.persisted) resume(); });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
+    // 画面を離れるときは、待たずに送る(スマホで答えてすぐに閉じ、PCを開いても、最後の答えまで届いているように)
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { Study.flush(); push(false); } else resume(); });
     start();
   }
 
